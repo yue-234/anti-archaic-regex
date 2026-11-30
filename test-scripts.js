@@ -801,6 +801,80 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(forced.changed, true);
   assert.strictEqual(messages[1].message, '老板笑着收起吊坠。');
 
+  // 4b. 模拟“加白名单后点击立即重配最新 AI 楼层”：自动先撤回原文再重新匹配
+  messages.push({ message_id: 2, role: 'assistant', message: '我的同僚笑着收起玉佩。' });
+  await emit('MESSAGE_RECEIVED', 2);
+  assert.strictEqual(messages[2].message, '我的同事笑着收起吊坠。');
+
+  // 将“同僚”加入白名单后重配：应恢复“同僚”，同时保留“吊坠”
+  runtime.setConfig({ whitelist: ['同僚'] });
+  const re1 = await runtime.processLatestAssistant();
+  assert.strictEqual(re1.changed, true);
+  assert.strictEqual(re1.fromRaw, true);
+  assert.strictEqual(messages[2].message, '我的同僚笑着收起吊坠。');
+
+  // 再把“玉佩”也加入白名单后重配：应彻底恢复为原文
+  runtime.setConfig({ whitelist: ['同僚', '玉佩'] });
+  const re2 = await runtime.processLatestAssistant();
+  assert.strictEqual(re2.changed, true);
+  assert.strictEqual(re2.restoredToRaw, true);
+  assert.strictEqual(messages[2].message, '我的同僚笑着收起玉佩。');
+
+  // 反悔清空白名单后重配：仍可从基准原文再次生效
+  runtime.setConfig({ whitelist: [] });
+  const re3 = await runtime.processLatestAssistant();
+  assert.strictEqual(re3.changed, true);
+  assert.strictEqual(messages[2].message, '我的同事笑着收起吊坠。');
+
+  // 如果用户手工编辑了该楼层，重配不得覆盖用户手改文本
+  messages[2].message = '用户手改后的同事与玉佩';
+  const reUser = await runtime.processLatestAssistant();
+  assert.strictEqual(reUser.changed, true);
+  assert.strictEqual(messages[2].message, '用户手改后的同事与吊坠');
+
+  // 5. 三段式版本比较与静默更新检查（GitHub 失败回退 jsDelivr + 5 分钟缓存冷却）
+  assert.strictEqual(mod.compareSemver('v1.2.10', 'v1.2.2'), 1);
+  assert.strictEqual(mod.compareSemver('v1.2.0', 'v1.2.0-dev'), 1);
+  assert.strictEqual(mod.selectLatestTag(['v1.0.0', 'v1.2.3', 'v1.2.4-beta', 'bad-tag']), 'v1.2.3');
+
+  const evalUp = mod.evaluateUpdateState('v1.2.0', ['v1.2.0', 'v1.2.3']);
+  assert.strictEqual(evalUp.hasUpdate, true);
+  assert.strictEqual(evalUp.latestVersion, 'v1.2.3');
+  assert.ok(evalUp.importSnippet.includes('@v1.2.3/dist/anti-archaic.js'));
+
+  const memMap = new Map();
+  const fakeStorage = {
+    getItem: k => (memMap.has(k) ? memMap.get(k) : null),
+    setItem: (k, v) => memMap.set(k, String(v))
+  };
+  let fetchCount = 0;
+  const fallbackFetch = async url => {
+    fetchCount++;
+    if (url.includes('api.github.com')) throw new Error('rate limit');
+    return { ok: true, status: 200, json: async () => ({ versions: ['v1.0.0', 'v1.1.0'] }) };
+  };
+  const upd1 = await mod.checkForUpdates({
+    currentVersion: 'v1.0.0',
+    fetchImpl: fallbackFetch,
+    storage: fakeStorage,
+    now: 100000
+  });
+  assert.strictEqual(upd1.ok, true);
+  assert.strictEqual(upd1.channel, 'jsdelivr');
+  assert.strictEqual(upd1.hasUpdate, true);
+  assert.strictEqual(upd1.latestVersion, 'v1.1.0');
+  assert.strictEqual(fetchCount, 2);
+
+  // 5 分钟内再次检查应走缓存，不重复发请求
+  const upd2 = await mod.checkForUpdates({
+    currentVersion: 'v1.0.0',
+    fetchImpl: fallbackFetch,
+    storage: fakeStorage,
+    now: 100000 + 60 * 1000
+  });
+  assert.strictEqual(upd2.fromCache, true);
+  assert.strictEqual(fetchCount, 2);
+
   runtime.destroy();
   assert.strictEqual((listeners.get('MESSAGE_RECEIVED') || new Set()).size, 0);
 });

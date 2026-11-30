@@ -11,21 +11,44 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { loadRuleFiles, validateRules } = require('./rules-common');
 
-function buildRuntimeSource(packedRules) {
+const DEFAULT_REPO = 'yue-234/anti-archaic-regex';
+
+function detectCurrentVersion(repoDir) {
+  try {
+    const out = execFileSync('git', ['describe', '--tags', '--abbrev=0'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if (/^v?\d+\.\d+\.\d+(?:[-+].+)?$/.test(out)) {
+      return out.startsWith('v') ? out : `v${out}`;
+    }
+  } catch {
+    // 仓库尚未打正式 Tag 时回退到开发版本号
+  }
+  return 'v0.0.0-dev';
+}
+
+function buildRuntimeSource(packedRules, { version = 'v0.0.0-dev', repo = DEFAULT_REPO } = {}) {
   const rulesJson = JSON.stringify(packedRules);
   const ruleCount = packedRules.length;
+  const scriptVersion = version.startsWith('v') ? version : `v${version}`;
 
   return `/**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
- * 仓库：https://github.com/yue-234/anti-archaic-regex
+ * 仓库：https://github.com/${repo}
+ * 版本：${scriptVersion}（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：${ruleCount} 条（由 build-tavern-helper.js 自动编译，请勿手动编辑此产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
- *   import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
+ *   import 'https://gcore.jsdelivr.net/gh/${repo}@main/dist/anti-archaic.js'
  */
 
+export const SCRIPT_VERSION = ${JSON.stringify(scriptVersion)};
+export const VERSION_REPO = ${JSON.stringify(repo)};
 export const RULE_COUNT = ${ruleCount};
 export const CONFIG_SCHEMA = 'anti-archaic-helper-config-v1';
 export const RAW_RULES = ${rulesJson};
@@ -43,6 +66,8 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
+const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v1';
+const UPDATE_CACHE_TTL_MS = 5 * 60 * 1000;
 const BUTTON_NAME = '古法杀古风';
 const PANEL_ID = 'anti-archaic-helper-modal';
 const GLOBAL_KEY = '__ANTI_ARCHAIC_HELPER__';
@@ -519,6 +544,217 @@ function saveConfig(cfg) {
   return normalized;
 }
 
+/**
+ * 解析三段式版本号（v大版本.小版本.维护号，兼容 -dev 预发布后缀）。
+ */
+export function parseSemver(raw) {
+  const s = String(raw || '').trim();
+  const m = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(s);
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    prerelease: m[4] || '',
+    normalized: \`v\${Number(m[1])}.\${Number(m[2])}.\${Number(m[3])}\${m[4] ? '-' + m[4] : ''}\`
+  };
+}
+
+/**
+ * 比较两个三段式版本号（返回 1 / 0 / -1）。正式版高于同号预发布版。
+ */
+export function compareSemver(a, b) {
+  const pa = typeof a === 'string' ? parseSemver(a) : a;
+  const pb = typeof b === 'string' ? parseSemver(b) : b;
+  if (!pa && !pb) return 0;
+  if (!pa) return -1;
+  if (!pb) return 1;
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+  if (pa.prerelease === pb.prerelease) return 0;
+  if (!pa.prerelease) return 1;
+  if (!pb.prerelease) return -1;
+  return pa.prerelease.localeCompare(pb.prerelease) > 0 ? 1 : -1;
+}
+
+/**
+ * 从远端 Tag 列表中选出最高正式三段式版本号（忽略非标准或预发布 Tag）。
+ */
+export function selectLatestTag(tags) {
+  let best = null;
+  for (const t of Array.isArray(tags) ? tags : []) {
+    const p = parseSemver(t);
+    if (!p || p.prerelease) continue;
+    if (!best || compareSemver(p, best) > 0) best = p;
+  }
+  return best ? best.normalized : null;
+}
+
+/**
+ * 根据当前版本与远端 Tag 列表计算更新状态。
+ */
+export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags') {
+  const cur = parseSemver(currentVersion);
+  const latestVersion = selectLatestTag(tags);
+  const repo = VERSION_REPO;
+
+  if (!latestVersion) {
+    return {
+      ok: true,
+      channel,
+      currentVersion: cur ? cur.normalized : String(currentVersion || 'unknown'),
+      latestVersion: null,
+      hasUpdate: false,
+      status: 'no-tags',
+      message: '远端尚未发布正式版本 Tag',
+      moduleUrl: \`https://gcore.jsdelivr.net/gh/\${repo}@main/dist/anti-archaic.js\`,
+      importSnippet: \`import 'https://gcore.jsdelivr.net/gh/\${repo}@main/dist/anti-archaic.js'\`
+    };
+  }
+
+  const cmp = compareSemver(latestVersion, cur);
+  const hasUpdate = cmp > 0;
+  const moduleUrl = \`https://gcore.jsdelivr.net/gh/\${repo}@\${latestVersion}/dist/anti-archaic.js\`;
+  const importSnippet = \`import '\${moduleUrl}'\`;
+
+  let status = 'latest';
+  let message = '当前已是最新版本';
+  if (hasUpdate) {
+    status = 'update-available';
+    message = \`发现新版本 \${latestVersion}（当前 \${cur ? cur.normalized : currentVersion}）\`;
+  } else if (cmp < 0) {
+    status = 'ahead';
+    message = \`当前版本领先于远端最新正式版 \${latestVersion}\`;
+  }
+
+  return {
+    ok: true,
+    channel,
+    currentVersion: cur ? cur.normalized : String(currentVersion || 'unknown'),
+    latestVersion,
+    hasUpdate,
+    status,
+    message,
+    moduleUrl,
+    importSnippet
+  };
+}
+
+/**
+ * 后台静默检查远端版本更新：
+ * 优先 GitHub Tags API，失败自动回退 jsDelivr 版本接口，带 5 分钟本地缓存冷却。
+ */
+export async function checkForUpdates({
+  force = false,
+  currentVersion = SCRIPT_VERSION,
+  repo = VERSION_REPO,
+  fetchImpl = null,
+  storage = null,
+  now = Date.now()
+} = {}) {
+  const store = storage || getStorage();
+  if (!force && store) {
+    try {
+      const rawCache = store.getItem(UPDATE_CACHE_KEY);
+      if (rawCache) {
+        const cached = JSON.parse(rawCache);
+        if (
+          cached &&
+          typeof cached.checkedAt === 'number' &&
+          now - cached.checkedAt < UPDATE_CACHE_TTL_MS &&
+          cached.result &&
+          cached.result.currentVersion === (parseSemver(currentVersion)?.normalized || currentVersion)
+        ) {
+          return { ...cached.result, fromCache: true, checkedAt: cached.checkedAt };
+        }
+      }
+    } catch {
+      // 缓存损坏时忽略并重新拉取
+    }
+  }
+
+  const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!doFetch) {
+    return {
+      ok: false,
+      channel: 'none',
+      currentVersion,
+      latestVersion: null,
+      hasUpdate: false,
+      status: 'error',
+      message: '当前运行环境不支持网络请求',
+      fromCache: false,
+      checkedAt: now
+    };
+  }
+
+  const fetchJson = async url => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+    try {
+      const res = await doFetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (!res || !res.ok) throw new Error(\`HTTP \${res ? res.status : 'ERR'}\`);
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  let tags = null;
+  let channel = '';
+  let lastError = '';
+
+  try {
+    const ghData = await fetchJson(\`https://api.github.com/repos/\${repo}/tags?per_page=30\`);
+    if (Array.isArray(ghData)) {
+      tags = ghData.map(x => x && x.name).filter(Boolean);
+      channel = 'github-tags';
+    }
+  } catch (e) {
+    lastError = e && e.message ? e.message : String(e);
+  }
+
+  if (!tags) {
+    try {
+      const jsdData = await fetchJson(\`https://data.jsdelivr.com/v1/package/gh/\${repo}\`);
+      if (jsdData && Array.isArray(jsdData.versions)) {
+        tags = jsdData.versions.map(v => (typeof v === 'string' ? v : v && v.version)).filter(Boolean);
+        channel = 'jsdelivr';
+      }
+    } catch (e) {
+      lastError = \`\${lastError ? lastError + ' ; ' : ''}\${e && e.message ? e.message : String(e)}\`;
+    }
+  }
+
+  if (!tags) {
+    return {
+      ok: false,
+      channel: 'failed',
+      currentVersion,
+      latestVersion: null,
+      hasUpdate: false,
+      status: 'error',
+      message: \`检查更新失败：\${lastError || '网络不可达'}\`,
+      fromCache: false,
+      checkedAt: now
+    };
+  }
+
+  const result = { ...evaluateUpdateState(currentVersion, tags, channel), fromCache: false, checkedAt: now };
+  if (store) {
+    try {
+      store.setItem(UPDATE_CACHE_KEY, JSON.stringify({ checkedAt: now, result }));
+    } catch {
+      // ignore
+    }
+  }
+  return result;
+}
+
 function getUiDocument() {
   try {
     if (typeof window !== 'undefined' && window.parent && window.parent.document && window.parent.document.body) {
@@ -618,9 +854,11 @@ export function initTavernHelper(customEnv = null) {
   let config = loadConfig();
   const processingIds = new Set();
   const historyList = [];
+  const rawOriginMap = new Map();
   const revertedSignatures = new Map();
   const cleanups = [];
   let destroyed = false;
+  let lastUpdateInfo = null;
 
   const notify = (level, msg) => {
     if (!config.showToast && level === 'info') return;
@@ -631,6 +869,25 @@ export function initTavernHelper(customEnv = null) {
     } catch {
       // 忽略通知失败
     }
+  };
+
+  const trackRawOrigin = (messageId, rawText, lastWrittenText) => {
+    if (rawOriginMap.has(messageId)) {
+      const prev = rawOriginMap.get(messageId);
+      rawOriginMap.delete(messageId);
+      rawOriginMap.set(messageId, { rawText: prev.rawText, lastWrittenText });
+    } else {
+      rawOriginMap.set(messageId, { rawText, lastWrittenText });
+      if (rawOriginMap.size > 30) {
+        const oldestKey = rawOriginMap.keys().next().value;
+        rawOriginMap.delete(oldestKey);
+      }
+    }
+  };
+
+  const removeHistory = messageId => {
+    const idx = historyList.findIndex(x => x.messageId === messageId);
+    if (idx >= 0) historyList.splice(idx, 1);
   };
 
   const recordHistory = entry => {
@@ -648,7 +905,7 @@ export function initTavernHelper(customEnv = null) {
     if (historyList.length > 30) historyList.length = 30;
   };
 
-  async function processMessage(messageId, { force = false } = {}) {
+  async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed' };
     if (!force && !config.enabled) return { changed: false, reason: 'disabled' };
     if (typeof messageId !== 'number' || Number.isNaN(messageId) || messageId < 0) {
@@ -669,13 +926,49 @@ export function initTavernHelper(customEnv = null) {
         return { changed: false, reason: 'reverted-by-user' };
       }
 
-      const res = applyAntiArchaic(msg.message, { ...config, enabled: true });
+      // 手动重配时：若本楼由本脚本改过且用户未手动改写正文，先自动回溯到原始文本再按最新配置重新匹配
+      const origin = rawOriginMap.get(messageId);
+      const canReprocessFromRaw = Boolean(reprocessFromRaw && origin && msg.message === origin.lastWrittenText);
+      const baseText = canReprocessFromRaw ? origin.rawText : msg.message;
+
+      const res = applyAntiArchaic(baseText, { ...config, enabled: true });
+
+      if (canReprocessFromRaw) {
+        if (res.text === msg.message) {
+          return { changed: false, fromRaw: true, hitCount: res.hitCount, hits: res.hits, messageId };
+        }
+        await Promise.resolve(
+          env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
+        );
+        trackRawOrigin(messageId, baseText, res.text);
+        if (!res.changed) {
+          removeHistory(messageId);
+          revertedSignatures.set(messageId, baseText);
+          notify('success', \`已自动撤回并重配第 \${messageId} 楼：当前配置下已恢复原文\`);
+          return { changed: true, restoredToRaw: true, fromRaw: true, hitCount: 0, hits: [], messageId };
+        }
+        revertedSignatures.delete(messageId);
+        recordHistory({
+          messageId,
+          rawText: baseText,
+          newText: res.text,
+          hitCount: res.hitCount,
+          hits: res.hits,
+          timestamp: Date.now()
+        });
+        const topNames = res.hits.slice(0, 3).map(h => h.name).join('、');
+        const suffix = res.hits.length > 3 ? \` 等 \${res.hits.length} 条规则\` : '';
+        notify('success', \`已自动撤回并重配第 \${messageId} 楼：当前命中 \${res.hitCount} 处（\${topNames}\${suffix}）\`);
+        return { changed: true, fromRaw: true, hitCount: res.hitCount, hits: res.hits, messageId };
+      }
+
       if (!res.changed) return { changed: false, hitCount: 0, hits: [] };
 
       await Promise.resolve(
         env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
       );
       revertedSignatures.delete(messageId);
+      trackRawOrigin(messageId, msg.message, res.text);
       recordHistory({
         messageId,
         rawText: msg.message,
@@ -711,8 +1004,10 @@ export function initTavernHelper(customEnv = null) {
     for (let id = lastId; id >= Math.max(0, lastId - 5); id--) {
       const list = await Promise.resolve(env.getChatMessages(id));
       if (Array.isArray(list) && list[0] && list[0].role === 'assistant') {
-        const res = await processMessage(id, { force: true });
-        if (!res.changed) notify('info', \`第 \${id} 楼未命中任何古风词\`);
+        const res = await processMessage(id, { force: true, reprocessFromRaw: true });
+        if (!res.changed) {
+          notify('info', res.fromRaw ? \`第 \${id} 楼按最新配置重配后结果无变化\` : \`第 \${id} 楼未命中任何古风词\`);
+        }
         return res;
       }
     }
@@ -729,6 +1024,7 @@ export function initTavernHelper(customEnv = null) {
     processingIds.add(last.messageId);
     try {
       revertedSignatures.set(last.messageId, last.rawText);
+      trackRawOrigin(last.messageId, last.rawText, last.rawText);
       await Promise.resolve(
         env.setChatMessages([{ message_id: last.messageId, message: last.rawText }], { refresh: 'affected' })
       );
@@ -800,8 +1096,9 @@ export function initTavernHelper(customEnv = null) {
         #\${PANEL_ID} .aa-box { width:min(760px,100%); max-height:90vh; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.5); overflow:hidden; }
         #\${PANEL_ID} .aa-head { padding:13px 16px; border-bottom:1px solid #2a3644; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:#121820; }
         #\${PANEL_ID} .aa-tabs { display:flex; gap:6px; padding:10px 16px; border-bottom:1px solid #2a3644; flex-wrap:wrap; background:#141b22; }
-        #\${PANEL_ID} .aa-tab { background:#1d2630; color:#c9d1d9; border:1px solid #2a3644; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
+        #\${PANEL_ID} .aa-tab { position:relative; background:#1d2630; color:#c9d1d9; border:1px solid #2a3644; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
         #\${PANEL_ID} .aa-tab.active { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
+        #\${PANEL_ID} .aa-red-dot { position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141b22; display:none; }
         #\${PANEL_ID} .aa-body { padding:14px 16px; overflow:auto; flex:1; }
         #\${PANEL_ID} .aa-sec { display:none; }
         #\${PANEL_ID} .aa-sec.active { display:block; }
@@ -831,7 +1128,7 @@ export function initTavernHelper(customEnv = null) {
           <button type="button" class="aa-tab" data-aa-tab="general">常规 &amp; 试跑</button>
           <button type="button" class="aa-tab" data-aa-tab="builtin">内置规则 (<span id="aa-tab-builtin-cnt">\${RULE_COUNT}</span>)</button>
           <button type="button" class="aa-tab" data-aa-tab="custom">自定义规则 (<span id="aa-tab-custom-cnt">0</span>)</button>
-          <button type="button" class="aa-tab" data-aa-tab="io">导入 / 导出</button>
+          <button type="button" class="aa-tab" data-aa-tab="io">导入 / 导出 / 更新<span id="aa-update-dot" class="aa-red-dot" title="发现新版本"></span></button>
         </div>
 
         <div class="aa-body">
@@ -851,7 +1148,7 @@ export function initTavernHelper(customEnv = null) {
 
             <div class="aa-row" style="margin-bottom:14px;">
               <button type="button" class="aa-btn primary" data-aa-action="save-general">保存常规设置</button>
-              <button type="button" class="aa-btn" data-aa-action="run-latest">立即处理最新 AI 楼层</button>
+              <button type="button" class="aa-btn" data-aa-action="run-latest">立即重配最新 AI 楼层（自动撤回重跑）</button>
               <button type="button" class="aa-btn danger" data-aa-action="revert">撤回上次替换</button>
             </div>
 
@@ -913,6 +1210,17 @@ export function initTavernHelper(customEnv = null) {
           </div>
 
           <div class="aa-sec" data-aa-sec="io">
+            <div class="aa-item">
+              <div style="font-size:13px;font-weight:600;margin-bottom:6px;">版本与静默更新检查（三段式版本号规范 · 5 分钟缓存冷却）</div>
+              <div id="aa-update-summary" class="aa-muted" style="margin-bottom:8px;">当前脚本：\${escHtml(SCRIPT_VERSION)} ｜ 正在后台静默检查远端版本...</div>
+              <div class="aa-row">
+                <button type="button" class="aa-btn" data-aa-action="check-update">强制检查更新</button>
+                <button type="button" class="aa-btn primary" data-aa-action="copy-update-import" id="aa-btn-copy-import" style="display:none;">复制新版 import 代码</button>
+                <button type="button" class="aa-btn" data-aa-action="hot-reload-update" id="aa-btn-hot-reload" style="display:none;">立即热加载新版（本次生效）</button>
+              </div>
+              <div id="aa-update-hint" class="aa-muted" style="margin-top:6px;"></div>
+            </div>
+
             <div class="aa-item">
               <div style="font-size:13px;font-weight:600;margin-bottom:6px;">导出配置</div>
               <div class="aa-muted" style="margin-bottom:8px;">包含：开关设置、白名单、内置规则禁用与修改项、全部自定义规则。</div>
@@ -1138,15 +1446,60 @@ export function initTavernHelper(customEnv = null) {
         .join('');
     };
 
+    const renderUpdateStatus = info => {
+      const dot = overlay.querySelector('#aa-update-dot');
+      const box = overlay.querySelector('#aa-update-summary');
+      const hint = overlay.querySelector('#aa-update-hint');
+      const copyBtn = overlay.querySelector('#aa-btn-copy-import');
+      const reloadBtn = overlay.querySelector('#aa-btn-hot-reload');
+      if (!box) return;
+
+      if (!info) {
+        box.innerHTML = \`当前脚本：<b>\${escHtml(SCRIPT_VERSION)}</b> ｜ 正在后台静默检查远端版本...\`;
+        if (dot) dot.style.display = 'none';
+        return;
+      }
+
+      if (dot) dot.style.display = info.hasUpdate ? 'inline-block' : 'none';
+      const latestLabel = info.latestVersion ? escHtml(info.latestVersion) : '暂无正式 Tag';
+      const badgeHtml = info.hasUpdate
+        ? '<span class="aa-badge warn">有新版本可更新</span>'
+        : info.status === 'error'
+          ? '<span class="aa-badge off">检查失败</span>'
+          : '<span class="aa-badge">✓ 已是最新</span>';
+      const chHtml = info.channel && info.channel !== 'none' ? \` <span class="aa-muted">通道：\${escHtml(info.channel)}\${info.fromCache ? '（缓存）' : ''}</span>\` : '';
+      box.innerHTML = \`当前脚本：<b>\${escHtml(info.currentVersion)}</b> ｜ 远端最新：<b>\${latestLabel}</b> \${badgeHtml}\${chHtml}\`;
+
+      if (copyBtn) copyBtn.style.display = info.hasUpdate ? '' : 'none';
+      if (reloadBtn) reloadBtn.style.display = info.hasUpdate ? '' : 'none';
+      if (hint) {
+        hint.innerHTML = info.hasUpdate
+          ? \`建议将酒馆助手脚本里的 import 替换为：<code>\${escHtml(info.importSnippet)}</code>\`
+          : escHtml(info.message || '');
+      }
+    };
+
+    const runUpdateCheck = async (force = false) => {
+      if (force) {
+        const box = overlay.querySelector('#aa-update-summary');
+        if (box) box.textContent = \`当前脚本：\${SCRIPT_VERSION} ｜ 正在强制检查远端版本...\`;
+      }
+      const info = await checkForUpdates({ force });
+      lastUpdateInfo = info;
+      if (overlay.isConnected) renderUpdateStatus(info);
+    };
+
     const renderAll = () => {
       renderHeaderAndTabs();
       renderHistory();
       renderBuiltinList();
       renderCustomList();
+      renderUpdateStatus(lastUpdateInfo);
     };
 
     syncGeneralInputs();
     renderAll();
+    runUpdateCheck(false);
 
     overlay.querySelector('#aa-builtin-search').addEventListener('input', ev => {
       builtinSearch = ev.target.value || '';
@@ -1370,6 +1723,42 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'check-update') {
+        await runUpdateCheck(true);
+        return;
+      }
+
+      if (action === 'copy-update-import') {
+        if (!lastUpdateInfo || !lastUpdateInfo.importSnippet) return;
+        const snippet = lastUpdateInfo.importSnippet;
+        try {
+          const clip = doc.defaultView?.navigator?.clipboard || (typeof navigator !== 'undefined' ? navigator.clipboard : null);
+          if (clip && typeof clip.writeText === 'function') {
+            await clip.writeText(snippet);
+            notify('success', \`已复制 \${lastUpdateInfo.latestVersion} 的 import 代码\`);
+          } else {
+            overlay.querySelector('#aa-import-text').value = snippet;
+            notify('info', '已将新版 import 代码填入下方文本框，可手动复制');
+          }
+        } catch {
+          overlay.querySelector('#aa-import-text').value = snippet;
+          notify('info', '剪贴板不可用，已将新版 import 代码填入下方文本框');
+        }
+        return;
+      }
+
+      if (action === 'hot-reload-update') {
+        if (!lastUpdateInfo || !lastUpdateInfo.moduleUrl) return;
+        try {
+          const bustUrl = \`\${lastUpdateInfo.moduleUrl}?t=\${Date.now()}\`;
+          await import(bustUrl);
+          notify('success', \`已热加载 \${lastUpdateInfo.latestVersion}（刷新后永久生效请更新脚本 import 行）\`);
+        } catch (e) {
+          notify('warning', \`热加载失败：\${e && e.message ? e.message : String(e)}\`);
+        }
+        return;
+      }
+
       if (action === 'export-file') {
         const payload = exportConfigData(readGeneralDraft());
         const ok = triggerDownloadJson(doc, payload, 'anti-archaic-helper-config.json');
@@ -1468,6 +1857,7 @@ export function initTavernHelper(customEnv = null) {
   }
 
   const api = {
+    version: SCRIPT_VERSION,
     ruleCount: RULE_COUNT,
     applyAntiArchaic: (text, overrideCfg) => applyAntiArchaic(text, overrideCfg || config),
     getConfig: () => normalizeConfig(config),
@@ -1481,6 +1871,7 @@ export function initTavernHelper(customEnv = null) {
       config = saveConfig(res.config);
       return res;
     },
+    checkForUpdates: opts => checkForUpdates(opts),
     getHistory: () => historyList.map(h => ({ ...h })),
     processMessage,
     processLatestAssistant,
@@ -1512,7 +1903,11 @@ initTavernHelper();
 `;
 }
 
-function buildTavernHelper(repoDir = __dirname, outPath = path.join(repoDir, 'dist', 'anti-archaic.js')) {
+function buildTavernHelper(
+  repoDir = __dirname,
+  outPath = path.join(repoDir, 'dist', 'anti-archaic.js'),
+  options = {}
+) {
   const { parsed, jsonErrors } = loadRuleFiles(repoDir);
   if (jsonErrors.length > 0) {
     throw new Error(`存在无效规则 JSON: ${jsonErrors.map(e => e.file).join(', ')}`);
@@ -1528,13 +1923,15 @@ function buildTavernHelper(repoDir = __dirname, outPath = path.join(repoDir, 'di
     .filter(r => !r.obj.disabled)
     .map(r => [r.obj.scriptName, r.re.source, r.re.flags, r.obj.replaceString]);
 
-  const code = buildRuntimeSource(packedRules);
+  const version = options.version || detectCurrentVersion(repoDir);
+  const code = buildRuntimeSource(packedRules, { version });
   const resolvedOut = path.resolve(outPath);
   fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
   fs.writeFileSync(resolvedOut, code, 'utf8');
 
   return {
     outPath: resolvedOut,
+    version,
     ruleCount: packedRules.length,
     bytes: Buffer.byteLength(code, 'utf8')
   };
@@ -1543,7 +1940,7 @@ function buildTavernHelper(repoDir = __dirname, outPath = path.join(repoDir, 'di
 if (require.main === module) {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: node build-tavern-helper.js [--out dist/anti-archaic.js]');
+    console.log('用法: node build-tavern-helper.js [--out dist/anti-archaic.js] [--version v1.0.0]');
     process.exit(0);
   }
   const outIdx = args.indexOf('--out');
@@ -1556,11 +1953,21 @@ if (require.main === module) {
     }
     outPath = path.resolve(rawOut);
   }
+  const verIdx = args.indexOf('--version');
+  let version;
+  if (verIdx >= 0) {
+    const rawVer = args[verIdx + 1];
+    if (!rawVer || rawVer.startsWith('--')) {
+      console.error('[ERROR] 参数 --version 缺少版本号（如 v1.0.0）');
+      process.exit(1);
+    }
+    version = rawVer;
+  }
 
   try {
-    const res = buildTavernHelper(__dirname, outPath);
+    const res = buildTavernHelper(__dirname, outPath, { version });
     console.log(
-      `[BUILD] 已生成酒馆助手单文件脚本: ${res.outPath}（${res.ruleCount} 条规则，${(res.bytes / 1024).toFixed(1)} KB）`
+      `[BUILD] 已生成酒馆助手单文件脚本: ${res.outPath}（版本 ${res.version}，${res.ruleCount} 条规则，${(res.bytes / 1024).toFixed(1)} KB）`
     );
   } catch (e) {
     console.error(`[ERROR] ${e.message}`);
@@ -1568,4 +1975,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { buildTavernHelper, buildRuntimeSource };
+module.exports = { buildTavernHelper, buildRuntimeSource, detectCurrentVersion };
