@@ -991,6 +991,22 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   const delOnlySegs = mod.buildInlineDiffSegments('老老板', '老板');
   assert.ok(delOnlySegs.some(s => s.type === 'del' && s.oldText === '老'));
 
+  // 5000+ 字超长多行 XML 长文 Diff 压力测试：绝不能退化为全文红删+全文绿增
+  const longLinesA = ['<recorder_output><recorder_body>'];
+  for (let i = 0; i < 60; i++) {
+    longLinesA.push(
+      `第${i + 1}段：米莉安沿着石板路经过第${i + 1}家商铺，窗台摆放着精致的玻璃瓶与木盒，空气中飘散着烘焙麦饼的香气。` +
+      (i % 10 === 0 ? '店里的黄铜铃铛清脆作响，掌柜笑着递出账簿。' : '')
+    );
+  }
+  longLinesA.push('</options>', '</recorder_after_format>', '</recorder_output>');
+  const longTextA = longLinesA.join('\n');
+  const longTextB = mod.applyAntiArchaic(longTextA).text;
+  const longDiff = mod.buildInlineDiffSegments(longTextA, longTextB);
+  const longChanged = longDiff.filter(s => s.type !== 'same');
+  assert.strictEqual(longChanged.length, 12, `期望精确 12 处词级替换，实际: ${longChanged.length}`);
+  assert.ok(longChanged.every(s => (s.oldText || '').length <= 6 && (s.newText || '').length <= 6), '绝不能把大段原文误标为整体删除');
+
   // 一键导入壳校验
   const wrapperPath = path.join(REPO_ROOT, '⭐导入这个-古法杀古风酒馆助手脚本.json');
   assert.ok(fs.existsSync(wrapperPath), '应存在酒馆助手一键导入壳 JSON');

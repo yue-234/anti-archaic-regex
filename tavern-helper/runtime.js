@@ -1337,14 +1337,6 @@ function lcsDiffTokens(aTokens, bTokens) {
   if (n === 0) return [{ type: 'ins', text: bTokens.join('') }];
   if (m === 0) return [{ type: 'del', text: aTokens.join('') }];
 
-  if (n * m > 220000) {
-    // 极端超长无标点差异退回整体替换块，保证 O(1) 延迟不卡顿
-    return [
-      { type: 'del', text: aTokens.join('') },
-      { type: 'ins', text: bTokens.join('') }
-    ];
-  }
-
   const stride = m + 1;
   const dp = new Int32Array((n + 1) * stride);
   for (let i = n - 1; i >= 0; i--) {
@@ -1382,6 +1374,132 @@ function lcsDiffTokens(aTokens, bTokens) {
   return ops;
 }
 
+/**
+ * Patience / 锚点分治 Diff：先用唯一公共 token 的 LIS 锚点切碎任意长度数组，
+ * 再对极小差异区间做精确 LCS，彻底避免长文本退化为“全文删除 + 全文新增”。
+ */
+function patienceDiffTokens(aTokens, bTokens, depth = 0) {
+  let aStart = 0;
+  let aEnd = aTokens.length;
+  let bStart = 0;
+  let bEnd = bTokens.length;
+
+  const head = [];
+  while (aStart < aEnd && bStart < bEnd && aTokens[aStart] === bTokens[bStart]) {
+    head.push({ type: 'same', text: aTokens[aStart] });
+    aStart++;
+    bStart++;
+  }
+  const tail = [];
+  while (aStart < aEnd && bStart < bEnd && aTokens[aEnd - 1] === bTokens[bEnd - 1]) {
+    tail.push({ type: 'same', text: aTokens[aEnd - 1] });
+    aEnd--;
+    bEnd--;
+  }
+  tail.reverse();
+
+  const subA = aTokens.slice(aStart, aEnd);
+  const subB = bTokens.slice(bStart, bEnd);
+  if (subA.length === 0 && subB.length === 0) return [...head, ...tail];
+  if (subA.length === 0) return [...head, { type: 'ins', text: subB.join('') }, ...tail];
+  if (subB.length === 0) return [...head, { type: 'del', text: subA.join('') }, ...tail];
+
+  if (subA.length * subB.length <= 40000) {
+    return [...head, ...lcsDiffTokens(subA, subB), ...tail];
+  }
+
+  // 1. 寻找两边均恰好出现 1 次的唯一锚点，并求其 LIS
+  const countA = new Map();
+  const idxA = new Map();
+  for (let i = 0; i < subA.length; i++) {
+    const t = subA[i];
+    countA.set(t, (countA.get(t) || 0) + 1);
+    idxA.set(t, i);
+  }
+  const countB = new Map();
+  const idxB = new Map();
+  for (let j = 0; j < subB.length; j++) {
+    const t = subB[j];
+    countB.set(t, (countB.get(t) || 0) + 1);
+    idxB.set(t, j);
+  }
+
+  const pairs = [];
+  for (let i = 0; i < subA.length; i++) {
+    const t = subA[i];
+    if (countA.get(t) === 1 && countB.get(t) === 1) {
+      pairs.push([i, idxB.get(t)]);
+    }
+  }
+
+  let anchors = [];
+  if (pairs.length > 0) {
+    // O(K log K) 最长递增子序列（按 bIdx 递增）
+    const piles = [];
+    const pilePairIdx = [];
+    const prevIdx = new Int32Array(pairs.length).fill(-1);
+    for (let k = 0; k < pairs.length; k++) {
+      const bPos = pairs[k][1];
+      let lo = 0;
+      let hi = piles.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (piles[mid] < bPos) lo = mid + 1;
+        else hi = mid;
+      }
+      piles[lo] = bPos;
+      pilePairIdx[lo] = k;
+      if (lo > 0) prevIdx[k] = pilePairIdx[lo - 1];
+    }
+    let cur = pilePairIdx[pilePairIdx.length - 1];
+    while (cur !== -1) {
+      anchors.push(pairs[cur]);
+      cur = prevIdx[cur];
+    }
+    anchors.reverse();
+  } else if (depth < 12) {
+    // 无唯一锚点时，在中段附近找一个公共 token 二分切开
+    const posInB = new Map();
+    for (let j = 0; j < subB.length; j++) {
+      if (!posInB.has(subB[j])) posInB.set(subB[j], j);
+    }
+    const midA = subA.length >>> 1;
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < subA.length; i++) {
+      const j = posInB.get(subA[i]);
+      if (j !== undefined) {
+        const dist = Math.abs(i - midA) + Math.abs(j - (subB.length >>> 1));
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = [i, j];
+        }
+      }
+    }
+    if (best) anchors = [best];
+  }
+
+  if (anchors.length === 0) {
+    return [...head, { type: 'del', text: subA.join('') }, { type: 'ins', text: subB.join('') }, ...tail];
+  }
+
+  const midOut = [];
+  let prevA = 0;
+  let prevB = 0;
+  for (const [ai, bj] of anchors) {
+    if (ai > prevA || bj > prevB) {
+      midOut.push(...patienceDiffTokens(subA.slice(prevA, ai), subB.slice(prevB, bj), depth + 1));
+    }
+    midOut.push({ type: 'same', text: subA[ai] });
+    prevA = ai + 1;
+    prevB = bj + 1;
+  }
+  if (prevA < subA.length || prevB < subB.length) {
+    midOut.push(...patienceDiffTokens(subA.slice(prevA), subB.slice(prevB), depth + 1));
+  }
+  return [...head, ...midOut, ...tail];
+}
+
 function diffShortStrings(a, b) {
   if (a === b) return a ? [{ type: 'same', text: a }] : [];
   let prefix = 0;
@@ -1395,20 +1513,28 @@ function diffShortStrings(a, b) {
   const midA = a.slice(prefix, a.length - suffix);
   const midB = b.slice(prefix, b.length - suffix);
   if (midA || midB) {
-    if (midA.length * midB.length <= 160000) {
+    if (midA.length * midB.length <= 40000) {
       out.push(...lcsDiffTokens([...midA], [...midB]));
     } else {
-      // 超长段落先按标点子句对齐，再对有差异的子句做字符级 Diff
-      const splitRe = /([。！？；，、：…\n]+)/;
+      // 超长段落按标点/标签/空白切分为子句后走 Patience 分治，再对真正有差异的短片段跑字符级 Diff
+      const splitRe = /(<\/?[^>\n]+>|[。！？；，、：…\n\r\t ]+)/;
       const aParts = midA.split(splitRe).filter(Boolean);
       const bParts = midB.split(splitRe).filter(Boolean);
-      const coarse = lcsDiffTokens(aParts, bParts);
-      for (let k = 0; k < coarse.length; k++) {
-        if (coarse[k].type === 'del' && coarse[k + 1] && coarse[k + 1].type === 'ins') {
-          out.push(...lcsDiffTokens([...coarse[k].text], [...coarse[k + 1].text]));
+      const coarse = patienceDiffTokens(aParts, bParts);
+      // 合并相邻同类 coarse 块，再对成对的 del+ins 下钻做字符级精确 Diff
+      const mergedCoarse = [];
+      for (const op of coarse) {
+        if (!op.text) continue;
+        const prev = mergedCoarse[mergedCoarse.length - 1];
+        if (prev && prev.type === op.type) prev.text += op.text;
+        else mergedCoarse.push({ type: op.type, text: op.text });
+      }
+      for (let k = 0; k < mergedCoarse.length; k++) {
+        if (mergedCoarse[k].type === 'del' && mergedCoarse[k + 1] && mergedCoarse[k + 1].type === 'ins') {
+          out.push(...patienceDiffTokens([...mergedCoarse[k].text], [...mergedCoarse[k + 1].text]));
           k++;
         } else {
-          out.push(coarse[k]);
+          out.push(mergedCoarse[k]);
         }
       }
     }
@@ -1418,7 +1544,7 @@ function diffShortStrings(a, b) {
 }
 
 /**
- * 计算 Git 风格内联红绿 Diff 分片（支持长文高效计算，精确记录原文与新文区间）。
+ * 计算 Git 风格内联红绿 Diff 分片（支持任意长度长文与多行 XML/HTML，绝不退化为全文红绿）。
  * 返回数组元素：{ type: 'same' | 'replace' | 'del' | 'ins', text?, oldText?, newText?, oldStart, oldEnd, newStart, newEnd }
  */
 export function buildInlineDiffSegments(beforeText, afterText) {
@@ -1428,17 +1554,29 @@ export function buildInlineDiffSegments(beforeText, afterText) {
     return a ? [{ type: 'same', text: a, oldStart: 0, oldEnd: a.length, newStart: 0, newEnd: b.length }] : [];
   }
 
-  const aLines = a.split('\n');
-  const bLines = b.split('\n');
-  let rawOps = [];
+  // 先按行做 Patience 分治对齐（无论是否增删换行，未改动行瞬间精准跳过）
+  const splitLinesKeep = s => {
+    const arr = s.split('\n');
+    return arr.map((line, i) => (i < arr.length - 1 ? line + '\n' : line));
+  };
+  const lineOps = patienceDiffTokens(splitLinesKeep(a), splitLinesKeep(b));
+  const mergedLineOps = [];
+  for (const op of lineOps) {
+    if (!op.text) continue;
+    const prev = mergedLineOps[mergedLineOps.length - 1];
+    if (prev && prev.type === op.type) prev.text += op.text;
+    else mergedLineOps.push({ type: op.type, text: op.text });
+  }
 
-  if (aLines.length === bLines.length) {
-    for (let i = 0; i < aLines.length; i++) {
-      if (i > 0) rawOps.push({ type: 'same', text: '\n' });
-      rawOps.push(...diffShortStrings(aLines[i], bLines[i]));
+  const rawOps = [];
+  for (let i = 0; i < mergedLineOps.length; i++) {
+    const cur = mergedLineOps[i];
+    if (cur.type === 'del' && mergedLineOps[i + 1] && mergedLineOps[i + 1].type === 'ins') {
+      rawOps.push(...diffShortStrings(cur.text, mergedLineOps[i + 1].text));
+      i++;
+    } else {
+      rawOps.push(cur);
     }
-  } else {
-    rawOps = diffShortStrings(a, b);
   }
 
   // 合并相邻同类操作
