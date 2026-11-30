@@ -1337,6 +1337,225 @@ test('酒馆助手方案A：JSONPatch value 定向净化与变量树/MVU同步�
   assert.strictEqual((listeners.get('mag_variable_update_ended') || new Set()).size, 0);
 });
 
+test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态机撤回与会话持久化', async () => {
+  const { pathToFileURL } = require('url');
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+
+  // 1. <UpdateVariable> 内嵌 <JSONPatch> 后跟 _.set 语句，不能提前在 </JSONPatch> 处结束保护
+  const nestedUpdateMsg =
+    '掌柜来了。\n' +
+    '<UpdateVariable>\n' +
+    '<JSONPatch type="mvu">\n```json\n' +
+    '[{"op":"replace","path":"/角色/掌柜","value":"老夫收下玉佩"},{"op":"test","path":"/校验","value":"掌柜"}]\n' +
+    '```\n</JSONPatch>\n' +
+    "_.set('掌柜.状态', '老夫');\n" +
+    '</UpdateVariable>';
+  const nestedProtected = mod.applyAntiArchaic(nestedUpdateMsg, { protectCodeAndTags: true, sanitizeVariables: false });
+  assert.ok(nestedProtected.text.startsWith('老板来了。'));
+  assert.ok(nestedProtected.text.includes("_.set('掌柜.状态', '老夫');"), 'UpdateVariable 尾部 _.set 必须完整受保护');
+
+  const nestedSanitized = mod.applyAntiArchaic(nestedUpdateMsg, { protectCodeAndTags: true, sanitizeVariables: true });
+  assert.ok(nestedSanitized.text.includes("_.set('掌柜.状态', '老夫');"), '开启变量净化时 UpdateVariable 中的 _.set 仍应受保护');
+  assert.ok(nestedSanitized.text.includes('"path":"/角色/掌柜"'), 'JSONPatch 路径绝不能被改');
+  assert.ok(nestedSanitized.text.includes('"value":"我收下吊坠"'), 'JSONPatch replace value 应被净化');
+  assert.ok(nestedSanitized.text.includes('"op":"test","path":"/校验","value":"掌柜"'), 'op=test 断言值绝不能被改');
+
+  // 2. <think> 与 Markdown 代码块示例中的 <JSONPatch> 不得被击穿改写；关闭 protectCodeAndTags 但开启 sanitizeVariables 时路径仍须保护
+  const boundaryMsg =
+    '<think><JSONPatch>[{"op":"replace","path":"/a","value":"老夫"}]</JSONPatch></think>\n' +
+    '```xml\n<JSONPatch>[{"op":"replace","path":"/b","value":"掌柜"}]</JSONPatch>\n```\n' +
+    '<JSONPatch>[{"op":"replace","path":"/角色/掌柜","value":"老夫在此"}]</JSONPatch>';
+  const boundaryRes = mod.applyAntiArchaic(boundaryMsg, {
+    skipThinkBlock: true,
+    protectCodeAndTags: true,
+    sanitizeVariables: true
+  });
+  assert.ok(boundaryRes.text.includes('<think><JSONPatch>[{"op":"replace","path":"/a","value":"老夫"}]</JSONPatch></think>'));
+  assert.ok(boundaryRes.text.includes('```xml\n<JSONPatch>[{"op":"replace","path":"/b","value":"掌柜"}]</JSONPatch>\n```'));
+  assert.ok(boundaryRes.text.includes('"path":"/角色/掌柜"'));
+  assert.ok(boundaryRes.text.includes('"value":"我在此"'));
+
+  const noTagProtectPatch = mod.applyAntiArchaic(
+    '老夫说<JSONPatch>[{"op":"replace","path":"/掌柜","value":"玉佩"}]</JSONPatch>',
+    { protectCodeAndTags: false, sanitizeVariables: true }
+  );
+  assert.strictEqual(
+    noTagProtectPatch.text,
+    '我说<JSONPatch>[{"op":"replace","path":"/掌柜","value":"吊坠"}]</JSONPatch>',
+    '关闭代码标签保护仅开启变量净化时，JSONPatch 路径仍须受到保护'
+  );
+
+  // 3. 酒馆宏 {{...}} 与 EJS <% ... %> 保护；嵌套 JSON 字符串、相对路径、DAG 共享引用、循环引用与 Map/Date 保护
+  const tplRes = mod.applyAntiArchaic('状态栏：{{getvar::掌柜.备注}} 和 <%= stat_data.老夫 %>，然后掌柜说话了。');
+  assert.strictEqual(tplRes.text, '状态栏：{{getvar::掌柜.备注}} 和 <%= stat_data.老夫 %>，然后老板说话了。');
+
+  const sharedLeaf = { 备注: '掌柜递来玉佩' };
+  const mapObj = new Map([['k', '老夫']]);
+  const dt = new Date('2026-01-01T00:00:00Z');
+  const complexVars = {
+    相对路径: './assets/掌柜.png',
+    文件: '玉佩.webp',
+    内嵌JSON: '{"掌柜":{"台词":"老夫收起玉佩"},"数量":3}',
+    嵌套宏: '{{getvar::掌柜.好感}}，老夫很高兴',
+    分支A: sharedLeaf,
+    分支B: sharedLeaf,
+    保留Map: mapObj,
+    保留Date: dt,
+    __meta: { 说明: '掌柜元信息' }
+  };
+  complexVars.selfLoop = complexVars;
+  const complexRes = mod.sanitizeVariableTree(complexVars);
+  assert.strictEqual(complexRes.data.相对路径, './assets/掌柜.png');
+  assert.strictEqual(complexRes.data.文件, '玉佩.webp');
+  assert.strictEqual(complexRes.data.内嵌JSON, '{"掌柜":{"台词":"我收起吊坠"},"数量":3}');
+  assert.strictEqual(complexRes.data.嵌套宏, '{{getvar::掌柜.好感}}，我很高兴');
+  assert.strictEqual(complexRes.data.分支A.备注, '老板递来吊坠');
+  assert.strictEqual(complexRes.data.分支B.备注, '老板递来吊坠', 'DAG 共享引用两个分支都必须净化');
+  assert.strictEqual(complexRes.data.保留Map, mapObj, '非 plain 对象应原样保留，不能变 {}');
+  assert.strictEqual(complexRes.data.保留Date, dt);
+  assert.deepStrictEqual(complexRes.data.__meta, { 说明: '掌柜元信息' });
+
+  // 4. 运行时状态机：刷新顺序、降级 vars-message、重配保留 varBackups、多源备份合并、会话持久化和异步 waitGlobalInitialized
+  const sessionStoreMap = new Map();
+  const storageMap = new Map();
+  const makeStateEnv = () => {
+    const listeners = new Map();
+    const messages = [
+      { message_id: 0, role: 'assistant', message: '掌柜收下玉佩。' },
+      { message_id: 1, role: 'assistant', message: '普通对白。' }
+    ];
+    let msgVars0 = { 描述: '老夫在此', num: 1 };
+    let msgVars1 = { 描述: '掌柜喝茶' };
+    let chatVars = { 全局摘要: '无古风' };
+    const opLog = [];
+    let delayedResolveMvu = null;
+
+    const env = {
+      hasTavernHelper: true,
+      localStorage: {
+        getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v))
+      },
+      sessionStorage: {
+        getItem: k => (sessionStoreMap.has(k) ? sessionStoreMap.get(k) : null),
+        setItem: (k, v) => sessionStoreMap.set(k, String(v))
+      },
+      tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', MESSAGE_SWIPED: 'MESSAGE_SWIPED' },
+      eventOn(evt, fn) {
+        if (!listeners.has(evt)) listeners.set(evt, new Set());
+        listeners.get(evt).add(fn);
+        return { stop: () => listeners.get(evt)?.delete(fn) };
+      },
+      getChatMessages: id => {
+        const m = messages.find(x => x.message_id === id);
+        return m ? [{ ...m }] : [];
+      },
+      setChatMessages: async (updates, opts) => {
+        for (const u of updates) {
+          opLog.push(`setChat:${u.message_id}:${typeof u.message === 'string' ? 'text' : 'refresh'}`);
+          const m = messages.find(x => x.message_id === u.message_id);
+          if (m && typeof u.message === 'string') m.message = u.message;
+        }
+        return opts;
+      },
+      getLastMessageId: () => messages.length - 1,
+      getVariables: ({ type, message_id }) => {
+        if (type === 'chat') return chatVars;
+        if (type === 'message' && message_id === 0) return msgVars0;
+        if (type === 'message' && message_id === 1) return msgVars1;
+        return {};
+      },
+      replaceVariables: (next, { type, message_id }) => {
+        if (type === 'chat') {
+          opLog.push('replaceVar:chat');
+          chatVars = next;
+        } else if (type === 'message' && message_id === 0) {
+          opLog.push('replaceVar:msg0');
+          msgVars0 = next;
+        } else if (type === 'message' && message_id === 1) {
+          opLog.push('replaceVar:msg1');
+          msgVars1 = next;
+        }
+      },
+      waitGlobalInitialized: () => new Promise(resolve => { delayedResolveMvu = resolve; }),
+      toastr: { info() {}, success() {}, warning() {} }
+    };
+    return {
+      env,
+      listeners,
+      messages,
+      opLog,
+      getMsgVars0: () => msgVars0,
+      getMsgVars1: () => msgVars1,
+      setMsgVars0: v => { msgVars0 = v; },
+      setChatVars: v => { chatVars = v; },
+      getChatVars: () => chatVars,
+      resolveMvu: m => delayedResolveMvu && delayedResolveMvu(m)
+    };
+  };
+
+  const st1 = makeStateEnv();
+  const rt1 = mod.initTavernHelper(st1.env);
+  rt1.setConfig({ sanitizeVariables: true });
+
+  // 4a. 正文+变量混合替换（降级使用 vars-message，无 Mvu）
+  await st1.env.eventOn ? null : null;
+  for (const fn of [...(st1.listeners.get('MESSAGE_RECEIVED') || [])]) await fn(0);
+  assert.strictEqual(st1.messages[0].message, '老板收下吊坠。');
+  assert.strictEqual(st1.getMsgVars0().描述, '我在此');
+
+  // 4b. 在白名单屏蔽正文全部词后重配第 0 楼，正文恢复原文的同时必须保留第 0 楼的变量撤回栈与变量明细！
+  rt1.setConfig({ whitelist: ['掌柜', '玉佩'] });
+  const rep0 = await rt1.processMessage(0, { force: true, reprocessFromRaw: true });
+  assert.strictEqual(rep0.restoredToRaw, true);
+  assert.strictEqual(st1.messages[0].message, '掌柜收下玉佩。');
+  const histAfterClear = rt1.getHistory();
+  assert.strictEqual(histAfterClear[0].messageId, 0);
+  assert.strictEqual(histAfterClear[0].entryType, 'variables');
+  assert.strictEqual(histAfterClear[0].varBackups.length, 1);
+
+  // 4c. 随后对同一楼层修改 chatVars 后再点一次净化，既保留原 vars-message 备份，又追加 vars-chat 备份
+  st1.setChatVars({ 全局摘要: '同僚到访' });
+  await rt1.sanitizeVariablesNow({ messageId: 0 });
+  assert.strictEqual(st1.getChatVars().全局摘要, '同事到访');
+  assert.strictEqual(rt1.getHistory()[0].varBackups.length, 2);
+
+  // 4d. 验证持久化：重建 runtime 后 varBackups 与 entryType='variables' 仍可恢复并正常撤回！
+  rt1.destroy();
+  // 验证 destroy() 之后 waitGlobalInitialized resolve 不会挂载泄漏钩子
+  st1.resolveMvu({ events: { VARIABLE_UPDATE_ENDED: 'late_mvu' } });
+  await Promise.resolve();
+  assert.strictEqual((st1.listeners.get('late_mvu') || new Set()).size, 0);
+
+  const st2 = makeStateEnv();
+  // 先把 st2 的变量设为 st1 改后的状态来测会话接力还原
+  st2.setMsgVars0(st1.getMsgVars0());
+  st2.setChatVars(st1.getChatVars());
+  const rt2 = mod.initTavernHelper(st2.env);
+  st2.opLog.length = 0;
+  const rev2 = await rt2.revertLast();
+  assert.strictEqual(rev2.reverted, true);
+  assert.strictEqual(rev2.varsReverted, true);
+  assert.strictEqual(st2.getMsgVars0().描述, '老夫在此', '跨重载撤回应还原 msg0 变量');
+  assert.strictEqual(st2.getChatVars().全局摘要, '同僚到访', '跨重载撤回应还原 chat 变量到净化前备份');
+  const chatOpIdx = st2.opLog.findIndex(x => x.startsWith('replaceVar:'));
+  const refreshOpIdx = st2.opLog.findIndex(x => x.startsWith('setChat:0'));
+  assert.ok(chatOpIdx >= 0 && refreshOpIdx > chatOpIdx, '必须先还原变量再刷新楼层 UI');
+
+  // 4e. 先净化变量，再替换同一楼层正文（recordHistory）不得丢失变量明细
+  rt2.setConfig({ whitelist: [] });
+  await rt2.sanitizeVariablesNow({ messageId: 1 });
+  st2.messages[1].message = '老夫又来了。';
+  await rt2.processMessage(1, { force: true });
+  const topHist = rt2.getHistory()[0];
+  assert.strictEqual(topHist.messageId, 1);
+  assert.ok(topHist.details.some(d => d.varPath && d.varPath.startsWith('msg.')), 'recordHistory 不得丢弃已有变量明细');
+  assert.ok(topHist.details.some(d => !d.varPath), '应同时保留正文替换明细');
+
+  rt2.destroy();
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;

@@ -987,29 +987,53 @@ function makeSentinelPrefix(text) {
 
 function protectSegments(text, config) {
   const tokens = [];
+  const jsonPatchTokenIndices = [];
   const prefix = makeSentinelPrefix(text);
   let cur = text;
 
-  const maskPattern = re => {
+  const maskPattern = (re, kind = 'mask') => {
     cur = cur.replace(re, match => {
       const id = tokens.length;
       const placeholder = `${prefix}${id}\uE001`;
       tokens.push([placeholder, match]);
+      if (kind === 'jsonpatch') jsonPatchTokenIndices.push(id);
       return placeholder;
     });
   };
 
+  const blockParts = [];
   if (config.skipThinkBlock) {
-    maskPattern(/<(?:think|thinking)\b[^>]*>[\s\S]*?<\/(?:think|thinking)>/gi);
+    blockParts.push('<(?:think|thinking)\\b[^>]*>[\\s\\S]*?<\\/(?:think|thinking)>');
+  }
+  if (config.protectCodeAndTags) {
+    blockParts.push(
+      '```[\\s\\S]*?```',
+      '<style\\b[^>]*>[\\s\\S]*?<\\/style>',
+      '<script\\b[^>]*>[\\s\\S]*?<\\/script>',
+      '<!--[\\s\\S]*?-->',
+      '<%[\\s\\S]*?%>',
+      '\\{\\{(?:(?!\\{\\{|\\}\\})[\\s\\S])*?\\}\\}'
+    );
+  }
+  if (config.protectCodeAndTags || config.sanitizeVariables) {
+    blockParts.push('<(JSONPatch|UpdateVariable)\\b[^>]*>[\\s\\S]*?<\\/\\1>');
+  }
+
+  if (blockParts.length > 0) {
+    const combinedBlockRe = new RegExp(blockParts.join('|'), 'gi');
+    cur = cur.replace(combinedBlockRe, match => {
+      const id = tokens.length;
+      const placeholder = `${prefix}${id}\uE001`;
+      tokens.push([placeholder, match]);
+      if (/^<(?:JSONPatch|UpdateVariable)\b/i.test(match)) {
+        jsonPatchTokenIndices.push(id);
+      }
+      return placeholder;
+    });
   }
 
   if (config.protectCodeAndTags) {
-    maskPattern(/<(?:JSONPatch|UpdateVariable)\b[^>]*>[\s\S]*?<\/(?:JSONPatch|UpdateVariable)>/gi);
-    maskPattern(/```[\s\S]*?```/g);
-    maskPattern(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
-    maskPattern(/<script\b[^>]*>[\s\S]*?<\/script>/gi);
     maskPattern(/`[^`\n]+`/g);
-    maskPattern(/<!--[\s\S]*?-->/g);
     maskPattern(/<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/g);
   }
 
@@ -1020,7 +1044,7 @@ function protectSegments(text, config) {
     }
   }
 
-  return { masked: cur, tokens };
+  return { masked: cur, tokens, jsonPatchTokenIndices };
 }
 
 function restoreSegments(text, tokens) {
@@ -1067,7 +1091,7 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
   }
 
   const disabledSet = new Set(config.disabledRules);
-  const { masked, tokens } = protectSegments(text, config);
+  const { masked, tokens, jsonPatchTokenIndices } = protectSegments(text, config);
   let cur = masked;
   const hits = [];
   const details = [];
@@ -1132,23 +1156,31 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
     }
   }
 
-  let restored = restoreSegments(cur, tokens);
-  if (config.sanitizeVariables) {
-    const patchRes = sanitizeJsonPatchBlocksInMessage(restored, config);
-    if (patchRes.changed) {
-      restored = patchRes.text;
-      const hitMap = new Map(hits.map(h => [h.name, h.count]));
-      for (const h of patchRes.hits) {
-        hitMap.set(h.name, (hitMap.get(h.name) || 0) + h.count);
+  if (config.sanitizeVariables && jsonPatchTokenIndices.length > 0) {
+    const patchCfg = { ...config, enabled: true, sanitizeVariables: false };
+    const hitMap = new Map(hits.map(h => [h.name, h.count]));
+    let anyPatchChanged = false;
+    for (const idx of jsonPatchTokenIndices) {
+      const pair = tokens[idx];
+      if (!pair) continue;
+      const patchRes = sanitizeJsonPatchBlocksInMessage(pair[1], patchCfg);
+      if (patchRes.changed) {
+        anyPatchChanged = true;
+        pair[1] = patchRes.text;
+        mergeRuleHitMap(hitMap, patchRes.hits);
+        hitCount += patchRes.hitCount;
+        details.push(...patchRes.details);
       }
+    }
+    if (anyPatchChanged) {
       hits.length = 0;
       for (const [name, count] of hitMap.entries()) {
         hits.push({ name, count });
       }
-      hitCount += patchRes.hitCount;
-      details.push(...patchRes.details);
     }
   }
+
+  const restored = restoreSegments(cur, tokens);
   return {
     text: restored,
     changed: restored !== text,
@@ -1170,9 +1202,19 @@ const DEFAULT_PROTECTED_VAR_KEYS = new Set([
 function shouldSkipVariableString(str) {
   if (!str || !str.trim()) return true;
   const trimmed = str.trim();
-  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
-  if (/^\/[^\s，。！？、；：“”"'（）()]+$/.test(trimmed)) return true;
+  if (/^(?:https?|mailto|data|blob|file|javascript):/i.test(trimmed)) return true;
+  if (/^\.{0,2}\/[^\s，。！？、；：“”"'（）()]+$/.test(trimmed)) return true;
+  if (/^[^\s，。！？、；：“”"'（）()]+\.(?:png|jpe?g|webp|gif|svg|ico|mp3|wav|ogg|mp4|webm|css|js|mjs|json|html?|ya?ml|woff2?)$/i.test(trimmed)) {
+    return true;
+  }
   return false;
+}
+
+function isPlainObjectOrArray(val) {
+  if (!val || typeof val !== 'object') return false;
+  if (Array.isArray(val)) return true;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
 }
 
 function mergeRuleHitMap(targetMap, hits) {
@@ -1197,12 +1239,36 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
   const details = [];
   let hitCount = 0;
   let changed = false;
-  const seen = new WeakSet();
+  const visiting = new WeakSet();
+  const visitedInPlace = new WeakSet();
+  const clonedMap = new WeakMap();
 
-  const walk = (node, curPath, depth) => {
+  const walk = (node, curPath, depth, localInPlace) => {
     if (depth > 32) return node;
     if (typeof node === 'string') {
       if (shouldSkipVariableString(node)) return node;
+      const trimmed = node.trim();
+      if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        try {
+          const parsedJson = JSON.parse(node);
+          if (isPlainObjectOrArray(parsedJson)) {
+            const beforeHits = hitCount;
+            const jsonPath = curPath ? `${curPath}(json)` : '(json)';
+            const nextParsed = walk(parsedJson, jsonPath, depth + 1, false);
+            if (hitCount > beforeHits) {
+              const lead = /^\s*/.exec(node)[0];
+              const trail = /\s*$/.exec(node)[0];
+              const serialized = /\n/.test(node)
+                ? JSON.stringify(nextParsed, null, 2)
+                : JSON.stringify(nextParsed);
+              return `${lead}${serialized}${trail}`;
+            }
+            return node;
+          }
+        } catch {
+          // 非合法 JSON，按普通自然语言字符串继续清洗
+        }
+      }
       const res = applyAntiArchaic(node, textConfig);
       if (!res.changed) return node;
       changed = true;
@@ -1213,42 +1279,58 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
       }
       return res.text;
     }
-    if (!node || typeof node !== 'object') return node;
-    if (node instanceof Date || node instanceof RegExp) return node;
-    if (seen.has(node)) return node;
-    seen.add(node);
 
-    if (Array.isArray(node)) {
-      if (inPlace) {
-        for (let i = 0; i < node.length; i++) {
-          const nextVal = walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1);
-          if (nextVal !== node[i]) node[i] = nextVal;
+    if (!isPlainObjectOrArray(node)) return node;
+    if (visiting.has(node)) return node;
+    if (localInPlace) {
+      if (visitedInPlace.has(node)) return node;
+      visitedInPlace.add(node);
+    } else if (clonedMap.has(node)) {
+      return clonedMap.get(node);
+    }
+
+    visiting.add(node);
+    try {
+      if (Array.isArray(node)) {
+        if (localInPlace) {
+          for (let i = 0; i < node.length; i++) {
+            const nextVal = walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1, localInPlace);
+            if (nextVal !== node[i]) node[i] = nextVal;
+          }
+          return node;
         }
-        return node;
+        const outArr = [];
+        clonedMap.set(node, outArr);
+        for (let i = 0; i < node.length; i++) {
+          outArr.push(walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1, localInPlace));
+        }
+        return outArr;
       }
-      return node.map((item, i) => walk(item, curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1));
-    }
 
-    const keys = Object.keys(node);
-    const out = inPlace ? node : {};
-    for (const k of keys) {
-      if (protectedKeys.has(k) || k.startsWith('__')) {
-        if (!inPlace) out[k] = node[k];
-        continue;
+      const keys = Object.keys(node);
+      const out = localInPlace ? node : {};
+      if (!localInPlace) clonedMap.set(node, out);
+      for (const k of keys) {
+        if (protectedKeys.has(k) || k.startsWith('__')) {
+          if (!localInPlace) out[k] = node[k];
+          continue;
+        }
+        const nextPath = curPath ? `${curPath}.${k}` : k;
+        const prevVal = node[k];
+        const nextVal = walk(prevVal, nextPath, depth + 1, localInPlace);
+        if (localInPlace) {
+          if (nextVal !== prevVal) out[k] = nextVal;
+        } else {
+          out[k] = nextVal;
+        }
       }
-      const nextPath = curPath ? `${curPath}.${k}` : k;
-      const prevVal = node[k];
-      const nextVal = walk(prevVal, nextPath, depth + 1);
-      if (inPlace) {
-        if (nextVal !== prevVal) out[k] = nextVal;
-      } else {
-        out[k] = nextVal;
-      }
+      return out;
+    } finally {
+      visiting.delete(node);
     }
-    return out;
   };
 
-  const data = walk(input, pathPrefix, 0);
+  const data = walk(input, pathPrefix, 0, inPlace);
   return {
     data,
     changed,
@@ -1318,6 +1400,7 @@ export function sanitizeJsonPatchBlocksInMessage(text, userConfig = DEFAULT_CONF
     let arrayChanged = false;
     const nextArr = parsed.map((opItem, idx) => {
       if (!opItem || typeof opItem !== 'object' || Array.isArray(opItem)) return opItem;
+      if (String(opItem.op || '').toLowerCase() === 'test') return opItem;
       if (!Object.prototype.hasOwnProperty.call(opItem, 'value')) return opItem;
       const pathLabel = typeof opItem.path === 'string' && opItem.path ? `patch:${opItem.path}` : `patch[${idx}]`;
       const valRes = sanitizeVariableTree(opItem.value, { ...config, enabled: true }, { pathPrefix: pathLabel });
@@ -2870,6 +2953,7 @@ export function initTavernHelper(customEnv = null) {
 
   let config = loadConfig();
   const processingIds = new Set();
+  const sanitizingKeys = new Set();
   const historyList = [];
   const rawOriginMap = new Map();
   const revertedSignatures = new Map();
@@ -2880,21 +2964,74 @@ export function initTavernHelper(customEnv = null) {
   const sessionStore = customEnv ? (customEnv.sessionStorage || null) : getSessionStorage();
   const useMemoryHandoff = !customEnv;
 
-  const buildSessionSnapshot = (limit = MAX_PERSISTED_RECORDS) => ({
+  const clonePlainData = value => {
+    if (value === null || value === undefined || typeof value !== 'object') return value;
+    try {
+      if (typeof structuredClone === 'function') return structuredClone(value);
+    } catch {
+      // ignore
+    }
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch {
+      return value;
+    }
+  };
+
+  const combineHits = (aHits, bHits) => {
+    const map = new Map();
+    mergeRuleHitMap(map, aHits);
+    mergeRuleHitMap(map, bHits);
+    return hitMapToArray(map);
+  };
+
+  const mergeVarBackups = (prevBackups, newBackups) => {
+    const map = new Map();
+    const order = [];
+    const addList = list => {
+      for (const b of list || []) {
+        if (!b || !b.kind) continue;
+        const k = `${b.kind}:${b.messageId ?? ''}`;
+        if (!map.has(k)) {
+          map.set(k, b);
+          order.push(k);
+        }
+      }
+    };
+    addList(prevBackups);
+    addList(newBackups);
+    return order.map(k => map.get(k));
+  };
+
+  const isVarDetail = d =>
+    Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat)(?:[.\[(]|$)/.test(d.varPath));
+
+  const buildSessionSnapshot = (limit = MAX_PERSISTED_RECORDS, includeVarBackups = true) => ({
     version: 1,
     savedAt: Date.now(),
     historyList: historyList
-      .filter(h => typeof h.rawText === 'string' && typeof h.newText === 'string')
+      .filter(h => (typeof h.rawText === 'string' && typeof h.newText === 'string') || h.entryType === 'variables')
       .slice(0, limit)
-      .map(h => ({
-        messageId: h.messageId,
-        rawText: h.rawText,
-        newText: h.newText,
-        hitCount: h.hitCount,
-        hits: Array.isArray(h.hits) ? h.hits : [],
-        details: Array.isArray(h.details) ? h.details : [],
-        timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
-      })),
+      .map(h => {
+        const snapEntry = {
+          messageId: h.messageId,
+          entryType: h.entryType || (typeof h.rawText === 'string' ? 'message' : 'variables'),
+          rawText: typeof h.rawText === 'string' ? h.rawText : null,
+          newText: typeof h.newText === 'string' ? h.newText : null,
+          textHitCount: typeof h.textHitCount === 'number' ? h.textHitCount : 0,
+          textHits: Array.isArray(h.textHits) ? h.textHits : [],
+          varHitCount: typeof h.varHitCount === 'number' ? h.varHitCount : 0,
+          varHits: Array.isArray(h.varHits) ? h.varHits : [],
+          hitCount: h.hitCount,
+          hits: Array.isArray(h.hits) ? h.hits : [],
+          details: Array.isArray(h.details) ? h.details : [],
+          timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
+        };
+        if (includeVarBackups && Array.isArray(h.varBackups) && h.varBackups.length > 0) {
+          snapEntry.varBackups = clonePlainData(h.varBackups);
+        }
+        return snapEntry;
+      }),
     rawOrigins: [...rawOriginMap.entries()].slice(-limit),
     reverted: [...revertedSignatures.entries()].slice(-limit)
   });
@@ -2902,19 +3039,29 @@ export function initTavernHelper(customEnv = null) {
   const persistSessionState = () => {
     if (useMemoryHandoff) {
       try {
-        g[SESSION_HANDOFF_KEY] = buildSessionSnapshot(30);
+        g[SESSION_HANDOFF_KEY] = buildSessionSnapshot(30, true);
       } catch {
         // ignore
       }
     }
     if (!sessionStore) return;
-    const limits = [MAX_PERSISTED_RECORDS, 10, 5, 2, 1];
-    for (const lim of limits) {
+    const attempts = [
+      [MAX_PERSISTED_RECORDS, true],
+      [10, true],
+      [5, true],
+      [2, true],
+      [1, true],
+      [10, false],
+      [5, false],
+      [2, false],
+      [1, false]
+    ];
+    for (const [lim, withBackups] of attempts) {
       try {
-        sessionStore.setItem(SESSION_STATE_KEY, JSON.stringify(buildSessionSnapshot(lim)));
+        sessionStore.setItem(SESSION_STATE_KEY, JSON.stringify(buildSessionSnapshot(lim, withBackups)));
         return;
       } catch {
-        // 超出 sessionStorage 配额时自动缩减保留条数重试，确保最近楼层原文可恢复
+        // 超出 sessionStorage 配额时自动缩减保留条数或裁剪大体积变量快照重试，确保最近楼层原文可恢复
       }
     }
   };
@@ -2934,23 +3081,35 @@ export function initTavernHelper(customEnv = null) {
     if (!snap || typeof snap !== 'object') return;
     if (Array.isArray(snap.historyList)) {
       for (const h of snap.historyList) {
-        if (
-          h &&
-          typeof h.messageId === 'number' &&
-          typeof h.rawText === 'string' &&
-          typeof h.newText === 'string'
-        ) {
-          historyList.push({
-            messageId: h.messageId,
-            rawText: h.rawText,
-            newText: h.newText,
-            hitCount: typeof h.hitCount === 'number' ? h.hitCount : (Array.isArray(h.details) ? h.details.length : 0),
-            hits: Array.isArray(h.hits) ? h.hits : [],
-            details: Array.isArray(h.details) ? h.details : [],
-            timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
-          });
-          if (historyList.length >= 30) break;
-        }
+        if (!h || typeof h.messageId !== 'number') continue;
+        const hasMsg = typeof h.rawText === 'string' && typeof h.newText === 'string';
+        const isVarOnly = h.entryType === 'variables';
+        if (!hasMsg && !isVarOnly) continue;
+        const details = Array.isArray(h.details) ? h.details : [];
+        const varDetails = details.filter(isVarDetail);
+        const textDetails = details.filter(d => !isVarDetail(d));
+        const varHitCount = typeof h.varHitCount === 'number' ? h.varHitCount : varDetails.length;
+        const totalHitCount = typeof h.hitCount === 'number' ? h.hitCount : details.length;
+        const textHitCount = typeof h.textHitCount === 'number'
+          ? h.textHitCount
+          : (hasMsg ? Math.max(textDetails.length, totalHitCount - varHitCount) : 0);
+        const hits = Array.isArray(h.hits) ? h.hits : [];
+        historyList.push({
+          messageId: h.messageId,
+          entryType: isVarOnly ? 'variables' : 'message',
+          rawText: hasMsg ? h.rawText : null,
+          newText: hasMsg ? h.newText : null,
+          textHitCount,
+          textHits: Array.isArray(h.textHits) ? h.textHits : (hasMsg && varHitCount === 0 ? hits : []),
+          varHitCount,
+          varHits: Array.isArray(h.varHits) ? h.varHits : (isVarOnly ? hits : []),
+          hitCount: totalHitCount,
+          hits,
+          details,
+          varBackups: Array.isArray(h.varBackups) ? h.varBackups : [],
+          timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
+        });
+        if (historyList.length >= 30) break;
       }
     }
     if (Array.isArray(snap.rawOrigins)) {
@@ -3011,25 +3170,40 @@ export function initTavernHelper(customEnv = null) {
     }
   };
 
-  const clonePlainData = value => {
-    if (value === null || value === undefined || typeof value !== 'object') return value;
-    try {
-      if (typeof structuredClone === 'function') return structuredClone(value);
-    } catch {
-      // ignore
+  const clearTextHistory = messageId => {
+    const idx = historyList.findIndex(x => x.messageId === messageId);
+    if (idx < 0) return;
+    const prev = historyList[idx];
+    const hasVars =
+      (Array.isArray(prev.varBackups) && prev.varBackups.length > 0) ||
+      (prev.varHitCount || 0) > 0;
+    if (!hasVars) {
+      historyList.splice(idx, 1);
+    } else {
+      const varDetails = Array.isArray(prev.details) ? prev.details.filter(isVarDetail) : [];
+      const varHitCount = typeof prev.varHitCount === 'number' ? prev.varHitCount : varDetails.length;
+      const varHits = Array.isArray(prev.varHits) ? prev.varHits : [];
+      historyList[idx] = {
+        messageId,
+        entryType: 'variables',
+        rawText: null,
+        newText: null,
+        textHitCount: 0,
+        textHits: [],
+        varHitCount,
+        varHits,
+        hitCount: varHitCount,
+        hits: varHits,
+        details: varDetails,
+        varBackups: Array.isArray(prev.varBackups) ? prev.varBackups : [],
+        timestamp: Date.now()
+      };
     }
-    try {
-      return JSON.parse(JSON.stringify(value));
-    } catch {
-      return value;
-    }
+    persistSessionState();
   };
 
   let mvuApi = env.Mvu && typeof env.Mvu === 'object' ? env.Mvu : null;
   let mvuHooked = false;
-
-  const isVarDetail = d =>
-    Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat):/.test(d.varPath));
 
   const mergeVariableHistory = (messageId, varRes) => {
     if (!varRes || !varRes.changed) return;
@@ -3037,24 +3211,32 @@ export function initTavernHelper(customEnv = null) {
     if (existingIdx >= 0) {
       const prev = historyList[existingIdx];
       const textDetails = Array.isArray(prev.details) ? prev.details.filter(d => !isVarDetail(d)) : [];
-      const mergedDetails = [...textDetails, ...varRes.details];
-      const hitMap = new Map();
-      if (typeof prev.rawText === 'string') {
-        mergeRuleHitMap(hitMap, prev.hits);
-      }
-      mergeRuleHitMap(hitMap, varRes.hits);
-      const mergedHits = hitMapToArray(hitMap);
-      const textHitCount = typeof prev.rawText === 'string'
+      const prevVarDetails = Array.isArray(prev.details) ? prev.details.filter(isVarDetail) : [];
+      const hasMsg = typeof prev.rawText === 'string';
+      const textHitCount = hasMsg
         ? (typeof prev.textHitCount === 'number' ? prev.textHitCount : textDetails.length)
         : 0;
+      const textHits = hasMsg
+        ? (Array.isArray(prev.textHits) && prev.textHits.length > 0 ? prev.textHits : (prevVarDetails.length === 0 ? prev.hits : []))
+        : [];
+      const prevVarHits = Array.isArray(prev.varHits) && prev.varHits.length > 0
+        ? prev.varHits
+        : (!hasMsg ? prev.hits : []);
+      const varHits = combineHits(prevVarHits, varRes.hits);
+      const varHitCount = (typeof prev.varHitCount === 'number' ? prev.varHitCount : prevVarDetails.length) + varRes.hitCount;
+      const mergedDetails = [...textDetails, ...prevVarDetails, ...varRes.details];
+      const mergedBackups = mergeVarBackups(prev.varBackups, varRes.backups);
       historyList.splice(existingIdx, 1);
       historyList.unshift({
         ...prev,
         textHitCount,
-        hitCount: textHitCount + varRes.hitCount,
-        hits: mergedHits,
+        textHits,
+        varHitCount,
+        varHits,
+        hitCount: textHitCount + varHitCount,
+        hits: combineHits(textHits, varHits),
         details: mergedDetails,
-        varBackups: Array.isArray(prev.varBackups) && prev.varBackups.length > 0 ? prev.varBackups : varRes.backups,
+        varBackups: mergedBackups,
         timestamp: Date.now()
       });
     } else {
@@ -3064,10 +3246,13 @@ export function initTavernHelper(customEnv = null) {
         rawText: null,
         newText: null,
         textHitCount: 0,
+        textHits: [],
+        varHitCount: varRes.hitCount,
+        varHits: Array.isArray(varRes.hits) ? varRes.hits : [],
         hitCount: varRes.hitCount,
-        hits: varRes.hits,
+        hits: Array.isArray(varRes.hits) ? varRes.hits : [],
         details: varRes.details,
-        varBackups: varRes.backups,
+        varBackups: Array.isArray(varRes.backups) ? varRes.backups : [],
         timestamp: Date.now()
       });
     }
@@ -3079,17 +3264,38 @@ export function initTavernHelper(customEnv = null) {
     const existingIdx = historyList.findIndex(x => x.messageId === entry.messageId);
     if (existingIdx >= 0) {
       const prev = historyList[existingIdx];
+      const prevVarDetails = Array.isArray(prev.details) ? prev.details.filter(isVarDetail) : [];
+      const prevVarHitCount = typeof prev.varHitCount === 'number' ? prev.varHitCount : prevVarDetails.length;
+      const prevVarHits = Array.isArray(prev.varHits) && prev.varHits.length > 0
+        ? prev.varHits
+        : (typeof prev.rawText !== 'string' ? prev.hits : []);
+      const textHitCount = entry.hitCount;
+      const textHits = Array.isArray(entry.hits) ? entry.hits : [];
+      const mergedBackups = mergeVarBackups(prev.varBackups, entry.varBackups);
       historyList.splice(existingIdx, 1);
       historyList.unshift({
         ...entry,
-        textHitCount: entry.hitCount,
+        entryType: 'message',
         rawText: typeof prev.rawText === 'string' ? prev.rawText : entry.rawText,
-        varBackups: Array.isArray(entry.varBackups) && entry.varBackups.length > 0
-          ? entry.varBackups
-          : prev.varBackups
+        textHitCount,
+        textHits,
+        varHitCount: prevVarHitCount,
+        varHits: prevVarHits,
+        hitCount: textHitCount + prevVarHitCount,
+        hits: combineHits(textHits, prevVarHits),
+        details: [...(entry.details || []), ...prevVarDetails],
+        varBackups: mergedBackups
       });
     } else {
-      historyList.unshift({ ...entry, textHitCount: entry.hitCount });
+      historyList.unshift({
+        ...entry,
+        entryType: 'message',
+        textHitCount: entry.hitCount,
+        textHits: Array.isArray(entry.hits) ? entry.hits : [],
+        varHitCount: 0,
+        varHits: [],
+        varBackups: Array.isArray(entry.varBackups) ? entry.varBackups : []
+      });
     }
     if (historyList.length > 30) historyList.length = 30;
     persistSessionState();
@@ -3148,39 +3354,66 @@ export function initTavernHelper(customEnv = null) {
     }
 
     const targetId = await resolveTargetMessageId(messageId);
-    const engineCfg = { ...config, enabled: true };
-    const backups = [];
-    const details = [];
-    const hitMap = new Map();
-    let hitCount = 0;
+    const lockKey = targetId >= 0 ? `vars:${targetId}` : 'vars:chat';
+    if (sanitizingKeys.has(lockKey)) {
+      return { changed: false, reason: 'reentrant', hitCount: 0, hits: [], details: [], backups: [] };
+    }
 
-    if (targetId >= 0) {
-      if (hasMvu) {
-        try {
-          const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: targetId });
-          if (prevMvu && typeof prevMvu === 'object') {
-            const snapshot = clonePlainData(prevMvu);
-            const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: 'mvu' });
-            if (res.changed) {
-              await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: targetId }));
-              backups.push({ kind: 'mvu-message', messageId: targetId, snapshot });
-              hitCount += res.hitCount;
-              mergeRuleHitMap(hitMap, res.hits);
-              details.push(...res.details);
+    sanitizingKeys.add(lockKey);
+    try {
+      const engineCfg = { ...config, enabled: true };
+      const backups = [];
+      const details = [];
+      const hitMap = new Map();
+      let hitCount = 0;
+
+      if (targetId >= 0) {
+        if (hasMvu) {
+          try {
+            const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: targetId });
+            if (prevMvu && typeof prevMvu === 'object') {
+              const snapshot = clonePlainData(prevMvu);
+              const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: 'mvu' });
+              if (res.changed) {
+                await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: targetId }));
+                backups.push({ kind: 'mvu-message', messageId: targetId, snapshot });
+                hitCount += res.hitCount;
+                mergeRuleHitMap(hitMap, res.hits);
+                details.push(...res.details);
+              }
             }
+          } catch {
+            // ignore if this floor has no MVU data yet
           }
-        } catch {
-          // ignore if this floor has no MVU data yet
+        } else if (hasVars) {
+          try {
+            const prevMsgVars = env.getVariables({ type: 'message', message_id: targetId });
+            if (prevMsgVars && typeof prevMsgVars === 'object') {
+              const snapshot = clonePlainData(prevMsgVars);
+              const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: 'msg' });
+              if (res.changed) {
+                await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: targetId }));
+                backups.push({ kind: 'vars-message', messageId: targetId, snapshot });
+                hitCount += res.hitCount;
+                mergeRuleHitMap(hitMap, res.hits);
+                details.push(...res.details);
+              }
+            }
+          } catch {
+            // ignore
+          }
         }
-      } else if (hasVars) {
+      }
+
+      if (hasVars) {
         try {
-          const prevMsgVars = env.getVariables({ type: 'message', message_id: targetId });
-          if (prevMsgVars && typeof prevMsgVars === 'object') {
-            const snapshot = clonePlainData(prevMsgVars);
-            const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: 'msg' });
+          const prevChatVars = env.getVariables({ type: 'chat' });
+          if (prevChatVars && typeof prevChatVars === 'object') {
+            const snapshot = clonePlainData(prevChatVars);
+            const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: 'chat' });
             if (res.changed) {
-              await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: targetId }));
-              backups.push({ kind: 'vars-message', messageId: targetId, snapshot });
+              await Promise.resolve(env.replaceVariables(res.data, { type: 'chat' }));
+              backups.push({ kind: 'vars-chat', snapshot });
               hitCount += res.hitCount;
               mergeRuleHitMap(hitMap, res.hits);
               details.push(...res.details);
@@ -3190,50 +3423,33 @@ export function initTavernHelper(customEnv = null) {
           // ignore
         }
       }
-    }
 
-    if (hasVars) {
-      try {
-        const prevChatVars = env.getVariables({ type: 'chat' });
-        if (prevChatVars && typeof prevChatVars === 'object') {
-          const snapshot = clonePlainData(prevChatVars);
-          const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: 'chat' });
-          if (res.changed) {
-            await Promise.resolve(env.replaceVariables(res.data, { type: 'chat' }));
-            backups.push({ kind: 'vars-chat', snapshot });
-            hitCount += res.hitCount;
-            mergeRuleHitMap(hitMap, res.hits);
-            details.push(...res.details);
+      const changed = backups.length > 0;
+      const hits = hitMapToArray(hitMap);
+      const result = { changed, messageId: targetId, hitCount, hits, details, backups };
+
+      if (changed) {
+        if (!skipRefresh && targetId >= 0) {
+          try {
+            await Promise.resolve(env.setChatMessages([{ message_id: targetId }], { refresh: 'affected' }));
+          } catch {
+            // ignore
           }
         }
-      } catch {
-        // ignore
-      }
-    }
-
-    const changed = backups.length > 0;
-    const hits = hitMapToArray(hitMap);
-    const result = { changed, messageId: targetId, hitCount, hits, details, backups };
-
-    if (changed) {
-      if (!skipRefresh && targetId >= 0) {
-        try {
-          await Promise.resolve(env.setChatMessages([{ message_id: targetId }], { refresh: 'affected' }));
-        } catch {
-          // ignore
+        if (recordUndo) {
+          mergeVariableHistory(targetId, result);
         }
+        if (!silent) {
+          notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
+        }
+      } else if (!silent) {
+        notify('info', '当前楼层与聊天变量中未命中古风词');
       }
-      if (recordUndo) {
-        mergeVariableHistory(targetId, result);
-      }
-      if (!silent) {
-        notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
-      }
-    } else if (!silent) {
-      notify('info', '当前楼层与聊天变量中未命中古风词');
-    }
 
-    return result;
+      return result;
+    } finally {
+      sanitizingKeys.delete(lockKey);
+    }
   }
 
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
@@ -3275,7 +3491,7 @@ export function initTavernHelper(customEnv = null) {
           trackRawOrigin(messageId, baseText, res.text);
           if (!res.changed) {
             restoredToRaw = true;
-            removeHistory(messageId);
+            clearTextHistory(messageId);
             revertedSignatures.set(messageId, baseText);
             persistSessionState();
           } else {
@@ -3407,13 +3623,6 @@ export function initTavernHelper(customEnv = null) {
     const lockId = typeof last.messageId === 'number' && last.messageId >= 0 ? last.messageId : null;
     if (lockId !== null) processingIds.add(lockId);
     try {
-      if (hasRawText && lockId !== null) {
-        revertedSignatures.set(lockId, last.rawText);
-        trackRawOrigin(lockId, last.rawText, last.rawText);
-        await Promise.resolve(
-          env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: 'affected' })
-        );
-      }
       if (hasVarBackups) {
         for (let i = last.varBackups.length - 1; i >= 0; i--) {
           const b = last.varBackups[i];
@@ -3426,12 +3635,18 @@ export function initTavernHelper(customEnv = null) {
             await Promise.resolve(env.replaceVariables(clonePlainData(b.snapshot), { type: 'chat' }));
           }
         }
-        if (!hasRawText && lockId !== null) {
-          try {
-            await Promise.resolve(env.setChatMessages([{ message_id: lockId }], { refresh: 'affected' }));
-          } catch {
-            // ignore
-          }
+      }
+      if (hasRawText && lockId !== null) {
+        revertedSignatures.set(lockId, last.rawText);
+        trackRawOrigin(lockId, last.rawText, last.rawText);
+        await Promise.resolve(
+          env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: 'affected' })
+        );
+      } else if (hasVarBackups && lockId !== null) {
+        try {
+          await Promise.resolve(env.setChatMessages([{ message_id: lockId }], { refresh: 'affected' }));
+        } catch {
+          // ignore
         }
       }
       persistSessionState();
@@ -3466,13 +3681,19 @@ export function initTavernHelper(customEnv = null) {
     if (mvuHooked || destroyed || !mvu || typeof mvu !== 'object') return;
     if (mvu.events && mvu.events.VARIABLE_UPDATE_ENDED) {
       mvuHooked = true;
-      registerListener(mvu.events.VARIABLE_UPDATE_ENDED, variables => {
+      registerListener(mvu.events.VARIABLE_UPDATE_ENDED, async variables => {
         if (destroyed || !config.enabled || !config.sanitizeVariables) return;
         if (!variables || typeof variables !== 'object') return;
+        const prevSnapshot = clonePlainData(variables);
         const res = sanitizeVariableTreeInPlace(variables, { ...config, enabled: true }, { pathPrefix: 'mvu' });
-        if (res.changed) {
-          notify('info', `已同步净化 MVU 变量 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
-        }
+        if (!res.changed) return;
+        const targetId = await resolveTargetMessageId();
+        if (destroyed) return;
+        mergeVariableHistory(targetId, {
+          ...res,
+          backups: targetId >= 0 ? [{ kind: 'mvu-message', messageId: targetId, snapshot: prevSnapshot }] : []
+        });
+        notify('info', `已同步净化 MVU 变量 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
       });
     }
   };
@@ -3686,6 +3907,7 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-step-num { width:20px; height:20px; border-radius:50%; background:rgba(91,140,255,0.2); color:#93c5fd; border:1px solid rgba(91,140,255,0.4); font-size:11px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
 
         #${PANEL_ID} .aa-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:500; background:rgba(91,140,255,0.14); color:#93c5fd; border:1px solid rgba(91,140,255,0.28); }
+        #${PANEL_ID} .aa-badge.aa-var-tag { max-width:100%; white-space:normal; word-break:break-all; }
         #${PANEL_ID} .aa-badge.warn { background:rgba(251,191,36,0.14); color:#fde68a; border-color:rgba(251,191,36,0.34); }
         #${PANEL_ID} .aa-badge.ok { background:rgba(52,211,153,0.14); color:#6ee7b7; border-color:rgba(52,211,153,0.32); }
         #${PANEL_ID} .aa-badge.off { background:rgba(248,113,113,0.14); color:#fca5a5; border-color:rgba(248,113,113,0.32); }
@@ -4071,7 +4293,7 @@ export function initTavernHelper(customEnv = null) {
                 <span> → </span>
                 ${toBadgeHtml}
                 <span class="aa-badge" style="margin-left:6px;">${escHtml(d.isCustom ? '自定义:' + d.rule : d.rule)}</span>
-                ${d.varPath ? `<span class="aa-badge warn" style="margin-left:4px;">变量:${escHtml(d.varPath)}</span>` : ''}
+                ${d.varPath ? `<span class="aa-badge warn aa-var-tag" style="margin-left:4px;">变量:${escHtml(d.varPath)}</span>` : ''}
                 ${ctxHtml}
               </div>
               <div class="aa-row">
@@ -4876,8 +5098,13 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'sanitize-vars') {
         config = saveConfig(readGeneralDraft());
-        await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
-        renderHistory();
+        btn.disabled = true;
+        try {
+          await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
+          renderHistory();
+        } finally {
+          if (btn.isConnected) btn.disabled = false;
+        }
         return;
       }
 
@@ -5695,7 +5922,13 @@ export function initTavernHelper(customEnv = null) {
       return res;
     },
     checkForUpdates: opts => checkForUpdates({ userConfig: config, ...opts }),
-    getHistory: () => historyList.map(h => ({ ...h, details: [...(h.details || [])] })),
+    getHistory: () =>
+      historyList.map(h => ({
+        ...h,
+        hits: Array.isArray(h.hits) ? h.hits.map(x => ({ ...x })) : [],
+        details: [...(h.details || [])],
+        varBackups: Array.isArray(h.varBackups) ? clonePlainData(h.varBackups) : []
+      })),
     processMessage,
     processLatestAssistant,
     sanitizeVariablesNow,
