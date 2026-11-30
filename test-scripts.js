@@ -660,11 +660,74 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
 
   const customRes = mod.applyAntiArchaic('拿出九转金丹和炼丹炉', {
     customRules: [
-      { find: '九转金丹', replace: '高阶魔药', isRegex: false },
-      { find: '/炼丹炉|丹炉/g', replace: '炼金炉', isRegex: true }
+      { id: 'c1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true },
+      { id: 'c2', name: '丹炉', find: '/炼丹炉|丹炉/g', replace: '炼金炉', isRegex: true, enabled: true },
+      { id: 'c3', name: '禁用项', find: '拿出', replace: '丢掉', isRegex: false, enabled: false }
     ]
   });
   assert.strictEqual(customRes.text, '拿出高阶魔药和炼金炉');
+
+  // 3b. 内置规则单条禁用、覆写与非法正则校验
+  const disabledBuiltin = mod.applyAntiArchaic('掌柜收起玉佩', { disabledRules: ['杀玉佩→吊坠'] });
+  assert.strictEqual(disabledBuiltin.text, '老板收起玉佩');
+
+  const overrideBuiltin = mod.applyAntiArchaic('掌柜收起玉佩', {
+    ruleOverrides: { '杀玉佩→吊坠': { findRegex: '/玉佩/g', replaceString: '护符' } }
+  });
+  assert.strictEqual(overrideBuiltin.text, '老板收起护符');
+
+  assert.strictEqual(mod.parseRulePattern('/(/g', true).ok, false, '非法正则应被拦截');
+  assert.strictEqual(mod.parseRulePattern('/a*/g', true).ok, false, '空串匹配正则应被拦截');
+
+  // 3c. 配置导出、合并/覆盖导入、非法输入拦截，以及兼容工作台 anti-archaic-patch-v1
+  const exported = mod.exportConfigData({
+    whitelist: ['药膏'],
+    disabledRules: ['杀玉佩→吊坠'],
+    ruleOverrides: { '杀掌柜的|掌柜': { findRegex: '/掌柜/g', replaceString: '店主' } },
+    customRules: [{ id: 'c1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true }]
+  });
+  assert.strictEqual(exported.schema, 'anti-archaic-helper-config-v1');
+
+  const mergedImport = mod.importConfigData(JSON.stringify(exported), {
+    whitelist: ['百夫长'],
+    customRules: [{ id: 'c0', name: '本地旧词', find: '筑基', replace: '进阶', isRegex: false, enabled: true }]
+  }, { mode: 'merge' });
+  assert.deepStrictEqual(mergedImport.config.whitelist.sort(), ['百夫长', '药膏'].sort());
+  assert.strictEqual(mergedImport.config.customRules.length, 2);
+  assert.strictEqual(mergedImport.config.disabledRules.includes('杀玉佩→吊坠'), true);
+  assert.strictEqual(mergedImport.config.ruleOverrides['杀掌柜的|掌柜'].replaceString, '店主');
+
+  const replacedImport = mod.importConfigData(exported, { whitelist: ['百夫长'] }, { mode: 'replace' });
+  assert.deepStrictEqual(replacedImport.config.whitelist, ['药膏']);
+
+  const studioPatch = {
+    schema: 'anti-archaic-patch-v1',
+    overrides: {
+      'regex-杀玉佩→吊坠.json': {
+        scriptName: '杀玉佩→吊坠',
+        disabledLocally: true,
+        current: { findRegex: '/玉佩/g', replaceString: '护身符' }
+      }
+    },
+    customRules: {
+      'regex-杀筑基→进阶.json': {
+        id: 'studio-1',
+        scriptName: '杀筑基→进阶',
+        findRegex: '/筑基/g',
+        replaceString: '进阶',
+        disabled: false
+      }
+    }
+  };
+  const fromStudio = mod.importConfigData(studioPatch, { whitelist: ['保留词'] }, { mode: 'merge' });
+  assert.strictEqual(fromStudio.sourceKind, 'studio-patch');
+  assert.deepStrictEqual(fromStudio.config.whitelist, ['保留词']);
+  assert.strictEqual(fromStudio.config.disabledRules.includes('杀玉佩→吊坠'), true);
+  assert.strictEqual(fromStudio.config.ruleOverrides['杀玉佩→吊坠'].replaceString, '护身符');
+  assert.strictEqual(fromStudio.config.customRules.some(r => r.find === '/筑基/g' && r.replace === '进阶'), true);
+
+  assert.throws(() => mod.importConfigData('not json'), /JSON 解析失败/);
+  assert.throws(() => mod.importConfigData('{}'), /无法识别/);
 
   // 4. 模拟酒馆助手运行时：仅改 assistant、支持撤回、尊重撤回不复改、支持强制重洗与卸载
   const messages = [
