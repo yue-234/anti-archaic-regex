@@ -851,10 +851,30 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   const fallbackFetch = async url => {
     fetchCount++;
     if (url.includes('api.github.com')) throw new Error('rate limit');
-    return { ok: true, status: 200, json: async () => ({ versions: ['v1.0.0', 'v1.1.0'] }) };
+    if (url.includes('data.jsdelivr.com')) {
+      return { ok: true, status: 200, json: async () => ({ versions: ['v1.0.0', 'v1.1.0'] }) };
+    }
+    if (url.includes(encodeURIComponent('审核基线.json'))) {
+      const localBaseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '审核基线.json'), 'utf8').replace(/^\uFEFF/, ''));
+      const simulated = { rules: { ...localBaseline.rules } };
+      // 模拟远端新增 1 条、修改 1 条、删除 1 条
+      simulated.rules['regex-杀九转金丹→高阶魔药.json'] = {
+        scriptName: '杀九转金丹→高阶魔药',
+        findRegex: '/九转金丹/g',
+        replaceString: '高阶魔药'
+      };
+      simulated.rules['regex-杀玉佩→吊坠.json'] = {
+        ...simulated.rules['regex-杀玉佩→吊坠.json'],
+        replaceString: '宝石吊坠'
+      };
+      delete simulated.rules['regex-杀玉簪→发饰.json'];
+      return { ok: true, status: 200, json: async () => simulated };
+    }
+    throw new Error(`unexpected url: ${url}`);
   };
   const upd1 = await mod.checkForUpdates({
     currentVersion: 'v1.0.0',
+    userConfig: { ruleOverrides: { '杀玉佩→吊坠': { findRegex: '/玉佩/g', replaceString: '护符' } } },
     fetchImpl: fallbackFetch,
     storage: fakeStorage,
     now: 100000
@@ -863,7 +883,12 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(upd1.channel, 'jsdelivr');
   assert.strictEqual(upd1.hasUpdate, true);
   assert.strictEqual(upd1.latestVersion, 'v1.1.0');
-  assert.strictEqual(fetchCount, 2);
+  assert.ok(upd1.ruleDiff, '应返回远端规则库增删改明细');
+  assert.strictEqual(upd1.ruleDiff.added.length, 1);
+  assert.strictEqual(upd1.ruleDiff.modified.length, 1);
+  assert.strictEqual(upd1.ruleDiff.conflictCount, 1);
+  assert.strictEqual(upd1.ruleDiff.removed.length, 1);
+  assert.strictEqual(fetchCount, 3);
 
   // 5 分钟内再次检查应走缓存，不重复发请求
   const upd2 = await mod.checkForUpdates({
@@ -873,7 +898,59 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
     now: 100000 + 60 * 1000
   });
   assert.strictEqual(upd2.fromCache, true);
-  assert.strictEqual(fetchCount, 2);
+  assert.strictEqual(fetchCount, 3);
+
+  // 6. 精准替换明细 details、捕获组模板展开、单条规则历史栈、导入前冲突预览、正文反推与一键导入壳校验
+  const detRes = mod.applyAntiArchaic('我的同僚拿着玉佩施展魔法', {
+    customRules: [{ id: 'g1', name: '捕获组测试', find: '/魔(法)/g', replace: '奥$1', isRegex: true, enabled: true }]
+  });
+  assert.strictEqual(detRes.text, '我的同事拿着吊坠施展奥法');
+  assert.ok(detRes.details.some(d => d.from === '同僚' && d.to === '同事' && d.rule === '杀同僚→同事'));
+  assert.ok(detRes.details.some(d => d.from === '玉佩' && d.to === '吊坠' && d.rule === '杀玉佩→吊坠'));
+  assert.ok(detRes.details.some(d => d.from === '魔法' && d.to === '奥法' && d.isCustom === true));
+  assert.ok(detRes.details.every(d => !d.contextBefore.includes('\uE000') && !d.contextAfter.includes('\uE000')));
+  assert.ok(runtime.getHistory()[0].details.length > 0, '历史记录应包含精准 details 明细');
+
+  // 单条内置规则修改历史栈与回退
+  let hCfg = mod.applyBuiltinOverrideWithHistory(mod.DEFAULT_CONFIG, '杀玉佩→吊坠', '/玉佩/g', '护符', '第1次改');
+  hCfg = mod.applyBuiltinOverrideWithHistory(hCfg, '杀玉佩→吊坠', '/玉佩/g', '挂坠', '第2次改');
+  assert.strictEqual(hCfg.ruleHistory['杀玉佩→吊坠'].length, 2);
+  assert.strictEqual(hCfg.ruleHistory['杀玉佩→吊坠'][0].replaceString, '护符');
+  hCfg = mod.revertBuiltinToHistory(hCfg, '杀玉佩→吊坠', 0);
+  assert.strictEqual(hCfg.ruleOverrides['杀玉佩→吊坠'].replaceString, '护符');
+  hCfg = mod.restoreBuiltinWithHistory(hCfg, '杀玉佩→吊坠');
+  assert.strictEqual(hCfg.ruleOverrides['杀玉佩→吊坠'], undefined);
+  assert.ok(hCfg.ruleHistory['杀玉佩→吊坠'].length >= 4);
+
+  // 导入前差异与冲突预览
+  const conflictPreview = mod.previewImportConfigData(
+    mod.exportConfigData({
+      whitelist: ['新白名单'],
+      ruleOverrides: { '杀玉佩→吊坠': { findRegex: '/玉佩/g', replaceString: '导入吊坠' } }
+    }),
+    {
+      whitelist: ['旧白名单'],
+      ruleOverrides: { '杀玉佩→吊坠': { findRegex: '/玉佩/g', replaceString: '本地吊坠' } }
+    },
+    { mode: 'merge' }
+  );
+  assert.strictEqual(conflictPreview.addedWhitelist.length, 1);
+  assert.strictEqual(conflictPreview.conflicts.length, 1);
+  assert.strictEqual(conflictPreview.nextConfig.ruleHistory['杀玉佩→吊坠'][0].replaceString, '本地吊坠');
+
+  // 正文可疑词扫描与误杀差异分析补丁
+  const suspects = mod.scanSuspectsInText('我今天我面钓了一条鱼');
+  assert.ok(suspects.some(s => s.replaceString === '我' && s.candidates.some(c => c.word === '本座')));
+  const diffAna = mod.analyzeMistakeDiff('老板笑着收起吊坠', '老板笑着收起玉佩');
+  assert.strictEqual(diffAna.hunks.length, 1);
+  assert.ok(diffAna.hunks[0].hitRules.some(h => h.ruleName === '杀玉佩→吊坠' && h.suggestions.length > 0));
+
+  // 一键导入壳校验
+  const wrapperPath = path.join(REPO_ROOT, '⭐导入这个-古法杀古风酒馆助手脚本.json');
+  assert.ok(fs.existsSync(wrapperPath), '应存在酒馆助手一键导入壳 JSON');
+  const wrapperObj = JSON.parse(fs.readFileSync(wrapperPath, 'utf8'));
+  assert.strictEqual(wrapperObj.type, 'script');
+  assert.ok(wrapperObj.content.includes('dist/anti-archaic.js'));
 
   runtime.destroy();
   assert.strictEqual((listeners.get('MESSAGE_RECEIVED') || new Set()).size, 0);

@@ -11,11 +11,12 @@
   - [test-regex.js](test-regex.js) + [test-cases.json](test-cases.json)：全量单轮正逆序回归测试与覆盖率统计。
   - [test-scripts.js](test-scripts.js)：工具脚本单元测试与工作台 HTTP 安全端到端测试（`node test-scripts.js`）。
   - [snapshot-rules.js](snapshot-rules.js)：先跑 `test-regex.js` 门禁，通过后才更新 [审核基线.json](审核基线.json)、[已审核规则清单.md](已审核规则清单.md) 与 [dist/anti-archaic.js](dist/anti-archaic.js)。
-- **酒馆助手单文件构建**：
-  - [build-tavern-helper.js](build-tavern-helper.js) -> [dist/anti-archaic.js](dist/anti-archaic.js)：零依赖编译全部 293 条启用规则为单个 ESM 脚本，支持酒馆助手一行 `import` 加载，内置代码块/HTML 标签保护、白名单、自定义规则、一键撤回与设置面板。
+- **酒馆助手单文件构建与交付**：
+  - [tavern-helper/runtime.js](tavern-helper/runtime.js) + [build-tavern-helper.js](build-tavern-helper.js) -> [dist/anti-archaic.js](dist/anti-archaic.js) & [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json)：零依赖编译全部 293 条启用规则为单个 ESM 脚本及酒馆助手一键导入壳，内置精准替换明细展开、原文回溯重配、正文误杀原句反推、单条规则历史栈、两步确认防误触、导入差异预览二次确认及远端版本与规则库红点热更新。
+  - [tools/purge-cdn.mjs](tools/purge-cdn.mjs)：发版或推送 `main` 后按需刷新 jsDelivr CDN 缓存。
 - **角色卡部署与本地覆盖工作台**：
   - [card-lib.js](card-lib.js) + [local-store.js](local-store.js) + [card-tool.js](card-tool.js) + [card-studio.js](card-studio.js)：提供 PNG (V2/V3) 与 JSON 角色卡一键部署/剔除、正文可疑词原句反推、本地覆盖存档优先（`local-overrides.json`，已忽略）、单正则历史与还原、三方冲突裁决、官方更新预览拉取以及可分享补丁导入导出能力。
-- **规范与决策文档**：[新正则审核指南.md](新正则审核指南.md)、[杀古风正则-误杀风险审查.md](杀古风正则-误杀风险审查.md)。
+- **规范、日志与决策文档**：[CHANGELOG.md](CHANGELOG.md)、[新正则审核指南.md](新正则审核指南.md)、[杀古风正则-误杀风险审查.md](杀古风正则-误杀风险审查.md)。
 
 ## 规则改动铁律
 
@@ -25,8 +26,9 @@
    - `node snapshot-rules.js`（同步基线与清单）
    - `node check-new-rules.js`（确认与基线完全一致）
 
-## 提交、打包与发版约定（重要）
+## 提交、日志、打包与发版约定（重要）
 
+- **更新日志必更**：重要功能、规则调整或问题修复必须同步记录到 [CHANGELOG.md](CHANGELOG.md)（未正式发版前记录在 `Unreleased` 下）。
 - **日常阶段性提交**：验证通过后直接提交并推送至远端 `main` 分支，Git 提交信息默认使用中文。
 - **三段式版本号规范（正式发版时遵循）**：采用 `v大版本.小版本.维护号`（如 `v1.2.3`）并在发版时同步构建 `dist/anti-archaic.js`（`node build-tavern-helper.js --version vX.Y.Z`）与打同名 Git Tag：
   - **大版本（Major）**：架构大改或配置数据结构不兼容升级（`v1.0.0` → `v2.0.0`）。

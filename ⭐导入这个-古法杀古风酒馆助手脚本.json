@@ -1,0 +1,17 @@
+{
+  "type": "script",
+  "enabled": true,
+  "name": "古法杀古风",
+  "id": "8b2f6c1e-4a7d-4e92-9f31-5a6c8e1d4b09",
+  "content": "import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'",
+  "info": "古法杀古风（酒馆助手单文件版）：内置全部去古风正则、代码块与HTML安全区保护、白名单、精准替换明细、误杀原句反推、单条规则历史栈与配置导入导出。",
+  "button": {
+    "enabled": true,
+    "buttons": []
+  },
+  "data": {},
+  "export_with": {
+    "data": true,
+    "button": true
+  }
+}
