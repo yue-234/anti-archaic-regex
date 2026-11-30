@@ -413,22 +413,37 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
   const removedWhitelist = mode === 'replace' ? cur.whitelist.filter(w => !incoming.whitelist.includes(w)) : [];
 
   const curDis = new Set(cur.disabledRules);
+  const incDis = new Set(incoming.disabledRules);
   const addedDisabled = incoming.disabledRules.filter(d => !curDis.has(d));
+  const removedDisabled = mode === 'replace' ? cur.disabledRules.filter(d => !incDis.has(d)) : [];
 
   const overrideChanges = [];
   const conflicts = [];
   for (const [name, incOv] of Object.entries(incoming.ruleOverrides)) {
     const localOv = cur.ruleOverrides[name];
+    const base = BUILTIN_MAP.get(name);
     if (!localOv) {
-      overrideChanges.push({ kind: 'add', name, incoming: incOv });
+      overrideChanges.push({
+        kind: 'add',
+        name,
+        base: base ? { findRegex: base.findRegex, replaceString: base.replaceString } : null,
+        incoming: incOv
+      });
     } else if (localOv.findRegex !== incOv.findRegex || localOv.replaceString !== incOv.replaceString) {
       conflicts.push({ kind: 'override-conflict', name, local: localOv, incoming: incOv });
       overrideChanges.push({ kind: 'overwrite', name, local: localOv, incoming: incOv });
     }
   }
+  const removedOverrides =
+    mode === 'replace'
+      ? Object.entries(cur.ruleOverrides)
+          .filter(([name]) => !Object.prototype.hasOwnProperty.call(incoming.ruleOverrides, name))
+          .map(([name, ov]) => ({ name, local: ov }))
+      : [];
 
   const keyOf = r => `${r.isRegex ? 'R' : 'T'}\0${r.find}\0${r.replace}`;
   const curCustomMap = new Map(cur.customRules.map(r => [keyOf(r), r]));
+  const incCustomKeys = new Set(incoming.customRules.map(r => keyOf(r)));
   const addedCustom = [];
   const updatedCustom = [];
   for (const r of incoming.customRules) {
@@ -442,18 +457,34 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
       }
     }
   }
+  const removedCustom =
+    mode === 'replace' ? cur.customRules.filter(r => !incCustomKeys.has(keyOf(r))) : [];
 
+  const flagLabels = [
+    ['enabled', '启用自动杀古风'],
+    ['protectCodeAndTags', '保护代码块与 HTML 标签'],
+    ['handleSwipe', '切换 Swipe 自动处理'],
+    ['skipThinkBlock', '跳过 <think> 思维链'],
+    ['showToast', '替换后弹出轻提示']
+  ];
   const result = importConfigData(rawInput, cur, { mode });
+  const flagChanges = flagLabels
+    .filter(([k]) => Boolean(cur[k]) !== Boolean(result.config[k]))
+    .map(([key, label]) => ({ key, label, from: Boolean(cur[key]), to: Boolean(result.config[key]) }));
 
   return {
     sourceKind,
     mode,
+    flagChanges,
     addedWhitelist,
     removedWhitelist,
     addedDisabled,
+    removedDisabled,
     overrideChanges,
+    removedOverrides,
     addedCustom,
     updatedCustom,
+    removedCustom,
     conflicts,
     nextConfig: result.config,
     summary: result.summary
@@ -3673,19 +3704,130 @@ export function initTavernHelper(customEnv = null) {
           pendingImportPreview = pv;
           confirmBtn.disabled = false;
           msgBox.style.color = '#7ee787';
-          msgBox.textContent = '预检通过，请核对下方差异后点击「2. 二次确认并应用导入」';
+          msgBox.textContent = '预检通过，请核对下方逐条差异后点击「2. 二次确认并应用导入」';
+
           const lines = [
             `<div><b>来源类型：</b>${pv.sourceKind === 'studio-patch' ? '工作台分享补丁 (anti-archaic-patch-v1)' : '酒馆助手配置'} ｜ <b>模式：</b>${mode === 'replace' ? '覆盖导入' : '合并导入'}</div>`,
-            `<div class="aa-muted" style="margin-top:4px;">新增白名单 +${pv.addedWhitelist.length} ｜ 新增禁用 +${pv.addedDisabled.length} ｜ 内置规则修改 ${pv.overrideChanges.length} ｜ 新增自定义规则 +${pv.addedCustom.length}</div>`
+            `<div class="aa-muted" style="margin-top:4px;">白名单 +${pv.addedWhitelist.length}${pv.removedWhitelist.length ? ` / -${pv.removedWhitelist.length}` : ''} ｜ 禁用 +${pv.addedDisabled.length}${pv.removedDisabled.length ? ` / -${pv.removedDisabled.length}` : ''} ｜ 内置改写 ${pv.overrideChanges.length}${pv.removedOverrides.length ? ` / -${pv.removedOverrides.length}` : ''} ｜ 自定义 +${pv.addedCustom.length}${pv.updatedCustom.length ? ` / ~${pv.updatedCustom.length}` : ''}${pv.removedCustom.length ? ` / -${pv.removedCustom.length}` : ''}</div>`
           ];
-          if (pv.conflicts.length > 0) {
-            lines.push(
-              `<div style="margin-top:6px;color:#f2cc60;"><b>注意：以下 ${pv.conflicts.length} 条内置规则修改与你本地已有修改冲突（应用前会自动备份到本地历史栈）：</b></div>` +
-                pv.conflicts.map(c => `<div class="aa-muted">· ${escHtml(c.name)}：本地 <code>${escHtml(c.local.findRegex)}</code> → 导入 <code>${escHtml(c.incoming.findRegex)}</code></div>`).join('')
+
+          const detailBlocks = [];
+
+          if (pv.flagChanges.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;"><b>开关变更（${pv.flagChanges.length}）：</b></div>` +
+                pv.flagChanges
+                  .map(
+                    f =>
+                      `<div class="aa-detail-row" style="padding:4px 0;"><div>${escHtml(f.label)}：<del class="aa-diff-del">${f.from ? '开' : '关'}</del> → <ins class="aa-diff-ins">${f.to ? '开' : '关'}</ins></div></div>`
+                  )
+                  .join('')
             );
           }
-          pvBox.innerHTML = lines.join('');
+
+          if (pv.addedCustom.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#7ee787;"><b>+ 新增自定义规则（${pv.addedCustom.length}）：</b></div>` +
+                pv.addedCustom
+                  .map(
+                    r =>
+                      `<div class="aa-detail-row" style="padding:4px 0;"><div><ins class="aa-diff-ins">+ ${escHtml(r.name)}</ins> <span class="aa-badge">${r.isRegex ? '正则' : '字面量'}</span> <span class="aa-badge ${r.enabled ? 'ok' : 'off'}">${r.enabled ? '启用' : '禁用'}</span><div style="margin-top:2px;"><code>${escHtml(r.find)}</code> → <b>${escHtml(r.replace === '' ? '（删除）' : r.replace)}</b></div></div></div>`
+                  )
+                  .join('')
+            );
+          }
+
+          if (pv.updatedCustom.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#f2cc60;"><b>~ 更新已有自定义规则（${pv.updatedCustom.length}）：</b></div>` +
+                pv.updatedCustom
+                  .map(
+                    u =>
+                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">${escHtml(u.local.name)} (${u.local.enabled ? '启' : '禁'})</del> → <ins class="aa-diff-ins">${escHtml(u.incoming.name)} (${u.incoming.enabled ? '启' : '禁'})</ins> <code>${escHtml(u.incoming.find)}</code></div></div>`
+                  )
+                  .join('')
+            );
+          }
+
+          if (pv.removedCustom.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将移除的本地自定义规则（${pv.removedCustom.length}）：</b></div>` +
+                pv.removedCustom
+                  .map(
+                    r =>
+                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">- ${escHtml(r.name)}</del> <code>${escHtml(r.find)}</code> → <b>${escHtml(r.replace === '' ? '（删除）' : r.replace)}</b></div></div>`
+                  )
+                  .join('')
+            );
+          }
+
+          if (pv.addedWhitelist.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#7ee787;"><b>+ 新增白名单（${pv.addedWhitelist.length}）：</b></div>` +
+                `<div class="aa-row" style="margin-top:4px;">${pv.addedWhitelist.map(w => `<ins class="aa-diff-ins">+ ${escHtml(w)}</ins>`).join('')}</div>`
+            );
+          }
+
+          if (pv.removedWhitelist.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将移除的白名单（${pv.removedWhitelist.length}）：</b></div>` +
+                `<div class="aa-row" style="margin-top:4px;">${pv.removedWhitelist.map(w => `<del class="aa-diff-del">- ${escHtml(w)}</del>`).join('')}</div>`
+            );
+          }
+
+          if (pv.addedDisabled.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#f2cc60;"><b>+ 新增禁用内置规则（${pv.addedDisabled.length}）：</b></div>` +
+                pv.addedDisabled.map(d => `<div class="aa-muted">· 禁用 <b>${escHtml(d)}</b></div>`).join('')
+            );
+          }
+
+          if (pv.removedDisabled.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#7ee787;"><b>↺ 覆盖模式将恢复启用的内置规则（${pv.removedDisabled.length}）：</b></div>` +
+                pv.removedDisabled.map(d => `<div class="aa-muted">· 恢复启用 <b>${escHtml(d)}</b></div>`).join('')
+            );
+          }
+
+          if (pv.overrideChanges.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;"><b>内置规则修改（${pv.overrideChanges.length}${pv.conflicts.length > 0 ? `，含 ${pv.conflicts.length} 条本地冲突，覆盖前自动留存历史` : ''}）：</b></div>` +
+                pv.overrideChanges
+                  .map(o => {
+                    const prevObj = o.kind === 'overwrite' ? o.local : o.base;
+                    const badge = o.kind === 'overwrite' ? '<span class="aa-badge warn">与本地冲突</span>' : '<span class="aa-badge ok">新增改写</span>';
+                    const prevHtml = prevObj
+                      ? `<div class="aa-muted" style="margin-top:2px;">原：<del class="aa-diff-del">${escHtml(prevObj.findRegex)} → ${escHtml(prevObj.replaceString === '' ? '（空）' : prevObj.replaceString)}</del></div>`
+                      : '';
+                    return `<div class="aa-detail-row" style="padding:4px 0;"><div style="width:100%;"><b>${escHtml(o.name)}</b> ${badge}${prevHtml}<div style="margin-top:2px;">新：<ins class="aa-diff-ins">${escHtml(o.incoming.findRegex)} → ${escHtml(o.incoming.replaceString === '' ? '（空）' : o.incoming.replaceString)}</ins></div></div></div>`;
+                  })
+                  .join('')
+            );
+          }
+
+          if (pv.removedOverrides.length > 0) {
+            detailBlocks.push(
+              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将清空的本地内置改写（${pv.removedOverrides.length}）：</b></div>` +
+                pv.removedOverrides
+                  .map(
+                    o =>
+                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">${escHtml(o.name)}：${escHtml(o.local.findRegex)} → ${escHtml(o.local.replaceString === '' ? '（空）' : o.local.replaceString)}</del></div></div>`
+                  )
+                  .join('')
+            );
+          }
+
+          if (detailBlocks.length === 0) {
+            detailBlocks.push('<div class="aa-muted" style="margin-top:8px;">导入配置与你当前本地配置完全一致，无新增、修改或移除项。</div>');
+          }
+
+          pvBox.style.maxHeight = '260px';
+          pvBox.style.overflowY = 'auto';
+          pvBox.innerHTML = lines.join('') + detailBlocks.join('');
           pvBox.style.display = 'block';
+          if (typeof pvBox.scrollIntoView === 'function') {
+            pvBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
         } catch (e) {
           pendingImportPreview = null;
           confirmBtn.disabled = true;
