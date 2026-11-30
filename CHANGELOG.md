@@ -13,6 +13,14 @@
 
 ## [Unreleased]
 
+（暂无未发布变更）
+
+---
+
+## [v1.0.0] - 2026-11-30
+
+> 首个正式版本发布：包含 293 条全量回归通过的去古风正则集（1046 条用例 100% 触发覆盖）、酒馆助手零依赖单文件版（含一键导入脚本壳与 5 标签管理面板），以及本地角色卡部署与误杀反推工作台。
+
 ### 新增（酒馆助手单文件版）
 - **响应式与独立滚动 UI 优化**：修复酒馆助手面板在手机端视口偏移/顶栏裁切与被其他插件悬浮球遮挡问题（`z-index` 提至 `2147483000`、`visualViewport` 动态适配安全全屏、单行横滑标签栏与单列响应式表单）；PC 端将「常规 & 替换记录」与「内置规则」改为上半区固定、下方精准替换记录与规则列表独立滚动布局。
 - **零依赖单文件构建与一键导入壳**：新增 [tavern-helper/runtime.js](tavern-helper/runtime.js) 与 [build-tavern-helper.js](build-tavern-helper.js)，编译全部 293 条启用规则为单个 ESM 脚本 [dist/anti-archaic.js](dist/anti-archaic.js)，并同步生成可直接拖入酒馆助手的 [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json) 及 CDN 缓存刷新脚本 [tools/purge-cdn.mjs](tools/purge-cdn.mjs)；已与 [snapshot-rules.js](snapshot-rules.js) 联动自动重建。
