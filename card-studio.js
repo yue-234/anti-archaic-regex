@@ -202,6 +202,22 @@ const HTML_PAGE = `<!doctype html>
     border: 1px solid var(--border);
     border-radius: 6px;
   }
+  .tab-btn { position: relative; }
+  .red-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 10px;
+    height: 10px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--red);
+    color: #fff;
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
 </style>
 </head>
 <body>
@@ -211,7 +227,7 @@ const HTML_PAGE = `<!doctype html>
     <button class="tab-btn active" data-tab="card-tab">1. 角色卡部署 / 剔除</button>
     <button class="tab-btn" data-tab="fix-tab">2. 误杀抓取 &amp; 原句反推</button>
     <button class="tab-btn" data-tab="rules-tab">3. 本地规则 &amp; 历史还原</button>
-    <button class="tab-btn" data-tab="sync-tab">4. 冲突列表 / 更新 / 分享 <span id="conflictBadge" class="badge warn" style="display:none;">0</span></button>
+    <button class="tab-btn" data-tab="sync-tab">4. 冲突 / 热更新 / 分享 <span id="conflictBadge" class="badge warn" style="display:none;">0</span><span id="updateDot" class="red-dot" style="display:none;"></span></button>
   </div>
 </header>
 
@@ -304,12 +320,13 @@ const HTML_PAGE = `<!doctype html>
     </div>
 
     <div class="card">
-      <h2>官方更新预览 &amp; 重新拉取官方包（拉取后仍优先保留本地存档并标出冲突）</h2>
+      <h2>官方正则包热更新（后台静默检查 + 5 分钟冷却缓存，拉取后即时热生效）</h2>
+      <div id="updateSummaryBar" class="status-line muted" style="margin-bottom:10px;">正在检查官方最新正则包...</div>
       <div class="row">
-        <button id="btnCheckUpdates" class="btn primary">检查官方更新预览</button>
-        <button id="btnPullUpdates" class="btn danger" style="display:none;">拉取官方最新规则</button>
+        <button id="btnCheckUpdates" class="btn">强制检查官方更新</button>
+        <button id="btnPullUpdates" class="btn primary" style="display:none;">一键拉取最新正则包并热生效</button>
       </div>
-      <div id="updatesPreviewBox" class="status-line muted">点击“检查官方更新预览”查看官方仓库最新变动。</div>
+      <div id="updatesPreviewBox" class="status-line muted"></div>
     </div>
 
     <div class="card">
@@ -823,35 +840,80 @@ window.doResolveConflict = async (file, choice) => {
   refreshState();
 };
 
-// ---------------- 官方更新预览 & 拉取 ----------------
-$('btnCheckUpdates').onclick = async () => {
-  $('updatesPreviewBox').innerHTML = '<span class="muted">正在检查官方更新...</span>';
-  try {
-    const res = await api('/api/upstream/check', {});
-    if (res.upToDate) {
-      $('updatesPreviewBox').innerHTML = '<span class="badge ok">本地官方基础库已是最新！</span>';
-      $('btnPullUpdates').style.display = 'none';
-      return;
-    }
-    $('btnPullUpdates').style.display = 'inline-block';
-    $('updatesPreviewBox').innerHTML = \`<div>发现 <b>\${res.changes.length}</b> 项官方变更（来源: \${escHtml(res.source)}）：</div>\` +
-      res.changes.map(ch => \`<div class="rule-row">
-        <span class="badge \${ch.status === 'removed' ? 'err' : 'warn'}">\${escHtml(ch.status)}</span>
-        <b>\${escHtml(ch.file)}</b>
-        \${ch.willConflictWithLocal ? '<span class="badge err">与本地定制冲突(拉取后仍优先本地)</span>' : '<span class="badge ok">可安全合并</span>'}
-      </div>\`).join('');
-  } catch (e) {
-    $('updatesPreviewBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
+// ---------------- 官方热更新预览 & 拉取（支持静默红点 + 5分钟缓存） ----------------
+function renderUpdateResult(res) {
+  const dot = $('updateDot');
+  const sumBar = $('updateSummaryBar');
+  const pullBtn = $('btnPullUpdates');
+
+  const verInfo = res.latestTag
+    ? \`最新版本：<b>\${escHtml(res.latestTag)}</b>\`
+    : (res.headSha ? \`提交：<code>\${escHtml(res.headSha)}</code> → <code>\${escHtml(res.remoteSha)}</code>\` : '');
+  const cacheTag = res.fromCache ? '<span class="badge">5分钟缓存</span>' : \`<span class="badge">通道: \${escHtml(res.source)}</span>\`;
+
+  if (res.upToDate && !res.hasScriptUpdates) {
+    dot.style.display = 'none';
+    pullBtn.style.display = 'none';
+    sumBar.innerHTML = \`本地官方正则：<b>\${res.localTotalCount} 条</b>（远端最新：<b>\${res.remoteTotalCount} 条</b>）<span class="badge ok">✓ 已是最新</span> \${verInfo} \${cacheTag}\`;
+    $('updatesPreviewBox').innerHTML = '';
+    return;
   }
-};
+
+  // 有新增/修改/移除正则或脚本更新 -> 静默亮起页签右上角红点
+  dot.style.display = 'inline-block';
+  if (res.addedCount > 0) {
+    dot.textContent = '+' + res.addedCount;
+    dot.style.height = '15px';
+  } else {
+    dot.textContent = '';
+    dot.style.height = '10px';
+  }
+
+  pullBtn.style.display = 'inline-block';
+  const diffBadges = [
+    res.addedCount ? \`<span class="badge ok">新增 +\${res.addedCount}</span>\` : '',
+    res.modifiedCount ? \`<span class="badge warn">修改 ~\${res.modifiedCount}</span>\` : '',
+    res.removedCount ? \`<span class="badge err">移除 -\${res.removedCount}</span>\` : '',
+    res.hasScriptUpdates ? \`<span class="badge warn">含脚本更新(\${res.changedScripts.length})</span>\` : ''
+  ].filter(Boolean).join(' ');
+
+  sumBar.innerHTML = \`本地官方正则：<b>\${res.localTotalCount} 条</b> ｜ 远端最新：<b>\${res.remoteTotalCount} 条</b> \${diffBadges} \${verInfo} \${cacheTag}\`;
+
+  let detailHtml = '';
+  if (res.hasScriptUpdates) {
+    detailHtml += \`<div class="muted" style="margin-bottom:6px;">注意：本次还包含工具文件更新（\${escHtml(res.changedScripts.join(', '))}），拉取后建议重启工作台；纯正则包变动则即时热生效。</div>\`;
+  }
+  detailHtml += res.changes.map(ch => \`<div class="rule-row">
+    <span class="badge \${ch.status === 'removed' ? 'err' : (ch.status === 'added' ? 'ok' : 'warn')}">\${escHtml(ch.status)}</span>
+    <b>\${escHtml(ch.file)}</b> <span class="muted">\${escHtml(ch.scriptName || '')}</span>
+    \${ch.willConflictWithLocal ? '<span class="badge err">与本地定制冲突(拉取后仍优先本地)</span>' : '<span class="badge ok">可安全合并</span>'}
+  </div>\`).join('');
+  $('updatesPreviewBox').innerHTML = detailHtml;
+}
+
+async function runUpdateCheck(force = false) {
+  if (force) $('updateSummaryBar').innerHTML = '<span class="muted">正在强制联网检查官方更新...</span>';
+  try {
+    const res = await api('/api/upstream/check', { force });
+    renderUpdateResult(res);
+  } catch (e) {
+    if (force) $('updateSummaryBar').innerHTML = '<span class="badge err">检查失败: ' + escHtml(e.message) + '</span>';
+  }
+}
+
+$('btnCheckUpdates').onclick = () => runUpdateCheck(true);
 
 $('btnPullUpdates').onclick = () => {
-  twoStepConfirm($('btnPullUpdates'), '拉取官方最新规则', '确认拉取并合并？', async () => {
-    $('updatesPreviewBox').innerHTML = '<span class="muted">正在拉取官方规则并保留本地覆盖...</span>';
+  twoStepConfirm($('btnPullUpdates'), '一键拉取最新正则包并热生效', '确认拉取并热生效？', async () => {
+    $('updatesPreviewBox').innerHTML = '<span class="muted">正在热拉取官方规则包并保留本地覆盖...</span>';
     try {
-      await api('/api/upstream/pull', {});
-      $('updatesPreviewBox').innerHTML = '<span class="badge ok">已拉取最新官方包，本地定制继续优先保留！请查看上方冲突列表。</span>';
+      const pulled = await api('/api/upstream/pull', {});
+      $('updateDot').style.display = 'none';
       $('btnPullUpdates').style.display = 'none';
+      $('updateSummaryBar').innerHTML = \`<span class="badge ok">✓ 热更新完成！共同步 \${pulled.pulledChanges} 项，当前生效 \${pulled.effectiveCount} 条（本地定制已优先保留）</span>\`;
+      $('updatesPreviewBox').innerHTML = pulled.conflicts.length
+        ? '<span class="badge warn">注意：检测到 ' + pulled.conflicts.length + ' 项冲突，请查看上方“冲突列表”。</span>'
+        : '<span class="badge ok">零冲突，已即时热生效（无需重启工作台）。</span>';
       refreshState();
     } catch (e) {
       $('updatesPreviewBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
@@ -913,6 +975,8 @@ $('importPatchInput').onchange = async e => {
 };
 
 refreshState();
+// 打开面板时后台静默检查一次热更新（5 分钟冷却缓存，不弹窗打扰）
+runUpdateCheck(false);
 </script>
 </body>
 </html>
@@ -1053,13 +1117,12 @@ function createServer(repoDir = __dirname) {
       }
 
       if (req.url === '/api/upstream/check') {
-        sendJson(res, 200, await checkUpstreamUpdates(repoDir));
+        sendJson(res, 200, await checkUpstreamUpdates(repoDir, { force: Boolean(body.force) }));
         return;
       }
 
       if (req.url === '/api/upstream/pull') {
-        const st = await pullUpstreamUpdates(repoDir);
-        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        sendJson(res, 200, await pullUpstreamUpdates(repoDir));
         return;
       }
 

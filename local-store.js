@@ -598,10 +598,13 @@ function applyImportPatch(repoDir, patchObj, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 官方更新预览 & 重新拉取官方包（优先 git fetch，非 git 目录走 GitHub API）
+// 官方正则包热更新检查（5 分钟冷却缓存 + GitHub/jsDelivr 自动回退）与热拉取
 // ---------------------------------------------------------------------------
 
-function fetchJsonHttps(url) {
+const CHECK_COOLDOWN_MS = 5 * 60 * 1000;
+const updateCheckCache = new Map();
+
+function fetchWithTimeout(url, timeoutMs = 6000) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
@@ -610,7 +613,7 @@ function fetchJsonHttps(url) {
       }
     }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        fetchJsonHttps(res.headers.location).then(resolve, reject);
+        fetchWithTimeout(res.headers.location, timeoutMs).then(resolve, reject);
         return;
       }
       const chunks = [];
@@ -618,144 +621,299 @@ function fetchJsonHttps(url) {
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+          reject(new Error(`HTTP ${res.statusCode}: ${text.slice(0, 180)}`));
           return;
         }
-        try {
-          resolve(JSON.parse(text));
-        } catch (e) {
-          reject(e);
-        }
+        resolve(text);
       });
+    });
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`请求超时 (${timeoutMs}ms): ${url}`));
     });
     req.on('error', reject);
   });
+}
+
+async function fetchJsonWithCdnFallback(repoRelativeEncodedPath) {
+  const urls = [
+    { channel: 'github-raw', url: `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${UPSTREAM_BRANCH}/${repoRelativeEncodedPath}` },
+    { channel: 'jsdelivr-cdn', url: `https://cdn.jsdelivr.net/gh/${UPSTREAM_REPO}@${UPSTREAM_BRANCH}/${repoRelativeEncodedPath}` }
+  ];
+  let lastErr;
+  for (const item of urls) {
+    try {
+      const text = await fetchWithTimeout(item.url, 6000);
+      return { channel: item.channel, data: JSON.parse(text.replace(/^\uFEFF/, '')) };
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('远端检查失败');
+}
+
+function parseSemverTag(tagName) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(tagName || '').trim());
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function compareSemverDesc(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (b[i] !== a[i]) return b[i] - a[i];
+  }
+  return 0;
+}
+
+async function fetchLatestTagOptional(repoDir) {
+  if (hasGitRepo(repoDir)) {
+    try {
+      const tagsOut = execFileSync('git', ['tag', '--list', 'v*'], { cwd: repoDir, encoding: 'utf8' }).trim();
+      const parsed = tagsOut.split(/\r?\n/).map(t => ({ t, v: parseSemverTag(t) })).filter(x => x.v);
+      parsed.sort((a, b) => compareSemverDesc(a.v, b.v));
+      if (parsed.length) return parsed[0].t;
+    } catch { /* ignore */ }
+  }
+  try {
+    const raw = await fetchWithTimeout(`https://api.github.com/repos/${UPSTREAM_REPO}/tags?per_page=20`, 4000);
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) {
+      const parsed = list.map(x => ({ t: x.name, v: parseSemverTag(x.name) })).filter(x => x.v);
+      parsed.sort((a, b) => compareSemverDesc(a.v, b.v));
+      if (parsed.length) return parsed[0].t;
+    }
+  } catch { /* 无 Tag 或限流时静默忽略 */ }
+  return null;
 }
 
 function hasGitRepo(repoDir) {
   return fs.existsSync(path.join(repoDir, '.git'));
 }
 
-async function checkUpstreamUpdates(repoDir) {
+function summarizeChanges(changes, localTotalCount, remoteTotalCount) {
+  const addedCount = changes.filter(c => c.status === 'added').length;
+  const modifiedCount = changes.filter(c => c.status === 'modified').length;
+  const removedCount = changes.filter(c => c.status === 'removed').length;
+  return {
+    localTotalCount,
+    remoteTotalCount,
+    addedCount,
+    modifiedCount,
+    removedCount,
+    totalChangeCount: addedCount + modifiedCount + removedCount
+  };
+}
+
+/**
+ * 热更新检查：带 5 分钟缓存冷却（传 force=true 强制刷新），返回新增/修改/移除正则数与版本状态。
+ */
+async function checkUpstreamUpdates(repoDir, options = {}) {
+  const { force = false } = options;
+  const now = Date.now();
+  const cached = updateCheckCache.get(repoDir);
+  if (!force && cached && (now - cached.ts) < CHECK_COOLDOWN_MS) {
+    return { ...cached.result, fromCache: true };
+  }
+
   const store = loadLocalStore(repoDir);
   const { parsed } = loadRuleFiles(repoDir);
   const localUpstreamMap = new Map(parsed.map(p => [p.file, p.obj]));
+  const baselinePath = path.join(repoDir, '审核基线.json');
+  const localBaseline = fs.existsSync(baselinePath)
+    ? JSON.parse(fs.readFileSync(baselinePath, 'utf8').replace(/^\uFEFF/, ''))
+    : null;
+
+  let result;
 
   if (hasGitRepo(repoDir)) {
-    execFileSync('git', ['fetch', 'origin', UPSTREAM_BRANCH], { cwd: repoDir, stdio: 'pipe' });
-    const diffOut = execFileSync(
-      'git',
-      ['-c', 'core.quotePath=false', 'diff', '--name-status', `HEAD..origin/${UPSTREAM_BRANCH}`, '--', 'regex-*.json'],
-      { cwd: repoDir, encoding: 'utf8' }
-    ).trim();
+    try {
+      execFileSync('git', ['fetch', 'origin', UPSTREAM_BRANCH], { cwd: repoDir, stdio: 'pipe', timeout: 5000 });
+      const diffOut = execFileSync(
+        'git',
+        ['-c', 'core.quotePath=false', 'diff', '--name-status', `HEAD..origin/${UPSTREAM_BRANCH}`, '--', 'regex-*.json'],
+        { cwd: repoDir, encoding: 'utf8' }
+      ).trim();
 
-    const changes = [];
-    if (diffOut) {
-      for (const line of diffOut.split(/\r?\n/)) {
-        const [status, ...rest] = line.split('\t');
-        const file = rest.join('\t').trim();
-        if (!file) continue;
-        let remoteObj = null;
-        if (!status.startsWith('D')) {
-          const content = execFileSync('git', ['show', `origin/${UPSTREAM_BRANCH}:${file}`], {
-            cwd: repoDir,
-            encoding: 'utf8'
+      const allDiffOut = execFileSync(
+        'git',
+        ['-c', 'core.quotePath=false', 'diff', '--name-only', `HEAD..origin/${UPSTREAM_BRANCH}`],
+        { cwd: repoDir, encoding: 'utf8' }
+      ).trim();
+      const changedScripts = allDiffOut
+        ? allDiffOut.split(/\r?\n/).filter(f => /\.(js|json|md)$/i.test(f) && !/^regex-/.test(f))
+        : [];
+
+      const changes = [];
+      if (diffOut) {
+        for (const line of diffOut.split(/\r?\n/)) {
+          const [status, ...rest] = line.split('\t');
+          const file = rest.join('\t').trim();
+          if (!file) continue;
+          let remoteObj = null;
+          if (!status.startsWith('D')) {
+            const content = execFileSync('git', ['show', `origin/${UPSTREAM_BRANCH}:${file}`], {
+              cwd: repoDir,
+              encoding: 'utf8'
+            });
+            remoteObj = JSON.parse(content.replace(/^\uFEFF/, ''));
+          }
+          const ov = store.overrides[file];
+          const hasLocalOverride = Boolean(ov && (
+            ov.disabledLocally ||
+            (ov.current && localUpstreamMap.get(file) && (
+              ov.current.findRegex !== localUpstreamMap.get(file).findRegex ||
+              ov.current.replaceString !== localUpstreamMap.get(file).replaceString
+            ))
+          ));
+          changes.push({
+            status: status.startsWith('A') ? 'added' : status.startsWith('D') ? 'removed' : 'modified',
+            file,
+            scriptName: remoteObj?.scriptName || localUpstreamMap.get(file)?.scriptName || file,
+            localUpstream: localUpstreamMap.get(file) || null,
+            remoteUpstream: remoteObj,
+            willConflictWithLocal: hasLocalOverride
           });
-          remoteObj = JSON.parse(content.replace(/^\uFEFF/, ''));
         }
+      }
+
+      const headSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+      const remoteSha = execFileSync('git', ['rev-parse', '--short', `origin/${UPSTREAM_BRANCH}`], { cwd: repoDir, encoding: 'utf8' }).trim();
+      let remoteCount = parsed.length;
+      try {
+        const rb = JSON.parse(execFileSync('git', ['show', `origin/${UPSTREAM_BRANCH}:审核基线.json`], { cwd: repoDir, encoding: 'utf8' }));
+        if (typeof rb.count === 'number') remoteCount = rb.count;
+      } catch { /* ignore */ }
+
+      const stats = summarizeChanges(changes, parsed.length, remoteCount);
+      const latestTag = await fetchLatestTagOptional(repoDir);
+      result = {
+        source: 'git',
+        checkedAt: new Date(now).toISOString(),
+        fromCache: false,
+        headSha,
+        remoteSha,
+        latestTag,
+        localGeneratedAt: localBaseline?.generatedAt || null,
+        upToDate: headSha === remoteSha && changes.length === 0,
+        hasScriptUpdates: changedScripts.length > 0,
+        changedScripts,
+        ...stats,
+        changes
+      };
+    } catch {
+      // Git fetch 失败时自动退回 CDN/Raw 检查
+      result = null;
+    }
+  }
+
+  if (!result) {
+    const { channel, data: remoteBaseline } = await fetchJsonWithCdnFallback('%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json');
+    const remoteRules = remoteBaseline.rules || {};
+    const changes = [];
+
+    for (const [file, rObj] of Object.entries(remoteRules)) {
+      const loc = localUpstreamMap.get(file);
+      if (!loc) {
+        changes.push({ status: 'added', file, scriptName: rObj.scriptName, localUpstream: null, remoteUpstream: rObj, willConflictWithLocal: false });
+      } else if (loc.findRegex !== rObj.findRegex || loc.replaceString !== rObj.replaceString) {
         const ov = store.overrides[file];
-        const hasLocalOverride = Boolean(ov && (
-          ov.disabledLocally ||
-          (ov.current && localUpstreamMap.get(file) && (
-            ov.current.findRegex !== localUpstreamMap.get(file).findRegex ||
-            ov.current.replaceString !== localUpstreamMap.get(file).replaceString
-          ))
-        ));
         changes.push({
-          status: status.startsWith('A') ? 'added' : status.startsWith('D') ? 'removed' : 'modified',
+          status: 'modified',
           file,
-          scriptName: remoteObj?.scriptName || localUpstreamMap.get(file)?.scriptName || file,
-          localUpstream: localUpstreamMap.get(file) || null,
-          remoteUpstream: remoteObj,
-          willConflictWithLocal: hasLocalOverride
+          scriptName: rObj.scriptName,
+          localUpstream: loc,
+          remoteUpstream: rObj,
+          willConflictWithLocal: Boolean(ov && !ov.resolvedUpstream)
+        });
+      }
+    }
+    for (const [file, loc] of localUpstreamMap.entries()) {
+      if (!remoteRules[file]) {
+        changes.push({
+          status: 'removed',
+          file,
+          scriptName: loc.scriptName,
+          localUpstream: loc,
+          remoteUpstream: null,
+          willConflictWithLocal: Boolean(store.overrides[file])
         });
       }
     }
 
-    const headSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
-    const remoteSha = execFileSync('git', ['rev-parse', '--short', `origin/${UPSTREAM_BRANCH}`], { cwd: repoDir, encoding: 'utf8' }).trim();
-    return {
-      source: 'git',
-      headSha,
-      remoteSha,
-      upToDate: headSha === remoteSha && changes.length === 0,
+    const remoteCount = typeof remoteBaseline.count === 'number' ? remoteBaseline.count : Object.keys(remoteRules).length;
+    const stats = summarizeChanges(changes, parsed.length, remoteCount);
+    const latestTag = await fetchLatestTagOptional(repoDir);
+    result = {
+      source: channel,
+      checkedAt: new Date(now).toISOString(),
+      fromCache: false,
+      latestTag,
+      localGeneratedAt: localBaseline?.generatedAt || null,
+      remoteGeneratedAt: remoteBaseline.generatedAt || null,
+      upToDate: changes.length === 0,
+      hasScriptUpdates: false,
+      changedScripts: [],
+      ...stats,
       changes
     };
   }
 
-  // 非 Git 目录回退：通过 GitHub Raw 对比远端 审核基线.json
-  const remoteBaseline = await fetchJsonHttps(
-    `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${UPSTREAM_BRANCH}/%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json`
-  );
-  const remoteRules = remoteBaseline.rules || {};
-  const changes = [];
-
-  for (const [file, rObj] of Object.entries(remoteRules)) {
-    const loc = localUpstreamMap.get(file);
-    if (!loc) {
-      changes.push({ status: 'added', file, scriptName: rObj.scriptName, localUpstream: null, remoteUpstream: rObj, willConflictWithLocal: false });
-    } else if (loc.findRegex !== rObj.findRegex || loc.replaceString !== rObj.replaceString) {
-      const ov = store.overrides[file];
-      changes.push({
-        status: 'modified',
-        file,
-        scriptName: rObj.scriptName,
-        localUpstream: loc,
-        remoteUpstream: rObj,
-        willConflictWithLocal: Boolean(ov && !ov.resolvedUpstream)
-      });
-    }
-  }
-  for (const [file, loc] of localUpstreamMap.entries()) {
-    if (!remoteRules[file]) {
-      changes.push({
-        status: 'removed',
-        file,
-        scriptName: loc.scriptName,
-        localUpstream: loc,
-        remoteUpstream: null,
-        willConflictWithLocal: Boolean(store.overrides[file])
-      });
-    }
-  }
-
-  return {
-    source: 'github-raw',
-    generatedAt: remoteBaseline.generatedAt,
-    upToDate: changes.length === 0,
-    changes
-  };
+  updateCheckCache.set(repoDir, { ts: now, result });
+  return result;
 }
 
+/**
+ * 热拉取官方最新正则包并直接热生效（无需重启工作台，始终优先保留 local-overrides.json）。
+ */
 async function pullUpstreamUpdates(repoDir) {
+  let method = 'git';
+  let pulledChanges = 0;
+
   if (hasGitRepo(repoDir)) {
     const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: repoDir, encoding: 'utf8' }).trim();
     if (dirty) {
-      throw new Error('当前 Git 工作区存在未提交改动，为避免覆盖请先处理后再拉取（本地规则定制保存在 local-overrides.json 中，不会受影响）');
+      throw new Error('当前 Git 工作区存在未提交改动，为避免覆盖请先处理后再拉取（你的个人定制保存在 local-overrides.json 中，不会影响拉取）');
     }
-    execFileSync('git', ['pull', '--ff-only', 'origin', UPSTREAM_BRANCH], { cwd: repoDir, stdio: 'pipe' });
-    return getEffectiveState(repoDir);
+    const pre = await checkUpstreamUpdates(repoDir, { force: true });
+    pulledChanges = pre.totalChangeCount;
+    execFileSync('git', ['pull', '--ff-only', 'origin', UPSTREAM_BRANCH], { cwd: repoDir, stdio: 'pipe', timeout: 15000 });
+  } else {
+    method = 'cdn-hot-pull';
+    const { data: remoteBaseline } = await fetchJsonWithCdnFallback('%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json');
+    const remoteRules = remoteBaseline.rules || {};
+    const { parsed } = loadRuleFiles(repoDir);
+
+    // 写入新增与更新的正则
+    for (const [file, rObj] of Object.entries(remoteRules)) {
+      const target = path.join(repoDir, file);
+      const nextJson = JSON.stringify(rObj, null, 4) + '\n';
+      if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== nextJson) {
+        fs.writeFileSync(target, nextJson, 'utf8');
+        pulledChanges++;
+      }
+    }
+    // 删除远端已剔除的官方规则文件
+    for (const { file } of parsed) {
+      if (!remoteRules[file]) {
+        fs.unlinkSync(path.join(repoDir, file));
+        pulledChanges++;
+      }
+    }
+    // 同步基线与测试集
+    fs.writeFileSync(path.join(repoDir, '审核基线.json'), JSON.stringify(remoteBaseline, null, 2) + '\n', 'utf8');
+    try {
+      const { data: remoteCases } = await fetchJsonWithCdnFallback('test-cases.json');
+      fs.writeFileSync(path.join(repoDir, 'test-cases.json'), JSON.stringify(remoteCases, null, 2) + '\n', 'utf8');
+    } catch { /* 非关键文件忽略 */ }
   }
 
-  // 非 Git 目录回退：拉取官方基线里的全部 regex-*.json
-  const remoteBaseline = await fetchJsonHttps(
-    `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${UPSTREAM_BRANCH}/%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json`
-  );
-  const remoteRules = remoteBaseline.rules || {};
-  for (const [file, rObj] of Object.entries(remoteRules)) {
-    fs.writeFileSync(path.join(repoDir, file), JSON.stringify(rObj, null, 4) + '\n', 'utf8');
-  }
-  return getEffectiveState(repoDir);
+  updateCheckCache.delete(repoDir);
+  const state = getEffectiveState(repoDir);
+  return {
+    method,
+    pulledChanges,
+    effectiveCount: state.effectiveParsed.length,
+    conflicts: state.conflicts
+  };
 }
 
 module.exports = {
