@@ -7,6 +7,8 @@ const {
   backupFile
 } = require('./card-lib');
 
+const VALID_CMDS = new Set(['inspect', 'deploy', 'remove', 'studio']);
+
 function printHelp() {
   console.log('用法:');
   console.log('  node card-tool.js inspect <角色卡.png|json>');
@@ -29,16 +31,30 @@ if (!cmd || cmd === '--help' || cmd === '-h') {
   process.exit(0);
 }
 
+if (!VALID_CMDS.has(cmd)) {
+  console.error(`[ERROR] 未知命令: ${cmd}`);
+  printHelp();
+  process.exit(1);
+}
+
 if (cmd === 'studio') {
   const portIdx = args.indexOf('--port');
-  const port = portIdx >= 0 && args[portIdx + 1] ? Number(args[portIdx + 1]) : 3456;
+  let port = 3456;
+  if (portIdx >= 0) {
+    const rawPort = args[portIdx + 1];
+    if (!rawPort || !/^\d+$/.test(rawPort) || Number(rawPort) < 1 || Number(rawPort) > 65535) {
+      console.error(`[ERROR] 无效端口号: ${rawPort ?? '(空)'}，应为 1~65535 整数`);
+      process.exit(1);
+    }
+    port = Number(rawPort);
+  }
   const { startStudio } = require('./card-studio');
   startStudio(port);
   return;
 }
 
 const targetFile = args[1];
-if (!targetFile) {
+if (!targetFile || targetFile.startsWith('--')) {
   console.error('[ERROR] 请指定角色卡路径 (.png 或 .json)');
   process.exit(1);
 }
@@ -52,48 +68,58 @@ if (!fs.existsSync(resolvedTarget)) {
 const noBackup = args.includes('--no-backup');
 const idOnly = args.includes('--id-only');
 const outIdx = args.indexOf('--out');
-const outPath = outIdx >= 0 && args[outIdx + 1] ? path.resolve(args[outIdx + 1]) : resolvedTarget;
+let outPath = resolvedTarget;
+if (outIdx >= 0) {
+  const rawOut = args[outIdx + 1];
+  if (!rawOut || rawOut.startsWith('--')) {
+    console.error('[ERROR] 参数 --out 缺少输出路径');
+    process.exit(1);
+  }
+  outPath = path.resolve(rawOut);
+}
 
 const buf = fs.readFileSync(resolvedTarget);
 
-if (cmd === 'inspect') {
-  const info = inspectCardBuffer(buf, path.basename(resolvedTarget), __dirname);
-  console.log(JSON.stringify(info, null, 2));
-  process.exit(0);
-}
-
-if (cmd === 'deploy') {
-  if (!noBackup && outPath === resolvedTarget) {
-    const bak = backupFile(resolvedTarget);
-    console.log(`[BACKUP] 已备份原卡: ${bak}`);
+try {
+  if (cmd === 'inspect') {
+    const info = inspectCardBuffer(buf, path.basename(resolvedTarget), __dirname);
+    console.log(JSON.stringify(info, null, 2));
+    process.exit(0);
   }
-  const { buffer, summary } = deployToCardBuffer(buf, path.basename(outPath), __dirname, {
-    includeFingerprint: !idOnly
-  });
-  fs.writeFileSync(outPath, buffer);
-  console.log(`[DEPLOY] 已部署到 ${outPath}`);
-  console.log(
-    `[SUMMARY] 角色="${summary.cardName}" 格式=${summary.format}(${summary.chunkKeys.join('+')}) 原生正则=${summary.nativeRegexCount} 杀古风=${summary.antiArchaicByIdCount}/${summary.repoTotalCount}`
-  );
-  process.exit(0);
-}
 
-if (cmd === 'remove') {
-  if (!noBackup && outPath === resolvedTarget) {
-    const bak = backupFile(resolvedTarget);
-    console.log(`[BACKUP] 已备份原卡: ${bak}`);
+  if (cmd === 'deploy') {
+    // 先在内存解析并生成产物，校验无误后再备份和落盘，避免对无效文件留下垃圾 .bak
+    const { buffer, summary } = deployToCardBuffer(buf, path.basename(outPath), __dirname, {
+      includeFingerprint: !idOnly
+    });
+    if (!noBackup && outPath === resolvedTarget) {
+      const bak = backupFile(resolvedTarget);
+      console.log(`[BACKUP] 已备份原卡: ${bak}`);
+    }
+    fs.writeFileSync(outPath, buffer);
+    console.log(`[DEPLOY] 已部署到 ${outPath}`);
+    console.log(
+      `[SUMMARY] 角色="${summary.cardName}" 格式=${summary.format}(${summary.chunkKeys.join('+')}) 原生正则=${summary.nativeRegexCount} 杀古风=${summary.antiArchaicByIdCount}/${summary.repoTotalCount}`
+    );
+    process.exit(0);
   }
-  const { buffer, removedCount, summary } = removeFromCardBuffer(buf, path.basename(outPath), __dirname, {
-    includeFingerprint: !idOnly
-  });
-  fs.writeFileSync(outPath, buffer);
-  console.log(`[REMOVE] 已从 ${outPath} 剔除 ${removedCount} 条杀古风正则`);
-  console.log(
-    `[SUMMARY] 角色="${summary.cardName}" 剩余原生正则=${summary.nativeRegexCount} 剩余杀古风=${summary.antiArchaicByIdCount + summary.antiArchaicLegacyCount}`
-  );
-  process.exit(0);
-}
 
-console.error(`[ERROR] 未知命令: ${cmd}`);
-printHelp();
-process.exit(1);
+  if (cmd === 'remove') {
+    const { buffer, removedCount, summary } = removeFromCardBuffer(buf, path.basename(outPath), __dirname, {
+      includeFingerprint: !idOnly
+    });
+    if (!noBackup && outPath === resolvedTarget) {
+      const bak = backupFile(resolvedTarget);
+      console.log(`[BACKUP] 已备份原卡: ${bak}`);
+    }
+    fs.writeFileSync(outPath, buffer);
+    console.log(`[REMOVE] 已从 ${outPath} 剔除 ${removedCount} 条杀古风正则`);
+    console.log(
+      `[SUMMARY] 角色="${summary.cardName}" 剩余原生正则=${summary.nativeRegexCount} 剩余杀古风=${summary.antiArchaicByIdCount + summary.antiArchaicLegacyCount}`
+    );
+    process.exit(0);
+  }
+} catch (e) {
+  console.error(`[ERROR] ${e.message}`);
+  process.exit(1);
+}

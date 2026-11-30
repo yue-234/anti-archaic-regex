@@ -17,7 +17,7 @@ if (!fs.existsSync(baselinePath)) {
   process.exit(1);
 }
 
-const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8').replace(/^\uFEFF/, ''));
 const { files, parsed, jsonErrors } = loadRuleFiles(__dirname);
 
 for (const err of jsonErrors) {

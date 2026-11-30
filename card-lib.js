@@ -1,11 +1,13 @@
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const {
   loadRuleFiles,
   validateRules,
   applyPassOnce
 } = require('./rules-common');
 const {
+  assertSafeRuleFileName,
   getEffectiveState,
   loadLocalStore,
   saveLocalStore,
@@ -48,7 +50,11 @@ function parsePngChunks(buf) {
   }
   const chunks = [];
   let offset = 8;
-  while (offset + 12 <= buf.length) {
+  let sawIend = false;
+  while (offset < buf.length) {
+    if (offset + 12 > buf.length) {
+      throw new Error('PNG 文件末尾存在截断的 chunk');
+    }
     const len = buf.readUInt32BE(offset);
     const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
     const dataStart = offset + 8;
@@ -59,7 +65,13 @@ function parsePngChunks(buf) {
     const data = buf.subarray(dataStart, dataEnd);
     chunks.push({ type, data: Buffer.from(data) });
     offset = dataEnd + 4;
-    if (type === 'IEND') break;
+    if (type === 'IEND') {
+      sawIend = true;
+      break;
+    }
+  }
+  if (!sawIend) {
+    throw new Error('PNG 文件不完整（缺少 IEND 结束块）');
   }
   return chunks;
 }
@@ -78,25 +90,84 @@ function serializePngChunks(chunks) {
   return Buffer.concat(parts);
 }
 
-function parseTextChunk(data) {
+function parseTextChunk(type, data) {
   const nul = data.indexOf(0);
   if (nul < 0) return null;
   const keyword = data.subarray(0, nul).toString('latin1');
-  const text = data.subarray(nul + 1).toString('latin1');
-  return { keyword, text };
+  if (type === 'tEXt') {
+    const text = data.subarray(nul + 1).toString('latin1');
+    return { type, keyword, text };
+  }
+  if (type === 'zTXt') {
+    if (nul + 2 > data.length) return null;
+    const compressionMethod = data[nul + 1];
+    if (compressionMethod !== 0) return null;
+    const text = zlib.inflateSync(data.subarray(nul + 2)).toString('latin1');
+    return { type, keyword, text };
+  }
+  if (type === 'iTXt') {
+    // keyword\0 compressionFlag(1) compressionMethod(1) langTag\0 translatedKeyword\0 text
+    if (nul + 3 > data.length) return null;
+    const compressionFlag = data[nul + 1];
+    const compressionMethod = data[nul + 2];
+    const langEnd = data.indexOf(0, nul + 3);
+    if (langEnd < 0) return null;
+    const transEnd = data.indexOf(0, langEnd + 1);
+    if (transEnd < 0) return null;
+    const langTag = data.subarray(nul + 3, langEnd);
+    const translatedKeyword = data.subarray(langEnd + 1, transEnd);
+    const rawText = data.subarray(transEnd + 1);
+    let text;
+    if (compressionFlag === 1) {
+      if (compressionMethod !== 0) return null;
+      text = zlib.inflateSync(rawText).toString('utf8');
+    } else {
+      text = rawText.toString('utf8');
+    }
+    return { type, keyword, text, compressionFlag, langTag, translatedKeyword };
+  }
+  return null;
 }
 
-function makeTextChunkData(keyword, text) {
+function makeTextChunkData(meta, text) {
+  if (meta.type === 'zTXt') {
+    const compressed = zlib.deflateSync(Buffer.from(text, 'latin1'));
+    return Buffer.concat([
+      Buffer.from(meta.keyword, 'latin1'),
+      Buffer.from([0, 0]),
+      compressed
+    ]);
+  }
+  if (meta.type === 'iTXt') {
+    const raw = Buffer.from(text, 'utf8');
+    const body = meta.compressionFlag === 1 ? zlib.deflateSync(raw) : raw;
+    return Buffer.concat([
+      Buffer.from(meta.keyword, 'latin1'),
+      Buffer.from([0, meta.compressionFlag ? 1 : 0, 0]),
+      meta.langTag || Buffer.alloc(0),
+      Buffer.from([0]),
+      meta.translatedKeyword || Buffer.alloc(0),
+      Buffer.from([0]),
+      body
+    ]);
+  }
   return Buffer.concat([
-    Buffer.from(keyword, 'latin1'),
+    Buffer.from(meta.keyword, 'latin1'),
     Buffer.from([0]),
     Buffer.from(text, 'latin1')
   ]);
 }
 
+function assertValidCardObject(card, label = '角色卡') {
+  if (!card || typeof card !== 'object' || Array.isArray(card)) {
+    throw new Error(`${label} JSON 必须是对象格式`);
+  }
+  return card;
+}
+
 function decodeCardJsonFromBase64(b64) {
   const jsonStr = Buffer.from(b64, 'base64').toString('utf8');
-  return JSON.parse(jsonStr);
+  return assertValidCardObject(JSON.parse(jsonStr), 'PNG 内嵌角色卡');
 }
 
 function encodeCardJsonToBase64(obj) {
@@ -104,18 +175,20 @@ function encodeCardJsonToBase64(obj) {
 }
 
 /**
- * 读取角色卡 Buffer（支持 PNG 与 JSON）。
+ * 读取角色卡 Buffer（支持 PNG 的 tEXt/zTXt/iTXt 与 JSON）。
  */
 function readCardFromBuffer(buf, fileName = 'card') {
   if (isPngBuffer(buf)) {
     const chunks = parsePngChunks(buf);
     const foundChunks = {};
     for (let i = 0; i < chunks.length; i++) {
-      if (chunks[i].type !== 'tEXt') continue;
-      const parsed = parseTextChunk(chunks[i].data);
+      const t = chunks[i].type;
+      if (t !== 'tEXt' && t !== 'zTXt' && t !== 'iTXt') continue;
+      const parsed = parseTextChunk(t, chunks[i].data);
       if (parsed && (parsed.keyword === 'chara' || parsed.keyword === 'ccv3')) {
         foundChunks[parsed.keyword] = {
           index: i,
+          meta: parsed,
           card: decodeCardJsonFromBase64(parsed.text)
         };
       }
@@ -136,7 +209,7 @@ function readCardFromBuffer(buf, fileName = 'card') {
   }
 
   const text = buf.toString('utf8').replace(/^\uFEFF/, '');
-  const card = JSON.parse(text);
+  const card = assertValidCardObject(JSON.parse(text), 'JSON 角色卡');
   return {
     format: 'json',
     fileName,
@@ -158,11 +231,12 @@ function writeCardToBuffer(parsedCard) {
 
   const nextChunks = parsedCard.chunks.map(c => ({ type: c.type, data: Buffer.from(c.data) }));
   for (let i = 0; i < nextChunks.length; i++) {
-    if (nextChunks[i].type !== 'tEXt') continue;
-    const t = parseTextChunk(nextChunks[i].data);
+    const tType = nextChunks[i].type;
+    if (tType !== 'tEXt' && tType !== 'zTXt' && tType !== 'iTXt') continue;
+    const t = parseTextChunk(tType, nextChunks[i].data);
     if (t && parsedCard.cardsByKey[t.keyword]) {
       const b64 = encodeCardJsonToBase64(parsedCard.cardsByKey[t.keyword]);
-      nextChunks[i].data = makeTextChunkData(t.keyword, b64);
+      nextChunks[i].data = makeTextChunkData(t, b64);
     }
   }
   return serializePngChunks(nextChunks);
@@ -304,7 +378,12 @@ function backupFile(filePath) {
     return bakPath;
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const altPath = `${filePath}.${stamp}.bak`;
+  let altPath = `${filePath}.${stamp}.bak`;
+  let seq = 1;
+  while (fs.existsSync(altPath)) {
+    altPath = `${filePath}.${stamp}-${seq}.bak`;
+    seq++;
+  }
   fs.copyFileSync(filePath, altPath);
   return altPath;
 }
@@ -325,22 +404,45 @@ function expandPatternToSamples(findRegex, limit = 60) {
   if (!m) return [];
   const pat = m[1];
   let stripped = '';
+  let outerInClass = false;
   for (let i = 0; i < pat.length; i++) {
+    if (pat[i] === '\\' && i + 1 < pat.length) {
+      stripped += pat[i] + pat[i + 1];
+      i++;
+      continue;
+    }
+    if (pat[i] === '[' && !outerInClass) {
+      outerInClass = true;
+      stripped += pat[i];
+      continue;
+    }
+    if (pat[i] === ']' && outerInClass) {
+      outerInClass = false;
+      stripped += pat[i];
+      continue;
+    }
     if (
-      pat.slice(i, i + 3) === '(?!' ||
-      pat.slice(i, i + 3) === '(?=' ||
-      pat.slice(i, i + 4) === '(?<!' ||
-      pat.slice(i, i + 4) === '(?<='
+      !outerInClass && (
+        pat.slice(i, i + 3) === '(?!' ||
+        pat.slice(i, i + 3) === '(?=' ||
+        pat.slice(i, i + 4) === '(?<!' ||
+        pat.slice(i, i + 4) === '(?<='
+      )
     ) {
       let depth = 1;
-      i += 2;
+      let inClass = false;
+      i += pat[i + 2] === '<' ? 3 : 2;
       while (i < pat.length && depth > 0) {
         i++;
+        if (i >= pat.length) break;
         if (pat[i] === '\\') { i++; continue; }
-        if (pat[i] === '(') depth++;
-        else if (pat[i] === ')') depth--;
+        if (pat[i] === '[' && !inClass) { inClass = true; continue; }
+        if (pat[i] === ']' && inClass) { inClass = false; continue; }
+        if (!inClass) {
+          if (pat[i] === '(') depth++;
+          else if (pat[i] === ')') depth--;
+        }
       }
-      stripped += ' ';
     } else {
       stripped += pat[i];
     }
@@ -384,21 +486,17 @@ function scanAndSuggestOriginals(text, repoDir) {
   const compiled = compileRepoRules(repoDir);
   const hits = highlightSuspects(text, repoDir);
 
-  // 合并重叠位置但保留所属全部可能规则
-  const merged = [];
+  // 按 (start, end) 精确合并同区段命中的规则，保留重叠/嵌套的不同长度命中
+  const segBySpan = new Map();
   for (const h of hits) {
-    const last = merged[merged.length - 1];
-    if (last && h.start === last.start && h.end === last.end) {
-      last.rules.push(...h.rules);
-    } else if (last && h.start < last.end) {
-      // 同起点或有重叠时，较长的替换词优先保留为独立区段，也可以保留不合并完全不同的
-      if (h.end - h.start > last.end - last.start && h.start === last.start) {
-        merged[merged.length - 1] = { ...h, rules: [...h.rules] };
-      }
+    const key = `${h.start}:${h.end}`;
+    if (!segBySpan.has(key)) {
+      segBySpan.set(key, { ...h, rules: [...h.rules] });
     } else {
-      merged.push({ ...h, rules: [...h.rules] });
+      segBySpan.get(key).rules.push(...h.rules);
     }
   }
+  const merged = [...segBySpan.values()].sort((a, b) => a.start - b.start || b.end - a.end);
 
   const compiledByFile = new Map(compiled.map(r => [r.file, r]));
   const sampleCache = new Map();
@@ -429,14 +527,24 @@ function scanAndSuggestOriginals(text, repoDir) {
       if (!r) continue;
       for (const sample of getSamples(r)) {
         const testWindow = `${ctxBefore}${sample}${ctxAfter}`;
+        const targetStart = ctxBefore.length;
+        const targetEnd = targetStart + sample.length;
         r.re.lastIndex = 0;
-        const m = r.re.exec(testWindow);
-        if (!m) continue;
-        // 确认这条规则正是在这个替换位置触发，且替换为当前的 rep
-        if (m.index <= ctxBefore.length && (m.index + m[0].length) >= ctxBefore.length + sample.length) {
-          r.re.lastIndex = 0;
-          const afterReplace = testWindow.replace(r.re, r.obj.replaceString);
-          if (afterReplace === `${ctxBefore}${rep}${ctxAfter}`) {
+        let matchedTarget = false;
+        let m;
+        while ((m = r.re.exec(testWindow)) !== null) {
+          if (m[0].length === 0) {
+            r.re.lastIndex++;
+            continue;
+          }
+          if (m.index === targetStart && (m.index + m[0].length) === targetEnd) {
+            matchedTarget = true;
+            break;
+          }
+        }
+        if (matchedTarget) {
+          const singleReplaced = testWindow.slice(0, targetStart) + r.obj.replaceString + testWindow.slice(targetEnd);
+          if (singleReplaced === `${ctxBefore}${rep}${ctxAfter}`) {
             const key = `${f}\0${sample}`;
             if (!seenCand.has(key)) {
               seenCand.add(key);
@@ -679,6 +787,26 @@ function pickCjkEdge(str, fromEnd, maxLen = 2) {
   return picked.join('');
 }
 
+function isWrappedBySingleOuterParens(pat) {
+  if (!/^\((?!\?)/.test(pat) || !pat.endsWith(')')) return false;
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < pat.length; i++) {
+    const ch = pat[i];
+    if (ch === '\\') { i++; continue; }
+    if (ch === '[' && !inClass) { inClass = true; continue; }
+    if (ch === ']' && inClass) { inClass = false; continue; }
+    if (inClass) continue;
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      // 若在到达最后一个字符前深度归零，说明是 (A)(B) 这类并列分组，不能脱壳
+      if (depth === 0 && i < pat.length - 1) return false;
+    }
+  }
+  return depth === 0;
+}
+
 /**
  * 检查括号结构，判断某个顶层分支是否安全可读并生成 3 种自动修补建议。
  */
@@ -688,23 +816,36 @@ function buildBranchPatchOptions(ruleObj, matched, beforeCtx, afterCtx) {
   const pat = m[1];
   const flags = m[2];
 
-  // 如果整个 pattern 被一层无量词括号包裹如 /(词A|词B)/，先脱壳处理再放回或扁平化
+  // 仅当整个 pattern 确实被单个外层无量词括号包裹如 /(词A|词B)/ 时才脱壳
   let wrapped = false;
   let innerPat = pat;
-  if (/^\((?!\?)/.test(pat) && pat.endsWith(')')) {
-    const testParts = splitTopLevelAlternatives(pat.slice(1, -1));
-    if (testParts.length >= 1 && splitTopLevelAlternatives(pat).length === 1) {
-      innerPat = pat.slice(1, -1);
-      wrapped = true;
-    }
+  if (isWrappedBySingleOuterParens(pat)) {
+    innerPat = pat.slice(1, -1);
+    wrapped = true;
   }
 
   const branches = splitTopLevelAlternatives(innerPat);
+  const fullCtx = `${beforeCtx}${matched}${afterCtx}`;
+  const targetStart = beforeCtx.length;
+  const targetEnd = targetStart + matched.length;
+  const matchFlags = (flags.replace(/[gyd]/g, '') || '') + 'g';
+
   const hitIndices = [];
   branches.forEach((b, idx) => {
     try {
-      const re = new RegExp(`^(?:${b})$`);
-      if (re.test(matched)) hitIndices.push(idx);
+      const re = new RegExp(b, matchFlags);
+      let bm;
+      while ((bm = re.exec(fullCtx)) !== null) {
+        if (bm[0].length === 0) {
+          re.lastIndex++;
+          continue;
+        }
+        if (bm.index === targetStart && (bm.index + bm[0].length) === targetEnd) {
+          hitIndices.push(idx);
+          break;
+        }
+        if (bm.index > targetStart) break;
+      }
     } catch {
       /* 忽略不可独立编译分支 */
     }
@@ -728,15 +869,13 @@ function buildBranchPatchOptions(ruleObj, matched, beforeCtx, afterCtx) {
     return `/${wrapped ? `(${joined})` : joined}/${flags}`;
   };
 
-  // 将前后顾追加到指定分支的合理位置
+  // 将前后顾追加到指定分支的合理位置（仅合并肯定字符类 [...]，排除否定字符类 [^...]）
   const addLookbehind = (branch, token) => {
     const escTok = escapeRegExp(token);
-    // 若开头紧邻 (?<!...)，直接并入其中
     const lbMatch = /^(\(\?<!)([^()]+)(\))([\s\S]*)$/.exec(branch);
     if (lbMatch) {
       const existing = lbMatch[2];
-      // 如果 existing 是单层 [...] 且新 token 是单字，直接并入字符类
-      if (/^\[[^\]]+\]$/.test(existing) && Array.from(token).length === 1) {
+      if (/^\[(?!\^)[^\]]+\]$/.test(existing) && Array.from(token).length === 1) {
         return `${lbMatch[1]}[${existing.slice(1, -1)}${escTok}]${lbMatch[3]}${lbMatch[4]}`;
       }
       if (/^\[[^\]]+\]$/.test(existing)) {
@@ -752,7 +891,7 @@ function buildBranchPatchOptions(ruleObj, matched, beforeCtx, afterCtx) {
     const laMatch = /^([\s\S]*?)(\(\?!)([^()]+)(\))$/.exec(branch);
     if (laMatch) {
       const existing = laMatch[3];
-      if (/^\[[^\]]+\]$/.test(existing) && Array.from(token).length === 1) {
+      if (/^\[(?!\^)[^\]]+\]$/.test(existing) && Array.from(token).length === 1) {
         return `${laMatch[1]}${laMatch[2]}[${existing.slice(1, -1)}${escTok}]${laMatch[4]}`;
       }
       if (/^\[[^\]]+\]$/.test(existing)) {
@@ -831,9 +970,27 @@ function buildBranchPatchOptions(ruleObj, matched, beforeCtx, afterCtx) {
 /**
  * 用模拟修改后的规则集运行 test-cases.json 全量回归及用户长文本回归。
  */
-function simulatePatchVerification(repoDir, overridesMap, mistakenText, expectedFullText) {
-  const { effectiveParsed, store } = getEffectiveState(repoDir);
-  const patchedParsed = effectiveParsed.map(item => {
+function simulatePatchVerification(repoDir, overridesMap, mistakenText, expectedFullText, options = {}) {
+  const { pureRepo = false } = options;
+  const casesPath = path.join(repoDir, 'test-cases.json');
+  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+
+  let baseParsed;
+  let cases;
+  if (pureRepo) {
+    const { parsed, jsonErrors } = loadRuleFiles(repoDir);
+    if (jsonErrors.length > 0) {
+      throw new Error(`存在无效规则 JSON: ${jsonErrors.map(e => e.file).join(', ')}`);
+    }
+    baseParsed = parsed;
+    cases = baseCases;
+  } else {
+    const { effectiveParsed, store } = getEffectiveState(repoDir);
+    baseParsed = effectiveParsed;
+    cases = [...baseCases, ...(store.customCases || [])];
+  }
+
+  const patchedParsed = baseParsed.map(item => {
     const ov = overridesMap.get(item.file);
     if (!ov) return item;
     return {
@@ -853,9 +1010,6 @@ function simulatePatchVerification(repoDir, overridesMap, mistakenText, expected
   }
 
   const ruleMap = new Map(compiled.map(r => [r.file, r]));
-  const casesPath = path.join(repoDir, 'test-cases.json');
-  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
-  const cases = [...baseCases, ...(store.customCases || [])];
 
   let pass = 0;
   let fail = 0;
@@ -965,54 +1119,71 @@ function analyzeMistakes(mistakenText, correctedText, repoDir) {
     const hitRules = [];
     for (const r of compiled) {
       r.re.lastIndex = 0;
-      const m = r.re.exec(cur);
-      if (!m) continue;
+      const matches = [];
+      let m;
+      while ((m = r.re.exec(cur)) !== null) {
+        if (m[0].length === 0) {
+          r.re.lastIndex++;
+          continue;
+        }
+        matches.push({ index: m.index, text: m[0], end: m.index + m[0].length });
+      }
+      if (matches.length === 0) continue;
 
-      const beforeCtx = cur.slice(0, m.index);
-      const afterCtx = cur.slice(m.index + m[0].length);
       r.re.lastIndex = 0;
       const next = cur.replace(r.re, r.obj.replaceString);
       if (next === cur) continue;
 
-      const delta = r.obj.replaceString.length - m[0].length;
-      const touchesZeroGap = affectStart === affectEnd && m.index <= affectStart && (m.index + m[0].length) >= affectStart;
-      const touchesSpan = affectStart < affectEnd && m.index < affectEnd && (m.index + m[0].length) > affectStart;
+      const touchingMatches = [];
+      let startShift = 0;
+      let endShift = 0;
 
-      if (!touchesZeroGap && !touchesSpan) {
-        if (m.index + m[0].length <= affectStart) {
-          affectStart += delta;
-          affectEnd += delta;
+      for (const item of matches) {
+        const delta = r.obj.replaceString.length - item.text.length;
+        const touchesZeroGap = affectStart === affectEnd && item.index <= affectStart && item.end >= affectStart;
+        const touchesSpan = affectStart < affectEnd && item.index < affectEnd && item.end > affectStart;
+
+        if (touchesZeroGap || touchesSpan) {
+          touchingMatches.push(item);
+          endShift += delta;
+        } else if (item.end <= affectStart) {
+          startShift += delta;
+          endShift += delta;
         }
-        cur = next;
-        continue;
       }
 
-      const suggestions = buildBranchPatchOptions(r.obj, m[0], beforeCtx, afterCtx);
-      const verifiedSuggestions = suggestions.map(sug => {
-        const ov = new Map([[r.file, { findRegex: sug.nextFindRegex }]]);
-        const sim = simulatePatchVerification(repoDir, ov, windowExpectedOld, windowInput);
-        return {
-          ...sug,
-          regressionOk: sim.staticOk && sim.fail === 0 && (!sim.userTextCheck || sim.userTextCheck.exactMatch),
-          pass: sim.pass,
-          fail: sim.fail,
-          staticErrors: sim.staticErrors,
-          failedCases: sim.failedCases,
-          windowCheck: sim.userTextCheck
-        };
-      });
+      for (const tm of touchingMatches) {
+        const beforeCtx = cur.slice(0, tm.index);
+        const afterCtx = cur.slice(tm.end);
+        const suggestions = buildBranchPatchOptions(r.obj, tm.text, beforeCtx, afterCtx);
+        const verifiedSuggestions = suggestions.map(sug => {
+          const ov = new Map([[r.file, { findRegex: sug.nextFindRegex }]]);
+          const sim = simulatePatchVerification(repoDir, ov, windowExpectedOld, windowInput);
+          return {
+            ...sug,
+            regressionOk: sim.staticOk && sim.fail === 0 && (!sim.userTextCheck || sim.userTextCheck.exactMatch),
+            pass: sim.pass,
+            fail: sim.fail,
+            staticErrors: sim.staticErrors,
+            failedCases: sim.failedCases,
+            windowCheck: sim.userTextCheck
+          };
+        });
 
-      hitRules.push({
-        file: r.file,
-        scriptName: r.obj.scriptName,
-        findRegex: r.obj.findRegex,
-        replaceString: r.obj.replaceString,
-        matchedText: m[0],
-        beforeCtx,
-        afterCtx,
-        suggestions: verifiedSuggestions
-      });
-      affectEnd += delta;
+        hitRules.push({
+          file: r.file,
+          scriptName: r.obj.scriptName,
+          findRegex: r.obj.findRegex,
+          replaceString: r.obj.replaceString,
+          matchedText: tm.text,
+          beforeCtx,
+          afterCtx,
+          suggestions: verifiedSuggestions
+        });
+      }
+
+      affectStart += startShift;
+      affectEnd += endShift;
       cur = next;
     }
 
@@ -1053,11 +1224,18 @@ function analyzeMistakes(mistakenText, correctedText, repoDir) {
  */
 function applyRuleFixes(repoDir, patches, options = {}) {
   const { addTestCases = [], mode = 'local', runSnapshot = true } = options;
+  if (!Array.isArray(patches) || patches.length === 0) {
+    throw new Error('patches 必须是非空数组');
+  }
   const { effectiveParsed } = getEffectiveState(repoDir);
   const effectiveMap = new Map(effectiveParsed.map(p => [p.file, p.obj]));
   const overridesMap = new Map();
 
   for (const p of patches) {
+    if (!p || typeof p !== 'object') {
+      throw new Error('补丁项格式无效');
+    }
+    assertSafeRuleFileName(repoDir, p.file);
     const obj = effectiveMap.get(p.file);
     if (!obj) {
       throw new Error(`找不到有效规则: ${p.file}`);
@@ -1068,8 +1246,8 @@ function applyRuleFixes(repoDir, patches, options = {}) {
     });
   }
 
-  // 先在内存跑全量静态校验与 1000+ 条回归测试
-  const sim = simulatePatchVerification(repoDir, overridesMap);
+  // 先在内存跑全量静态校验与 1000+ 条回归测试（repo 模式额外按纯仓库基线校验）
+  const sim = simulatePatchVerification(repoDir, overridesMap, null, null, { pureRepo: mode === 'repo' });
   if (!sim.staticOk || sim.fail > 0) {
     return {
       ok: false,
@@ -1115,39 +1293,55 @@ function applyRuleFixes(repoDir, patches, options = {}) {
     };
   }
 
-  // mode === 'repo'：作者维护模式，写回仓库文件并更新基线
-  for (const p of patches) {
-    const filePath = path.join(repoDir, p.file);
-    const obj = JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
-    const ov = overridesMap.get(p.file);
-    obj.findRegex = ov.findRegex;
-    obj.replaceString = ov.replaceString;
-    fs.writeFileSync(filePath, JSON.stringify(obj, null, 4) + '\n', 'utf8');
-  }
+  // mode === 'repo'：作者维护模式，写回仓库文件并更新基线（失败全量原子回滚）
+  const backups = new Map();
+  const casesPath = path.join(repoDir, 'test-cases.json');
 
-  if (addTestCases.length > 0) {
-    const casesPath = path.join(repoDir, 'test-cases.json');
-    const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
-    const existingKeys = new Set(cases.map(c => JSON.stringify([c[1], c[2], c[3]])));
-    for (const tc of addTestCases) {
-      const key = JSON.stringify([tc[1], tc[2], tc[3]]);
-      if (!existingKeys.has(key)) {
-        cases.push(tc);
-        existingKeys.add(key);
-        addedCaseCount++;
+  try {
+    for (const p of patches) {
+      const filePath = assertSafeRuleFileName(repoDir, p.file);
+      if (!fs.existsSync(filePath)) {
+        throw new Error(`仓库中不存在规则文件: ${p.file}`);
+      }
+      const raw = fs.readFileSync(filePath, 'utf8');
+      if (!backups.has(filePath)) backups.set(filePath, raw);
+      const obj = JSON.parse(raw.replace(/^\uFEFF/, ''));
+      const ov = overridesMap.get(p.file);
+      obj.findRegex = ov.findRegex;
+      obj.replaceString = ov.replaceString;
+      fs.writeFileSync(filePath, JSON.stringify(obj, null, 4) + '\n', 'utf8');
+    }
+
+    if (addTestCases.length > 0) {
+      const rawCases = fs.readFileSync(casesPath, 'utf8');
+      backups.set(casesPath, rawCases);
+      const cases = JSON.parse(rawCases.replace(/^\uFEFF/, ''));
+      const existingKeys = new Set(cases.map(c => JSON.stringify([c[1], c[2], c[3]])));
+      for (const tc of addTestCases) {
+        const key = JSON.stringify([tc[1], tc[2], tc[3]]);
+        if (!existingKeys.has(key)) {
+          cases.push(tc);
+          existingKeys.add(key);
+          addedCaseCount++;
+        }
+      }
+      if (addedCaseCount > 0) {
+        fs.writeFileSync(casesPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
       }
     }
-    if (addedCaseCount > 0) {
-      fs.writeFileSync(casesPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
-    }
-  }
 
-  if (runSnapshot) {
-    const { execFileSync } = require('child_process');
-    execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
-      cwd: repoDir,
-      stdio: 'pipe'
-    });
+    if (runSnapshot) {
+      const { execFileSync } = require('child_process');
+      execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
+        cwd: repoDir,
+        stdio: 'pipe'
+      });
+    }
+  } catch (err) {
+    for (const [fp, content] of backups.entries()) {
+      try { fs.writeFileSync(fp, content, 'utf8'); } catch { /* ignore */ }
+    }
+    throw new Error(`写回仓库或同步基线失败，已自动回滚所有文件: ${err.message}`);
   }
 
   return {

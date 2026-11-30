@@ -3,15 +3,17 @@ const path = require('path');
 const { loadRuleFiles, parseRegexLiteral, validateRules, applyPassOnce } = require('./rules-common');
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.log('用法: node test-regex.js [--verbose] [--strict]');
-  console.log('说明: 执行全量规则静态审计与 test-cases.json 回归测试（ALL 用例要求单轮正逆序一致）。');
-  console.log('  --verbose  打印每条通过用例');
-  console.log('  --strict   将命名警告也视为测试失败');
+  console.log('用法: node test-regex.js [--verbose] [--strict] [--allow-untested]');
+  console.log('说明: 执行全量规则静态审计与 test-cases.json 回归测试（ALL 用例要求单轮正逆序一致，默认要求 100% 规则触发覆盖）。');
+  console.log('  --verbose         打印每条通过用例');
+  console.log('  --strict          将命名警告也视为测试失败');
+  console.log('  --allow-untested  允许存在未触发规则而不返回非零退出码');
   process.exit(0);
 }
 
 const verbose = process.argv.includes('--verbose');
 const strict = process.argv.includes('--strict');
+const allowUntested = process.argv.includes('--allow-untested');
 const casesPath = path.join(__dirname, 'test-cases.json');
 
 if (!fs.existsSync(casesPath)) {
@@ -97,4 +99,5 @@ if (untested.length > 0) {
 console.log(`[RESULT] pass=${pass} fail=${fail}`);
 
 const staticFailed = jsonErrors.length > 0 || errorsByFile.size > 0 || (strict && warningsByFile.size > 0);
-process.exit(fail === 0 && !staticFailed ? 0 : 1);
+const coverageFailed = !allowUntested && untested.length > 0;
+process.exit(fail === 0 && !staticFailed && !coverageFailed ? 0 : 1);

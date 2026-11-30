@@ -392,7 +392,12 @@ let lastOriginalPrompts = [];
 let pendingImportObj = null;
 
 function escHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function twoStepConfirm(btn, defaultLabel, armedLabel, onConfirmed) {
@@ -703,7 +708,13 @@ $('btnAnalyze').onclick = async () => {
     document.querySelectorAll('.manual-regex').forEach(inp => {
       inp.oninput = () => {
         const key = inp.dataset.key;
-        selectedPatches.set(key, { file: inp.dataset.file, findRegex: inp.value.trim(), replaceString: inp.dataset.rep, note: '手动微调' });
+        const val = inp.value.trim();
+        if (val) {
+          selectedPatches.set(key, { file: inp.dataset.file, findRegex: val, replaceString: inp.dataset.rep, note: '手动微调' });
+        } else {
+          selectedPatches.delete(key);
+        }
+        $('btnApplyFixes').disabled = selectedPatches.size === 0;
       };
     });
   } catch (e) {
@@ -789,12 +800,12 @@ function renderRulesList() {
     };
     const isDisabled = r.status === 'disabled' || r.status === 'conflict-disabled';
     const histHtml = r.history.length
-      ? \`<div class="history-box" id="hist-\${escHtml(r.file)}" style="display:none;">
+      ? \`<div class="history-box" style="display:none;">
           <div class="muted">单条修改历史（点击即可一键切回该版本）：</div>
           \${r.history.map((h, idx) => \`<div class="row" style="margin-top:6px;">
             <span class="muted">\${escHtml(h.at.slice(0, 19).replace('T', ' '))} [\${escHtml(h.note || '')}]</span>
             <code style="flex:1;">\${escHtml(h.findRegex)} → \${escHtml(h.replaceString)}</code>
-            <button class="btn sm" onclick="doRevertHistory('\${escHtml(r.file)}', \${idx})">切回此版本</button>
+            <button class="btn sm" data-action="revert" data-file="\${escHtml(r.file)}" data-idx="\${idx}">切回此版本</button>
           </div>\`).join('')}
         </div>\`
       : '';
@@ -803,11 +814,11 @@ function renderRulesList() {
       <div class="row" style="justify-content:space-between;">
         <div><b>\${escHtml(r.file)}</b> \${statusMap[r.status] || ''} <span class="muted">\${escHtml(r.obj.scriptName)}</span></div>
         <div class="row">
-          \${r.history.length ? \`<button class="btn sm" onclick="toggleHist('\${escHtml(r.file)}')">历史 (\${r.history.length})</button>\` : ''}
-          \${r.status !== 'upstream' ? \`<button class="btn sm" onclick="doRestore('\${escHtml(r.file)}')">一键还原默认</button>\` : ''}
+          \${r.history.length ? \`<button class="btn sm" data-action="toggle-hist">历史 (\${r.history.length})</button>\` : ''}
+          \${r.status !== 'upstream' ? \`<button class="btn sm" data-action="restore" data-file="\${escHtml(r.file)}">一键还原默认</button>\` : ''}
           \${isDisabled
-            ? \`<button class="btn sm success" onclick="doToggleDisable('\${escHtml(r.file)}', false)">从官方恢复</button>\`
-            : \`<button class="btn sm danger" id="del-\${escHtml(r.file)}" onclick="armDeleteRule(this, '\${escHtml(r.file)}')">✕</button>\`}
+            ? \`<button class="btn sm success" data-action="enable" data-file="\${escHtml(r.file)}">从官方恢复</button>\`
+            : \`<button class="btn sm danger" data-action="delete" data-file="\${escHtml(r.file)}">✕</button>\`}
         </div>
       </div>
       <div style="margin-top:6px;"><code>\${escHtml(r.obj.findRegex)}</code> → <b>\${escHtml(r.obj.replaceString || '(空)')}</b></div>
@@ -816,28 +827,46 @@ function renderRulesList() {
   }).join('');
 }
 
-window.toggleHist = file => {
-  const el = document.getElementById('hist-' + file);
-  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
-};
-window.doRestore = async file => {
-  await api('/api/rule/restore', { file });
-  refreshState();
-};
-window.doRevertHistory = async (file, idx) => {
-  await api('/api/rule/revert', { file, historyIndex: idx });
-  refreshState();
-};
-window.doToggleDisable = async (file, removeFlag) => {
-  await api('/api/rule/toggle-remove', { file, removeFlag });
-  refreshState();
-};
-window.armDeleteRule = (btn, file) => {
-  twoStepConfirm(btn, '✕', '确认删除', async () => {
-    await api('/api/rule/toggle-remove', { file, removeFlag: true });
-    refreshState();
-  });
-};
+$('rulesListBox').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const file = btn.dataset.file;
+  try {
+    if (action === 'toggle-hist') {
+      const box = btn.closest('.rule-row')?.querySelector('.history-box');
+      if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      return;
+    }
+    if (action === 'restore') {
+      await api('/api/rule/restore', { file });
+      await refreshState();
+      return;
+    }
+    if (action === 'revert') {
+      await api('/api/rule/revert', { file, historyIndex: Number(btn.dataset.idx) });
+      await refreshState();
+      return;
+    }
+    if (action === 'enable') {
+      await api('/api/rule/toggle-remove', { file, removeFlag: false });
+      await refreshState();
+      return;
+    }
+    if (action === 'delete') {
+      twoStepConfirm(btn, '✕', '确认删除', async () => {
+        try {
+          await api('/api/rule/toggle-remove', { file, removeFlag: true });
+          await refreshState();
+        } catch (err) {
+          $('newRuleStatus').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
+        }
+      });
+    }
+  } catch (err) {
+    $('newRuleStatus').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
+  }
+});
 
 $('ruleSearch').oninput = renderRulesList;
 $('ruleFilter').onchange = renderRulesList;
@@ -923,17 +952,23 @@ function renderConflicts() {
         <div>官方(新版)：<code style="color:#ffd369;">\${escHtml(c.upstream?.findRegex || '')}</code></div>
       </div>
       <div class="row" style="margin-top:8px;">
-        <button class="btn sm primary" onclick="doResolveConflict('\${escHtml(c.file)}', 'keep-local')">继续保留本地（消除提示）</button>
-        <button class="btn sm" onclick="doResolveConflict('\${escHtml(c.file)}', 'use-upstream')">放弃本地改用官方新版</button>
+        <button class="btn sm primary" data-action="resolve" data-file="\${escHtml(c.file)}" data-choice="keep-local">继续保留本地（消除提示）</button>
+        <button class="btn sm" data-action="resolve" data-file="\${escHtml(c.file)}" data-choice="use-upstream">放弃本地改用官方新版</button>
       </div>
     </div>\`;
   }).join('');
 }
 
-window.doResolveConflict = async (file, choice) => {
-  await api('/api/conflict/resolve', { file, choice });
-  refreshState();
-};
+$('conflictsBox').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-action="resolve"]');
+  if (!btn) return;
+  try {
+    await api('/api/conflict/resolve', { file: btn.dataset.file, choice: btn.dataset.choice });
+    await refreshState();
+  } catch (err) {
+    $('conflictsBox').insertAdjacentHTML('afterbegin', '<div class="status-line"><span class="badge err">' + escHtml(err.message) + '</span></div>');
+  }
+});
 
 // ---------------- 官方热更新预览 & 拉取（支持静默红点 + 5分钟缓存） ----------------
 function renderUpdateResult(res) {
@@ -1018,16 +1053,24 @@ $('btnPullUpdates').onclick = () => {
 
 // ---------------- 导入导出（带预览 + 二次确认） ----------------
 $('btnExportPatch').onclick = async () => {
-  const patch = await api('/api/export/patch', {
-    includeHistory: $('chkExportHistory').checked,
-    authorNote: $('exportAuthorNote').value.trim()
-  });
-  downloadJson(patch, 'anti-archaic-patch.json');
+  try {
+    const patch = await api('/api/export/patch', {
+      includeHistory: $('chkExportHistory').checked,
+      authorNote: $('exportAuthorNote').value.trim()
+    });
+    downloadJson(patch, 'anti-archaic-patch.json');
+  } catch (err) {
+    $('importPreviewBox').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
+  }
 };
 
 $('btnExportFull').onclick = async () => {
-  const full = await api('/api/export/full', {});
-  downloadJson(full, 'anti-archaic-merged-rules.json');
+  try {
+    const full = await api('/api/export/full', {});
+    downloadJson(full, 'anti-archaic-merged-rules.json');
+  } catch (err) {
+    $('importPreviewBox').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
+  }
 };
 
 $('btnPickImport').onclick = () => $('importPatchInput').click();
@@ -1056,12 +1099,16 @@ $('importPatchInput').onchange = async e => {
     </div>\`;
 
     $('btnConfirmImport').onclick = async () => {
-      const res = await api('/api/import/apply', {
-        patch: pendingImportObj,
-        conflictStrategy: $('importConflictStrategy').value
-      });
-      $('importPreviewBox').innerHTML = \`<span class="badge ok">导入完成：生效 \${res.applied} 项，跳过冲突 \${res.skippedConflicts} 项。</span>\`;
-      refreshState();
+      try {
+        const res = await api('/api/import/apply', {
+          patch: pendingImportObj,
+          conflictStrategy: $('importConflictStrategy').value
+        });
+        $('importPreviewBox').innerHTML = \`<span class="badge ok">导入完成：生效 \${res.applied} 项，跳过冲突 \${res.skippedConflicts} 项。</span>\`;
+        await refreshState();
+      } catch (err) {
+        $('importPreviewBox').insertAdjacentHTML('beforeend', '<div class="status-line"><span class="badge err">' + escHtml(err.message) + '</span></div>');
+      }
     };
   } catch (err) {
     $('importPreviewBox').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
@@ -1077,6 +1124,44 @@ runUpdateCheck(false);
 </html>
 `;
 
+class HttpError extends Error {
+  constructor(status, message, detail = null) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+const ALLOWED_LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+function isAllowedHostHeader(hostHeader) {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  try {
+    const u = new URL(`http://${hostHeader}`);
+    return ALLOWED_LOCAL_HOSTNAMES.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedOriginHeader(originHeader) {
+  if (!originHeader) return true;
+  try {
+    const u = new URL(originHeader);
+    return (u.protocol === 'http:' || u.protocol === 'https:') &&
+      ALLOWED_LOCAL_HOSTNAMES.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function requireNonEmptyString(val, fieldName) {
+  if (typeof val !== 'string' || !val.trim()) {
+    throw new HttpError(400, `缺少有效字段: ${fieldName}`);
+  }
+  return val.trim();
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -1084,7 +1169,7 @@ function readJsonBody(req) {
     req.on('data', c => {
       total += c.length;
       if (total > 64 * 1024 * 1024) {
-        reject(new Error('请求体过大（超过 64 MB）'));
+        reject(new HttpError(413, '请求体过大（超过 64 MB）'));
         req.destroy();
         return;
       }
@@ -1092,10 +1177,19 @@ function readJsonBody(req) {
     });
     req.on('end', () => {
       try {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (e) {
-        reject(e);
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        if (!raw) {
+          resolve({});
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new HttpError(400, '请求体必须是 JSON 对象'));
+          return;
+        }
+        resolve(parsed);
+      } catch {
+        reject(new HttpError(400, '请求体不是合法的 JSON'));
       }
     });
     req.on('error', reject);
@@ -1107,16 +1201,45 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+function getCardBufferFromBody(body) {
+  if (typeof body.filePath === 'string' && body.filePath.trim()) {
+    const resolved = path.resolve(body.filePath.trim());
+    return {
+      isPath: true,
+      resolved,
+      buf: fs.readFileSync(resolved),
+      name: path.basename(resolved)
+    };
+  }
+  if (typeof body.base64 === 'string' && body.base64.trim()) {
+    return {
+      isPath: false,
+      resolved: null,
+      buf: Buffer.from(body.base64, 'base64'),
+      name: typeof body.fileName === 'string' && body.fileName.trim() ? body.fileName.trim() : 'card'
+    };
+  }
+  throw new HttpError(400, '必须提供非空的 filePath 或 base64');
+}
+
 function createServer(repoDir = __dirname) {
   return http.createServer(async (req, res) => {
     try {
-      if (req.method === 'GET' && req.url === '/') {
+      // 防 DNS Rebinding：仅接受本机 Host
+      if (!isAllowedHostHeader(req.headers.host)) {
+        sendJson(res, 403, { error: 'Forbidden Host' });
+        return;
+      }
+
+      const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+
+      if (req.method === 'GET' && pathname === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(HTML_PAGE);
         return;
       }
 
-      if (req.method === 'GET' && req.url === '/api/state') {
+      if (req.method === 'GET' && pathname === '/api/state') {
         const st = getEffectiveState(repoDir);
         sendJson(res, 200, {
           effectiveCount: st.effectiveParsed.length,
@@ -1131,52 +1254,68 @@ function createServer(repoDir = __dirname) {
         return;
       }
 
-      const body = await readJsonBody(req);
-
-      if (req.url === '/api/card/inspect') {
-        const buf = body.filePath ? fs.readFileSync(path.resolve(body.filePath)) : Buffer.from(body.base64, 'base64');
-        const name = body.filePath ? path.basename(body.filePath) : (body.fileName || 'card');
-        sendJson(res, 200, inspectCardBuffer(buf, name, repoDir));
+      // 防跨站 CSRF：校验 Origin 与 Content-Type
+      if (!isAllowedOriginHeader(req.headers.origin)) {
+        sendJson(res, 403, { error: 'Forbidden Origin' });
+        return;
+      }
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (!contentType.startsWith('application/json')) {
+        sendJson(res, 415, { error: 'Content-Type 必须为 application/json' });
         return;
       }
 
-      if (req.url === '/api/card/deploy') {
-        if (body.filePath) {
-          const resolved = path.resolve(body.filePath);
-          const backupPath = backupFile(resolved);
-          const { buffer, summary } = deployToCardBuffer(fs.readFileSync(resolved), path.basename(resolved), repoDir);
-          fs.writeFileSync(resolved, buffer);
+      const body = await readJsonBody(req);
+
+      if (pathname === '/api/card/inspect') {
+        const src = getCardBufferFromBody(body);
+        sendJson(res, 200, inspectCardBuffer(src.buf, src.name, repoDir));
+        return;
+      }
+
+      if (pathname === '/api/card/deploy') {
+        const src = getCardBufferFromBody(body);
+        const { buffer, summary } = deployToCardBuffer(src.buf, src.name, repoDir);
+        if (src.isPath) {
+          // 仅在角色卡解析与重写完全成功后再生成备份并落盘
+          const backupPath = backupFile(src.resolved);
+          fs.writeFileSync(src.resolved, buffer);
           sendJson(res, 200, { summary, backupPath });
           return;
         }
-        const { buffer, summary } = deployToCardBuffer(Buffer.from(body.base64, 'base64'), body.fileName || 'card', repoDir);
         sendJson(res, 200, { summary, base64: buffer.toString('base64') });
         return;
       }
 
-      if (req.url === '/api/card/remove') {
-        if (body.filePath) {
-          const resolved = path.resolve(body.filePath);
-          const backupPath = backupFile(resolved);
-          const { buffer, removedCount, summary } = removeFromCardBuffer(fs.readFileSync(resolved), path.basename(resolved), repoDir);
-          fs.writeFileSync(resolved, buffer);
+      if (pathname === '/api/card/remove') {
+        const src = getCardBufferFromBody(body);
+        const { buffer, removedCount, summary } = removeFromCardBuffer(src.buf, src.name, repoDir);
+        if (src.isPath) {
+          const backupPath = backupFile(src.resolved);
+          fs.writeFileSync(src.resolved, buffer);
           sendJson(res, 200, { summary, removedCount, backupPath });
           return;
         }
-        const { buffer, removedCount, summary } = removeFromCardBuffer(Buffer.from(body.base64, 'base64'), body.fileName || 'card', repoDir);
         sendJson(res, 200, { summary, removedCount, base64: buffer.toString('base64') });
         return;
       }
 
-      if (req.url === '/api/analyze') {
-        sendJson(res, 200, analyzeMistakes(body.mistakenText || '', body.correctedText || '', repoDir));
+      if (pathname === '/api/analyze') {
+        sendJson(res, 200, analyzeMistakes(
+          typeof body.mistakenText === 'string' ? body.mistakenText : '',
+          typeof body.correctedText === 'string' ? body.correctedText : '',
+          repoDir
+        ));
         return;
       }
 
-      if (req.url === '/api/apply-fixes') {
-        const result = applyRuleFixes(repoDir, body.patches || [], {
-          mode: body.mode || 'local',
-          addTestCases: body.addTestCases || [],
+      if (pathname === '/api/apply-fixes') {
+        if (!Array.isArray(body.patches) || body.patches.length === 0) {
+          throw new HttpError(400, 'patches 必须是非空数组');
+        }
+        const result = applyRuleFixes(repoDir, body.patches, {
+          mode: body.mode === 'repo' ? 'repo' : 'local',
+          addTestCases: Array.isArray(body.addTestCases) ? body.addTestCases : [],
           runSnapshot: body.mode === 'repo'
         });
         if (!result.ok) {
@@ -1187,30 +1326,36 @@ function createServer(repoDir = __dirname) {
         return;
       }
 
-      if (req.url === '/api/rule/restore') {
-        const st = restoreSingleRule(repoDir, body.file);
+      if (pathname === '/api/rule/restore') {
+        const file = requireNonEmptyString(body.file, 'file');
+        const st = restoreSingleRule(repoDir, file);
         sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
         return;
       }
 
-      if (req.url === '/api/rule/revert') {
-        const st = revertRuleToHistory(repoDir, body.file, body.historyIndex);
+      if (pathname === '/api/rule/revert') {
+        const file = requireNonEmptyString(body.file, 'file');
+        if (!Number.isInteger(body.historyIndex) || body.historyIndex < 0) {
+          throw new HttpError(400, 'historyIndex 必须是非负整数');
+        }
+        const st = revertRuleToHistory(repoDir, file, body.historyIndex);
         sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
         return;
       }
 
-      if (req.url === '/api/rule/toggle-remove') {
-        const st = toggleRuleRemoved(repoDir, body.file, body.removeFlag !== false);
+      if (pathname === '/api/rule/toggle-remove') {
+        const file = requireNonEmptyString(body.file, 'file');
+        const st = toggleRuleRemoved(repoDir, file, body.removeFlag !== false);
         sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
         return;
       }
 
-      if (req.url === '/api/rule/preview-new') {
+      if (pathname === '/api/rule/preview-new') {
         sendJson(res, 200, previewNewRule(repoDir, body));
         return;
       }
 
-      if (req.url === '/api/rule/create') {
+      if (pathname === '/api/rule/create') {
         const resObj = createNewRule(repoDir, body);
         if (!resObj.ok) {
           sendJson(res, 400, { error: resObj.reason, detail: resObj });
@@ -1220,38 +1365,49 @@ function createServer(repoDir = __dirname) {
         return;
       }
 
-      if (req.url === '/api/conflict/resolve') {
-        const st = resolveRuleConflict(repoDir, body.file, body.choice, body.findRegex, body.replaceString);
+      if (pathname === '/api/conflict/resolve') {
+        const file = requireNonEmptyString(body.file, 'file');
+        const choice = requireNonEmptyString(body.choice, 'choice');
+        const st = resolveRuleConflict(repoDir, file, choice, body.findRegex, body.replaceString);
         sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
         return;
       }
 
-      if (req.url === '/api/upstream/check') {
+      if (pathname === '/api/upstream/check') {
         sendJson(res, 200, await checkUpstreamUpdates(repoDir, { force: Boolean(body.force) }));
         return;
       }
 
-      if (req.url === '/api/upstream/pull') {
+      if (pathname === '/api/upstream/pull') {
         sendJson(res, 200, await pullUpstreamUpdates(repoDir));
         return;
       }
 
-      if (req.url === '/api/export/patch') {
+      if (pathname === '/api/export/patch') {
         sendJson(res, 200, exportSharePatch(repoDir, body));
         return;
       }
 
-      if (req.url === '/api/export/full') {
+      if (pathname === '/api/export/full') {
         sendJson(res, 200, exportFullBundle(repoDir));
         return;
       }
 
-      if (req.url === '/api/import/preview') {
-        sendJson(res, 200, previewImportPatch(repoDir, body.patch));
+      if (pathname === '/api/import/preview') {
+        if (!body.patch || typeof body.patch !== 'object') {
+          throw new HttpError(400, '缺少有效的 patch 对象');
+        }
+        sendJson(res, 200, previewImportPatch(repoDir, body.patch, {
+          conflictStrategy: body.conflictStrategy || 'keep-local',
+          importCases: body.importCases !== false
+        }));
         return;
       }
 
-      if (req.url === '/api/import/apply') {
+      if (pathname === '/api/import/apply') {
+        if (!body.patch || typeof body.patch !== 'object') {
+          throw new HttpError(400, '缺少有效的 patch 对象');
+        }
         sendJson(res, 200, applyImportPatch(repoDir, body.patch, {
           conflictStrategy: body.conflictStrategy || 'keep-local',
           importCases: body.importCases !== false
@@ -1261,12 +1417,18 @@ function createServer(repoDir = __dirname) {
 
       sendJson(res, 404, { error: 'Not Found' });
     } catch (e) {
-      sendJson(res, 500, { error: e.message });
+      const status = e instanceof HttpError ? e.status : 500;
+      const payload = { error: e.message };
+      if (e.detail) payload.detail = e.detail;
+      sendJson(res, status, payload);
     }
   });
 }
 
 function startStudio(port = 3456, repoDir = __dirname) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`无效端口号（必须为 1-65535 的整数）: ${port}`);
+  }
   const server = createServer(repoDir);
   server.listen(port, '127.0.0.1', () => {
     console.log(`[STUDIO] 古法杀古风工作台已启动: http://127.0.0.1:${port}`);
@@ -1277,8 +1439,21 @@ function startStudio(port = 3456, repoDir = __dirname) {
 
 if (require.main === module) {
   const portIdx = process.argv.indexOf('--port');
-  const port = portIdx >= 0 && process.argv[portIdx + 1] ? Number(process.argv[portIdx + 1]) : 3456;
-  startStudio(port);
+  let port = 3456;
+  if (portIdx >= 0) {
+    const rawPort = process.argv[portIdx + 1];
+    if (!rawPort || rawPort.startsWith('--') || !/^\d+$/.test(rawPort)) {
+      console.error('参数错误: --port 必须跟有效整数端口号 (1-65535)');
+      process.exit(1);
+    }
+    port = Number(rawPort);
+  }
+  try {
+    startStudio(port);
+  } catch (err) {
+    console.error(`启动失败: ${err.message}`);
+    process.exit(1);
+  }
 }
 
 module.exports = { createServer, startStudio };

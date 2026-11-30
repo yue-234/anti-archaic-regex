@@ -63,6 +63,10 @@ function loadRuleFiles(dir) {
     try {
       const raw = fs.readFileSync(path.join(dir, file), 'utf8').replace(/^\uFEFF/, '');
       const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        jsonErrors.push({ file, message: 'JSON 根节点必须是对象' });
+        continue;
+      }
       parsed.push({ file, obj });
     } catch (e) {
       jsonErrors.push({ file, message: e.message });
@@ -93,6 +97,10 @@ function validateRules(parsed) {
   const compiled = [];
 
   for (const { file, obj } of parsed) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      addError(file, '规则数据不是合法对象');
+      continue;
+    }
     for (const k of REQUIRED_FIELDS) {
       if (!(k in obj)) addError(file, `缺少必填字段 ${k}`);
     }
@@ -164,14 +172,14 @@ function validateRules(parsed) {
     }
   }
 
-  // 检查替换词本身是否会被其他规则二次命中（防链式误杀）
+  // 检查替换词本身是否会被自身或其他规则二次命中（防链式或 runOnEdit 重复叠加）
   for (const a of compiled) {
     if (!a.obj.replaceString) continue;
     for (const b of compiled) {
-      if (a.file === b.file) continue;
       b.re.lastIndex = 0;
       if (b.re.test(a.obj.replaceString)) {
-        addError(a.file, `replaceString ${JSON.stringify(a.obj.replaceString)} 会二次命中 ${b.file}`);
+        const targetLabel = a.file === b.file ? '自身正则（会导致重复叠加）' : b.file;
+        addError(a.file, `replaceString ${JSON.stringify(a.obj.replaceString)} 会二次命中 ${targetLabel}`);
       }
     }
   }

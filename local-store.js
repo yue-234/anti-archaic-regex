@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
@@ -8,6 +9,92 @@ const { loadRuleFiles, parseRegexLiteral, validateRules, applyPassOnce } = requi
 const STORE_FILENAME = 'local-overrides.json';
 const UPSTREAM_REPO = 'yue-234/anti-archaic-regex';
 const UPSTREAM_BRANCH = 'main';
+const SAFE_RULE_FILE_RE = /^regex-[^/\\]+\.json$/;
+
+function assertSafeRuleFileName(repoDir, file) {
+  if (typeof file !== 'string' || !SAFE_RULE_FILE_RE.test(file) || file.includes('..')) {
+    throw new Error(`非法规则文件名（仅允许根目录 regex-*.json）: ${String(file)}`);
+  }
+  const baseDir = path.resolve(repoDir);
+  const resolved = path.resolve(baseDir, file);
+  if (path.dirname(resolved) !== baseDir || path.basename(resolved) !== file) {
+    throw new Error(`规则文件路径越界: ${file}`);
+  }
+  return resolved;
+}
+
+function isPlainObject(v) {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function runCaseSuite(compiled, cases) {
+  const byFile = new Map(compiled.map(r => [r.file, r]));
+  let pass = 0;
+  let fail = 0;
+  const failedCases = [];
+
+  for (const item of cases) {
+    if (!Array.isArray(item) || item.length < 4) {
+      fail++;
+      if (failedCases.length < 10) failedCases.push({ name: '非法用例格式', input: '', expected: '', fwd: '', rev: '' });
+      continue;
+    }
+    const [name, target, inp, expected] = item;
+    if (target === '__ALL__') {
+      const fwd = applyPassOnce(compiled, inp, false);
+      const rev = applyPassOnce(compiled, inp, true);
+      if (fwd === expected && rev === expected) {
+        pass++;
+      } else {
+        fail++;
+        if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd, rev });
+      }
+    } else if (typeof target === 'string') {
+      const rule = byFile.get(target);
+      if (!rule) {
+        fail++;
+        if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd: `<缺少规则 ${target}>`, rev: '' });
+        continue;
+      }
+      rule.re.lastIndex = 0;
+      const out = inp.replace(rule.re, rule.replaceString);
+      if (out === expected) pass++;
+      else {
+        fail++;
+        if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd: out, rev: out });
+      }
+    } else if (Array.isArray(target)) {
+      let cur = inp;
+      let missing = null;
+      for (const f of target) {
+        const rule = byFile.get(f);
+        if (!rule) {
+          missing = f;
+          break;
+        }
+        rule.re.lastIndex = 0;
+        cur = cur.replace(rule.re, rule.replaceString);
+      }
+      if (!missing && cur === expected) pass++;
+      else {
+        fail++;
+        if (failedCases.length < 10) {
+          failedCases.push({
+            name,
+            input: inp,
+            expected,
+            fwd: missing ? `<缺少规则 ${missing}>` : cur,
+            rev: ''
+          });
+        }
+      }
+    } else {
+      fail++;
+      if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd: '<不支持的 target>', rev: '' });
+    }
+  }
+  return { pass, fail, failedCases };
+}
 
 function getStorePath(repoDir) {
   return path.join(repoDir, STORE_FILENAME);
@@ -83,23 +170,22 @@ function getEffectiveState(repoDir, storeOverride = null) {
       continue;
     }
 
-    const upstreamChanged = ov.base && (
+    const upstreamChanged = Boolean(ov.base && (
       ov.base.findRegex !== obj.findRegex ||
       ov.base.replaceString !== obj.replaceString
-    );
-    const localDiffersFromUpstream = ov.current && (
+    ));
+    const localDiffersFromUpstream = Boolean(ov.current && (
       ov.current.findRegex !== obj.findRegex ||
       ov.current.replaceString !== obj.replaceString
-    );
+    ));
     const notYetResolvedForCurrentUpstream = !ov.resolvedUpstream || (
       ov.resolvedUpstream.findRegex !== obj.findRegex ||
       ov.resolvedUpstream.replaceString !== obj.replaceString
     );
 
-    const isConflict = Boolean(upstreamChanged && localDiffersFromUpstream && notYetResolvedForCurrentUpstream);
-
     if (ov.disabledLocally) {
-      if (upstreamChanged && notYetResolvedForCurrentUpstream) {
+      const disabledConflict = Boolean(upstreamChanged && notYetResolvedForCurrentUpstream);
+      if (disabledConflict) {
         conflicts.push({
           type: 'three-way',
           file,
@@ -113,7 +199,7 @@ function getEffectiveState(repoDir, storeOverride = null) {
       ruleEntries.push({
         file,
         source: 'upstream',
-        status: isConflict ? 'conflict-disabled' : 'disabled',
+        status: disabledConflict ? 'conflict-disabled' : 'disabled',
         obj: { ...obj, disabled: true },
         upstreamObj: obj,
         history: ov.history || []
@@ -121,10 +207,26 @@ function getEffectiveState(repoDir, storeOverride = null) {
       continue;
     }
 
+    // 未屏蔽且无生效本地差异（例如已一键还原、已恢复默认或上游已吸收相同改动）：直接跟随上游
+    if (!localDiffersFromUpstream) {
+      effectiveParsed.push({ file, obj });
+      ruleEntries.push({
+        file,
+        source: 'upstream',
+        status: 'upstream',
+        obj,
+        upstreamObj: obj,
+        history: ov.history || []
+      });
+      continue;
+    }
+
+    const isConflict = Boolean(upstreamChanged && notYetResolvedForCurrentUpstream);
+
     const mergedObj = {
       ...obj,
-      findRegex: ov.current?.findRegex ?? obj.findRegex,
-      replaceString: ov.current?.replaceString ?? obj.replaceString
+      findRegex: ov.current.findRegex,
+      replaceString: ov.current.replaceString
     };
     effectiveParsed.push({ file, obj: mergedObj });
 
@@ -185,6 +287,7 @@ function getEffectiveState(repoDir, storeOverride = null) {
  * 写入单条本地覆盖修改，并记录历史栈。
  */
 function saveLocalOverride(repoDir, file, { findRegex, replaceString, note = '手动/快速修复' }) {
+  assertSafeRuleFileName(repoDir, file);
   const store = loadLocalStore(repoDir);
   const { parsed } = loadRuleFiles(repoDir);
   const upstreamItem = parsed.find(p => p.file === file);
@@ -196,6 +299,7 @@ function saveLocalOverride(repoDir, file, { findRegex, replaceString, note = '�
   const re = parseRegexLiteral(findRegex);
   if (re.test('')) throw new Error(`正则不能匹配空字符串: ${findRegex}`);
 
+  const nextReplace = replaceString === undefined ? originObj.replaceString : String(replaceString);
   const prevOv = store.overrides[file];
   const prevState = prevOv?.current || {
     findRegex: originObj.findRegex,
@@ -203,7 +307,7 @@ function saveLocalOverride(repoDir, file, { findRegex, replaceString, note = '�
   };
 
   const history = Array.isArray(prevOv?.history) ? [...prevOv.history] : [];
-  if (prevState.findRegex !== findRegex || prevState.replaceString !== replaceString || prevOv?.disabledLocally) {
+  if (prevState.findRegex !== findRegex || prevState.replaceString !== nextReplace || prevOv?.disabledLocally) {
     history.unshift({
       at: new Date().toISOString(),
       note: prevOv ? '修改前版本' : '修改前初始版本',
@@ -216,24 +320,37 @@ function saveLocalOverride(repoDir, file, { findRegex, replaceString, note = '�
     store.customRules[file] = {
       ...customItem,
       findRegex,
-      replaceString
+      replaceString: nextReplace
     };
   }
 
-  store.overrides[file] = {
-    base: prevOv?.base || {
-      findRegex: originObj.findRegex,
-      replaceString: originObj.replaceString
-    },
-    current: {
-      findRegex,
-      replaceString: replaceString ?? originObj.replaceString
-    },
-    disabledLocally: false,
-    resolvedUpstream: null,
-    history: history.slice(0, 30),
-    lastNote: note
-  };
+  const sameAsUpstream = Boolean(
+    upstreamItem &&
+    upstreamItem.obj.findRegex === findRegex &&
+    upstreamItem.obj.replaceString === nextReplace
+  );
+
+  const hasActivePrev = Boolean(prevOv && (prevOv.disabledLocally || prevOv.current));
+  if (sameAsUpstream && history.length === 0) {
+    delete store.overrides[file];
+  } else {
+    store.overrides[file] = {
+      base: (hasActivePrev && prevOv.base) || {
+        findRegex: originObj.findRegex,
+        replaceString: originObj.replaceString
+      },
+      current: sameAsUpstream ? null : {
+        findRegex,
+        replaceString: nextReplace
+      },
+      disabledLocally: false,
+      resolvedUpstream: sameAsUpstream
+        ? { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString }
+        : null,
+      history: history.slice(0, 30),
+      lastNote: note
+    };
+  }
 
   saveLocalStore(repoDir, store);
   return getEffectiveState(repoDir, store);
@@ -243,6 +360,7 @@ function saveLocalOverride(repoDir, file, { findRegex, replaceString, note = '�
  * 单条规则一键还原为官方默认版本（或移除自定义规则）。
  */
 function restoreSingleRule(repoDir, file) {
+  assertSafeRuleFileName(repoDir, file);
   const store = loadLocalStore(repoDir);
   const { parsed } = loadRuleFiles(repoDir);
   const upstreamItem = parsed.find(p => p.file === file);
@@ -258,9 +376,11 @@ function restoreSingleRule(repoDir, file) {
 
   if (!ov) return getEffectiveState(repoDir, store);
 
-  // 把还原前状态存到历史，再切换成官方默认（或若用户只想保留历史记录也可保留一条记录）
   const history = Array.isArray(ov.history) ? [...ov.history] : [];
-  if (ov.current) {
+  if (ov.current && (
+    ov.current.findRegex !== upstreamItem.obj.findRegex ||
+    ov.current.replaceString !== upstreamItem.obj.replaceString
+  )) {
     history.unshift({
       at: new Date().toISOString(),
       note: '一键还原前版本',
@@ -269,16 +389,19 @@ function restoreSingleRule(repoDir, file) {
     });
   }
 
-  // 若保留 history 方便再找回，把 current 重置成 upstream 且 disabledLocally=false，
-  // 如果直接删除 overrides[file] 则彻底清空历史；我们保留历史仅清除覆盖差异，或只在无历史时删键。
-  store.overrides[file] = {
-    base: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
-    current: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
-    disabledLocally: false,
-    resolvedUpstream: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
-    history: history.slice(0, 30),
-    lastNote: '已还原为官方默认'
-  };
+  // 清除覆盖差异（current=null），让该规则重新跟随官方版本；若无历史则直接删除键
+  if (history.length === 0) {
+    delete store.overrides[file];
+  } else {
+    store.overrides[file] = {
+      base: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+      current: null,
+      disabledLocally: false,
+      resolvedUpstream: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+      history: history.slice(0, 30),
+      lastNote: '已还原为官方默认'
+    };
+  }
 
   saveLocalStore(repoDir, store);
   return getEffectiveState(repoDir, store);
@@ -288,6 +411,7 @@ function restoreSingleRule(repoDir, file) {
  * 一键回退到某条单正则的历史版本。
  */
 function revertRuleToHistory(repoDir, file, historyIndex) {
+  assertSafeRuleFileName(repoDir, file);
   const store = loadLocalStore(repoDir);
   const ov = store.overrides[file];
   if (!ov || !Array.isArray(ov.history) || !ov.history[historyIndex]) {
@@ -305,6 +429,7 @@ function revertRuleToHistory(repoDir, file, historyIndex) {
  * 两步确认删除/屏蔽单条规则（官方规则标记本地屏蔽、自定义规则移除），也可随时恢复。
  */
 function toggleRuleRemoved(repoDir, file, removeFlag = true) {
+  assertSafeRuleFileName(repoDir, file);
   const store = loadLocalStore(repoDir);
   const { parsed } = loadRuleFiles(repoDir);
   const upstreamItem = parsed.find(p => p.file === file);
@@ -320,7 +445,11 @@ function toggleRuleRemoved(repoDir, file, removeFlag = true) {
 
   const prevOv = store.overrides[file];
   const history = Array.isArray(prevOv?.history) ? [...prevOv.history] : [];
-  if (removeFlag && prevOv?.current) {
+  const prevDiffers = Boolean(prevOv?.current && (
+    prevOv.current.findRegex !== upstreamItem.obj.findRegex ||
+    prevOv.current.replaceString !== upstreamItem.obj.replaceString
+  ));
+  if (removeFlag && prevDiffers) {
     history.unshift({
       at: new Date().toISOString(),
       note: '屏蔽/剔除前版本',
@@ -329,14 +458,42 @@ function toggleRuleRemoved(repoDir, file, removeFlag = true) {
     });
   }
 
-  store.overrides[file] = {
-    base: prevOv?.base || { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
-    current: prevOv?.current || { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
-    disabledLocally: Boolean(removeFlag),
-    resolvedUpstream: null,
-    history: history.slice(0, 30),
-    lastNote: removeFlag ? '本地已剔除' : '已从官方包恢复'
-  };
+  if (!removeFlag) {
+    // 恢复规则：若原本没有相对上游的本地修改，彻底回到 upstream 状态
+    if (!prevDiffers) {
+      if (history.length === 0) {
+        delete store.overrides[file];
+      } else {
+        store.overrides[file] = {
+          base: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+          current: null,
+          disabledLocally: false,
+          resolvedUpstream: { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+          history: history.slice(0, 30),
+          lastNote: '已从官方包恢复'
+        };
+      }
+    } else {
+      store.overrides[file] = {
+        base: prevOv.base || { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+        current: prevOv.current,
+        disabledLocally: false,
+        resolvedUpstream: null,
+        history: history.slice(0, 30),
+        lastNote: '已恢复本地定制规则'
+      };
+    }
+  } else {
+    const hasActivePrev = Boolean(prevOv && (prevOv.disabledLocally || prevDiffers));
+    store.overrides[file] = {
+      base: (hasActivePrev && prevOv.base) || { findRegex: upstreamItem.obj.findRegex, replaceString: upstreamItem.obj.replaceString },
+      current: prevDiffers ? prevOv.current : null,
+      disabledLocally: true,
+      resolvedUpstream: null,
+      history: history.slice(0, 30),
+      lastNote: '本地已剔除'
+    };
+  }
 
   saveLocalStore(repoDir, store);
   return getEffectiveState(repoDir, store);
@@ -346,6 +503,7 @@ function toggleRuleRemoved(repoDir, file, removeFlag = true) {
  * 裁决单条三方冲突：keep-local（保留本地并消除冲突提示） / use-upstream（采用官方新版） / custom（手动合并）。
  */
 function resolveRuleConflict(repoDir, file, choice, customFindRegex, customReplaceString) {
+  assertSafeRuleFileName(repoDir, file);
   const store = loadLocalStore(repoDir);
   const { parsed } = loadRuleFiles(repoDir);
   const upstreamItem = parsed.find(p => p.file === file);
@@ -431,14 +589,35 @@ function exportFullBundle(repoDir) {
 /**
  * 解析并预览待导入的分享补丁（含安全校验、冲突预检与回归验证，绝不立即落盘）。
  */
-function previewImportPatch(repoDir, patchObj) {
-  if (!patchObj || patchObj.schema !== 'anti-archaic-patch-v1') {
+function previewImportPatch(repoDir, patchObj, options = {}) {
+  if (!isPlainObject(patchObj) || patchObj.schema !== 'anti-archaic-patch-v1') {
     throw new Error('不是有效的抗古风分享补丁包（缺少 anti-archaic-patch-v1 标识）');
   }
+  const { conflictStrategy = 'keep-local', importCases = true } = options;
+  if (patchObj.overrides !== undefined && !isPlainObject(patchObj.overrides)) {
+    throw new Error('补丁包 overrides 字段格式无效');
+  }
+  if (patchObj.customRules !== undefined && !isPlainObject(patchObj.customRules)) {
+    throw new Error('补丁包 customRules 字段格式无效');
+  }
+
   const { store: curStore, upstreamMap } = getEffectiveState(repoDir);
   const items = [];
+  const customRuleEntries = patchObj.customRules || {};
 
   for (const [file, incoming] of Object.entries(patchObj.overrides || {})) {
+    assertSafeRuleFileName(repoDir, file);
+    if (!isPlainObject(incoming)) {
+      throw new Error(`补丁覆盖项格式无效: ${file}`);
+    }
+    if (incoming.current !== undefined && incoming.current !== null) {
+      if (!isPlainObject(incoming.current) || typeof incoming.current.findRegex !== 'string') {
+        throw new Error(`补丁覆盖项缺少有效 current.findRegex: ${file}`);
+      }
+      const re = parseRegexLiteral(incoming.current.findRegex);
+      if (re.test('')) throw new Error(`补丁规则匹配空字符串: ${file}`);
+    }
+
     const upstreamObj = upstreamMap.get(file);
     const localOv = curStore.overrides[file];
     const hasLocalCustom = Boolean(localOv && (
@@ -450,15 +629,19 @@ function previewImportPatch(repoDir, patchObj) {
     ));
 
     let kind = 'safe-apply';
-    if (!upstreamObj && !(patchObj.customRules && patchObj.customRules[file])) {
+    if (!upstreamObj && !customRuleEntries[file]) {
       kind = 'missing-target';
     } else if (hasLocalCustom) {
       const sameAsLocal = Boolean(
-        localOv.disabledLocally === Boolean(incoming.disabledLocally) &&
-        localOv.current?.findRegex === incoming.current?.findRegex &&
-        localOv.current?.replaceString === incoming.current?.replaceString
+        Boolean(localOv.disabledLocally) === Boolean(incoming.disabledLocally) &&
+        (localOv.current?.findRegex ?? null) === (incoming.current?.findRegex ?? null) &&
+        (localOv.current?.replaceString ?? null) === (incoming.current?.replaceString ?? null)
       );
       kind = sameAsLocal ? 'identical' : 'conflict';
+    } else if (upstreamObj && !incoming.disabledLocally && incoming.current &&
+      incoming.current.findRegex === upstreamObj.findRegex &&
+      incoming.current.replaceString === upstreamObj.replaceString) {
+      kind = 'identical';
     }
 
     items.push({
@@ -471,55 +654,65 @@ function previewImportPatch(repoDir, patchObj) {
     });
   }
 
-  for (const [file, cRule] of Object.entries(patchObj.customRules || {})) {
+  for (const [file, cRule] of Object.entries(customRuleEntries)) {
+    assertSafeRuleFileName(repoDir, file);
+    if (!isPlainObject(cRule) || typeof cRule.findRegex !== 'string') {
+      throw new Error(`补丁自定义规则格式无效: ${file}`);
+    }
+    const re = parseRegexLiteral(cRule.findRegex);
+    if (re.test('')) throw new Error(`补丁自定义规则匹配空字符串: ${file}`);
+
     if (upstreamMap.has(file)) continue;
-    const existsLocal = Boolean(curStore.customRules[file]);
+    const localCustom = curStore.customRules[file];
+    let kind = 'new-custom';
+    if (localCustom) {
+      const same = localCustom.findRegex === cRule.findRegex && localCustom.replaceString === cRule.replaceString;
+      kind = same ? 'identical' : 'conflict';
+    }
     items.push({
       file,
       scriptName: cRule.scriptName || file,
-      kind: existsLocal ? 'conflict' : 'new-custom',
+      kind,
       incoming: { current: { findRegex: cRule.findRegex, replaceString: cRule.replaceString }, customRule: cRule },
-      localCurrent: curStore.customRules[file]
-        ? { findRegex: curStore.customRules[file].findRegex, replaceString: curStore.customRules[file].replaceString }
+      localCurrent: localCustom
+        ? { findRegex: localCustom.findRegex, replaceString: localCustom.replaceString }
         : null
     });
   }
 
-  // 模拟合并（默认保留本地冲突项与按覆盖项两种均可预览，这里测导入全量预览）
+  // 模拟合并（严格按照 conflictStrategy 决定是否覆盖冲突项）
   const simStore = JSON.parse(JSON.stringify(curStore));
   for (const it of items) {
-    if (it.kind === 'safe-apply' || it.kind === 'new-custom') {
-      if (it.incoming.customRule) simStore.customRules[it.file] = it.incoming.customRule;
-      if (it.incoming.current || it.incoming.disabledLocally) {
-        simStore.overrides[it.file] = {
-          base: it.incoming.base || it.localCurrent,
-          current: it.incoming.current,
-          disabledLocally: Boolean(it.incoming.disabledLocally),
-          history: []
-        };
-      }
+    const shouldApply =
+      it.kind === 'safe-apply' ||
+      it.kind === 'new-custom' ||
+      (it.kind === 'conflict' && conflictStrategy === 'overwrite-local');
+    if (!shouldApply) continue;
+
+    if (it.incoming.customRule) simStore.customRules[it.file] = it.incoming.customRule;
+    if (it.incoming.current || it.incoming.disabledLocally) {
+      simStore.overrides[it.file] = {
+        base: it.incoming.base || it.localCurrent,
+        current: it.incoming.current || null,
+        disabledLocally: Boolean(it.incoming.disabledLocally),
+        history: []
+      };
     }
   }
 
   const simState = getEffectiveState(repoDir, simStore);
   const casesPath = path.join(repoDir, 'test-cases.json');
-  const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
-  let pass = 0;
-  let fail = 0;
-  for (const [, target, input, expected] of cases) {
-    if (target === '__ALL__') {
-      const fwd = applyPassOnce(simState.compiled, input, false);
-      const rev = applyPassOnce(simState.compiled, input, true);
-      if (fwd === expected && rev === expected) pass++;
-      else fail++;
-    } else {
-      pass++;
-    }
-  }
+  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  const incomingCases = importCases && Array.isArray(patchObj.customCases) ? patchObj.customCases : [];
+  const allCases = [...baseCases, ...(curStore.customCases || []), ...incomingCases];
+  const { pass, fail, failedCases } = runCaseSuite(simState.compiled, allCases);
+
+  const crossRuleConflicts = simState.conflicts.filter(c => c.type === 'cross-rule');
 
   return {
     exportedAt: patchObj.exportedAt,
     authorNote: patchObj.authorNote || '',
+    conflictStrategy,
     items,
     summary: {
       safeCount: items.filter(x => x.kind === 'safe-apply' || x.kind === 'new-custom').length,
@@ -528,9 +721,11 @@ function previewImportPatch(repoDir, patchObj) {
       missingCount: items.filter(x => x.kind === 'missing-target').length
     },
     validation: {
-      conflicts: simState.conflicts.filter(c => c.type === 'cross-rule'),
+      ok: crossRuleConflicts.length === 0 && fail === 0,
+      conflicts: crossRuleConflicts,
       regressionPass: pass,
-      regressionFail: fail
+      regressionFail: fail,
+      failedCases
     },
     customCaseCount: (patchObj.customCases || []).length
   };
@@ -540,8 +735,15 @@ function previewImportPatch(repoDir, patchObj) {
  * 确认导入分享补丁（支持 conflictStrategy: 'keep-local' | 'overwrite-local'）。
  */
 function applyImportPatch(repoDir, patchObj, options = {}) {
-  const { conflictStrategy = 'keep-local', importCases = true } = options;
-  const preview = previewImportPatch(repoDir, patchObj);
+  const { conflictStrategy = 'keep-local', importCases = true, force = false } = options;
+  const preview = previewImportPatch(repoDir, patchObj, { conflictStrategy, importCases });
+
+  if (!force && !preview.validation.ok) {
+    throw new Error(
+      `导入安全校验未通过（跨规则冲突 ${preview.validation.conflicts.length} 项、回归失败 ${preview.validation.regressionFail} 项），已阻止写入`
+    );
+  }
+
   const store = loadLocalStore(repoDir);
 
   let applied = 0;
@@ -570,7 +772,7 @@ function applyImportPatch(repoDir, patchObj, options = {}) {
     }
     store.overrides[it.file] = {
       base: prevOv?.base || it.incoming.base || it.localCurrent,
-      current: it.incoming.current,
+      current: it.incoming.current || null,
       disabledLocally: Boolean(it.incoming.disabledLocally),
       resolvedUpstream: null,
       history: history.slice(0, 30),
@@ -582,6 +784,7 @@ function applyImportPatch(repoDir, patchObj, options = {}) {
   if (importCases && Array.isArray(patchObj.customCases)) {
     const keys = new Set(store.customCases.map(c => JSON.stringify([c[1], c[2], c[3]])));
     for (const c of patchObj.customCases) {
+      if (!Array.isArray(c) || c.length < 4) continue;
       const k = JSON.stringify([c[1], c[2], c[3]]);
       if (!keys.has(k)) {
         store.customCases.push(c);
@@ -605,16 +808,30 @@ function applyImportPatch(repoDir, patchObj, options = {}) {
 const CHECK_COOLDOWN_MS = 5 * 60 * 1000;
 const updateCheckCache = new Map();
 
-function fetchWithTimeout(url, timeoutMs = 6000) {
+function fetchWithTimeout(url, timeoutMs = 6000, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      reject(new Error(`非法 URL: ${url}`));
+      return;
+    }
+    const client = parsedUrl.protocol === 'http:' ? http : https;
+    const req = client.get(parsedUrl, {
       headers: {
         'User-Agent': 'anti-archaic-regex-studio',
         Accept: 'application/vnd.github.v3+json'
       }
     }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        fetchWithTimeout(res.headers.location, timeoutMs).then(resolve, reject);
+        res.resume();
+        if (redirectsLeft <= 0) {
+          reject(new Error(`重定向次数过多: ${url}`));
+          return;
+        }
+        const nextUrl = new URL(res.headers.location, parsedUrl).href;
+        fetchWithTimeout(nextUrl, timeoutMs, redirectsLeft - 1).then(resolve, reject);
         return;
       }
       const chunks = [];
@@ -728,17 +945,28 @@ async function checkUpstreamUpdates(repoDir, options = {}) {
   if (hasGitRepo(repoDir)) {
     try {
       execFileSync('git', ['fetch', 'origin', UPSTREAM_BRANCH], { cwd: repoDir, stdio: 'pipe', timeout: 5000 });
-      const diffOut = execFileSync(
-        'git',
-        ['-c', 'core.quotePath=false', 'diff', '--name-status', `HEAD..origin/${UPSTREAM_BRANCH}`, '--', 'regex-*.json'],
-        { cwd: repoDir, encoding: 'utf8' }
-      ).trim();
+      const behindCount = Number(
+        execFileSync('git', ['rev-list', '--count', `HEAD..origin/${UPSTREAM_BRANCH}`], {
+          cwd: repoDir,
+          encoding: 'utf8'
+        }).trim()
+      ) || 0;
 
-      const allDiffOut = execFileSync(
-        'git',
-        ['-c', 'core.quotePath=false', 'diff', '--name-only', `HEAD..origin/${UPSTREAM_BRANCH}`],
-        { cwd: repoDir, encoding: 'utf8' }
-      ).trim();
+      let diffOut = '';
+      let allDiffOut = '';
+      if (behindCount > 0) {
+        diffOut = execFileSync(
+          'git',
+          ['-c', 'core.quotePath=false', 'diff', '--no-renames', '--name-status', `HEAD...origin/${UPSTREAM_BRANCH}`, '--', 'regex-*.json'],
+          { cwd: repoDir, encoding: 'utf8' }
+        ).trim();
+
+        allDiffOut = execFileSync(
+          'git',
+          ['-c', 'core.quotePath=false', 'diff', '--no-renames', '--name-only', `HEAD...origin/${UPSTREAM_BRANCH}`],
+          { cwd: repoDir, encoding: 'utf8' }
+        ).trim();
+      }
       const changedScripts = allDiffOut
         ? allDiffOut.split(/\r?\n/).filter(f => /\.(js|json|md)$/i.test(f) && !/^regex-/.test(f))
         : [];
@@ -758,20 +986,25 @@ async function checkUpstreamUpdates(repoDir, options = {}) {
             remoteObj = JSON.parse(content.replace(/^\uFEFF/, ''));
           }
           const ov = store.overrides[file];
-          const hasLocalOverride = Boolean(ov && (
+          const localUp = localUpstreamMap.get(file);
+          const hasActiveLocal = Boolean(ov && (
             ov.disabledLocally ||
-            (ov.current && localUpstreamMap.get(file) && (
-              ov.current.findRegex !== localUpstreamMap.get(file).findRegex ||
-              ov.current.replaceString !== localUpstreamMap.get(file).replaceString
+            (ov.current && localUp && (
+              ov.current.findRegex !== localUp.findRegex ||
+              ov.current.replaceString !== localUp.replaceString
             ))
           ));
+          const notResolvedForRemote = !remoteObj || !ov?.resolvedUpstream || (
+            ov.resolvedUpstream.findRegex !== remoteObj.findRegex ||
+            ov.resolvedUpstream.replaceString !== remoteObj.replaceString
+          );
           changes.push({
             status: status.startsWith('A') ? 'added' : status.startsWith('D') ? 'removed' : 'modified',
             file,
-            scriptName: remoteObj?.scriptName || localUpstreamMap.get(file)?.scriptName || file,
-            localUpstream: localUpstreamMap.get(file) || null,
+            scriptName: remoteObj?.scriptName || localUp?.scriptName || file,
+            localUpstream: localUp || null,
             remoteUpstream: remoteObj,
-            willConflictWithLocal: hasLocalOverride
+            willConflictWithLocal: Boolean(hasActiveLocal && notResolvedForRemote)
           });
         }
       }
@@ -792,9 +1025,10 @@ async function checkUpstreamUpdates(repoDir, options = {}) {
         fromCache: false,
         headSha,
         remoteSha,
+        behindCount,
         latestTag,
         localGeneratedAt: localBaseline?.generatedAt || null,
-        upToDate: headSha === remoteSha && changes.length === 0,
+        upToDate: behindCount === 0,
         hasScriptUpdates: changedScripts.length > 0,
         changedScripts,
         ...stats,
@@ -808,34 +1042,48 @@ async function checkUpstreamUpdates(repoDir, options = {}) {
 
   if (!result) {
     const { channel, data: remoteBaseline } = await fetchJsonWithCdnFallback('%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json');
-    const remoteRules = remoteBaseline.rules || {};
+    const remoteRules = isPlainObject(remoteBaseline?.rules) ? remoteBaseline.rules : {};
     const changes = [];
 
     for (const [file, rObj] of Object.entries(remoteRules)) {
+      if (!SAFE_RULE_FILE_RE.test(file) || !isPlainObject(rObj)) continue;
       const loc = localUpstreamMap.get(file);
       if (!loc) {
         changes.push({ status: 'added', file, scriptName: rObj.scriptName, localUpstream: null, remoteUpstream: rObj, willConflictWithLocal: false });
       } else if (loc.findRegex !== rObj.findRegex || loc.replaceString !== rObj.replaceString) {
         const ov = store.overrides[file];
+        const hasActiveLocal = Boolean(ov && (
+          ov.disabledLocally ||
+          (ov.current && (ov.current.findRegex !== loc.findRegex || ov.current.replaceString !== loc.replaceString))
+        ));
+        const notResolvedForRemote = !ov?.resolvedUpstream || (
+          ov.resolvedUpstream.findRegex !== rObj.findRegex ||
+          ov.resolvedUpstream.replaceString !== rObj.replaceString
+        );
         changes.push({
           status: 'modified',
           file,
           scriptName: rObj.scriptName,
           localUpstream: loc,
           remoteUpstream: rObj,
-          willConflictWithLocal: Boolean(ov && !ov.resolvedUpstream)
+          willConflictWithLocal: Boolean(hasActiveLocal && notResolvedForRemote)
         });
       }
     }
     for (const [file, loc] of localUpstreamMap.entries()) {
       if (!remoteRules[file]) {
+        const ov = store.overrides[file];
+        const hasActiveLocal = Boolean(ov && (
+          ov.disabledLocally ||
+          (ov.current && (ov.current.findRegex !== loc.findRegex || ov.current.replaceString !== loc.replaceString))
+        ));
         changes.push({
           status: 'removed',
           file,
           scriptName: loc.scriptName,
           localUpstream: loc,
           remoteUpstream: null,
-          willConflictWithLocal: Boolean(store.overrides[file])
+          willConflictWithLocal: hasActiveLocal
         });
       }
     }
@@ -880,12 +1128,25 @@ async function pullUpstreamUpdates(repoDir) {
   } else {
     method = 'cdn-hot-pull';
     const { data: remoteBaseline } = await fetchJsonWithCdnFallback('%E5%AE%A1%E6%A0%B8%E5%9F%BA%E7%BA%BF.json');
-    const remoteRules = remoteBaseline.rules || {};
+    const remoteRules = isPlainObject(remoteBaseline?.rules) ? remoteBaseline.rules : null;
+    const remoteEntries = remoteRules ? Object.entries(remoteRules) : [];
+    if (!remoteRules || remoteEntries.length === 0 || (typeof remoteBaseline.count === 'number' && remoteBaseline.count <= 0)) {
+      throw new Error('远端审核基线数据异常或为空，已中止拉取以保护本地规则文件');
+    }
+
+    // 预校验所有远端文件名与内容，防止目录穿越或残缺数据落盘
+    const validatedEntries = remoteEntries.map(([file, rObj]) => {
+      const target = assertSafeRuleFileName(repoDir, file);
+      if (!isPlainObject(rObj) || typeof rObj.findRegex !== 'string') {
+        throw new Error(`远端规则对象异常: ${file}`);
+      }
+      return { file, target, rObj };
+    });
+
     const { parsed } = loadRuleFiles(repoDir);
 
     // 写入新增与更新的正则
-    for (const [file, rObj] of Object.entries(remoteRules)) {
-      const target = path.join(repoDir, file);
+    for (const { target, rObj } of validatedEntries) {
       const nextJson = JSON.stringify(rObj, null, 4) + '\n';
       if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== nextJson) {
         fs.writeFileSync(target, nextJson, 'utf8');
@@ -895,7 +1156,7 @@ async function pullUpstreamUpdates(repoDir) {
     // 删除远端已剔除的官方规则文件
     for (const { file } of parsed) {
       if (!remoteRules[file]) {
-        fs.unlinkSync(path.join(repoDir, file));
+        fs.unlinkSync(assertSafeRuleFileName(repoDir, file));
         pulledChanges++;
       }
     }
@@ -903,7 +1164,9 @@ async function pullUpstreamUpdates(repoDir) {
     fs.writeFileSync(path.join(repoDir, '审核基线.json'), JSON.stringify(remoteBaseline, null, 2) + '\n', 'utf8');
     try {
       const { data: remoteCases } = await fetchJsonWithCdnFallback('test-cases.json');
-      fs.writeFileSync(path.join(repoDir, 'test-cases.json'), JSON.stringify(remoteCases, null, 2) + '\n', 'utf8');
+      if (Array.isArray(remoteCases)) {
+        fs.writeFileSync(path.join(repoDir, 'test-cases.json'), JSON.stringify(remoteCases, null, 2) + '\n', 'utf8');
+      }
     } catch { /* 非关键文件忽略 */ }
   }
 
@@ -924,12 +1187,13 @@ async function pullUpstreamUpdates(repoDir) {
 function normalizeFindRegexInput(rawInput) {
   const s = String(rawInput ?? '').trim();
   if (!s) throw new Error('匹配词 / 正则不能为空');
-  if (/^\/[\s\S]*\/[a-z]*$/.test(s)) {
-    const m = /^\/([\s\S]*)\/([a-z]*)$/.exec(s);
-    const flags = m[2].includes('g') ? m[2] : (m[2] + 'g');
-    return `/${m[1]}/${flags}`;
+  const literalMatch = /^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(s);
+  if (literalMatch) {
+    const flags = literalMatch[2].includes('g') ? literalMatch[2] : (literalMatch[2] + 'g');
+    return `/${literalMatch[1]}/${flags}`;
   }
-  return `/${s}/g`;
+  const escaped = s.replace(/(?<!\\)\//g, '\\/');
+  return `/${escaped}/g`;
 }
 
 function buildNewRuleDraft(repoDir, input) {
@@ -947,7 +1211,9 @@ function buildNewRuleDraft(repoDir, input) {
   }
 
   const safeBase = scriptName.replace(/[|/\\:*?"<>]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!safeBase) throw new Error('规则名称不能为空');
   const file = `regex-${safeBase}.json`;
+  assertSafeRuleFileName(repoDir, file);
 
   const { upstreamMap, store } = getEffectiveState(repoDir);
   if (upstreamMap.has(file) || (store.customRules && store.customRules[file])) {
@@ -978,36 +1244,33 @@ function buildNewRuleDraft(repoDir, input) {
  */
 function previewNewRule(repoDir, input) {
   const { file, ruleObj, re } = buildNewRuleDraft(repoDir, input);
-  const { effectiveParsed, store } = getEffectiveState(repoDir);
-  const nextParsed = [...effectiveParsed, { file, obj: ruleObj }].sort((a, b) => a.file.localeCompare(b.file));
+  const mode = input.mode === 'repo' ? 'repo' : 'local';
+  const casesPath = path.join(repoDir, 'test-cases.json');
+  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
 
+  let baseParsed;
+  let allCases;
+  if (mode === 'repo') {
+    const { parsed, jsonErrors } = loadRuleFiles(repoDir);
+    if (jsonErrors.length > 0) {
+      throw new Error(`存在无效规则 JSON: ${jsonErrors.map(e => e.file).join(', ')}`);
+    }
+    baseParsed = parsed;
+    allCases = baseCases;
+  } else {
+    const { effectiveParsed, store } = getEffectiveState(repoDir);
+    baseParsed = effectiveParsed;
+    allCases = [...baseCases, ...(store.customCases || [])];
+  }
+
+  const nextParsed = [...baseParsed, { file, obj: ruleObj }].sort((a, b) => a.file.localeCompare(b.file));
   const { errorsByFile, compiled } = validateRules(nextParsed);
   const staticErrors = [];
   for (const [f, errs] of errorsByFile.entries()) {
     staticErrors.push({ file: f, errs });
   }
 
-  const casesPath = path.join(repoDir, 'test-cases.json');
-  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
-  const allCases = [...baseCases, ...(store.customCases || [])];
-
-  let pass = 0;
-  let fail = 0;
-  const failedCases = [];
-  for (const [name, target, inp, expected] of allCases) {
-    if (target === '__ALL__') {
-      const fwd = applyPassOnce(compiled, inp, false);
-      const rev = applyPassOnce(compiled, inp, true);
-      if (fwd === expected && rev === expected) {
-        pass++;
-      } else {
-        fail++;
-        if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd, rev });
-      }
-    } else {
-      pass++;
-    }
-  }
+  const { pass, fail, failedCases } = runCaseSuite(compiled, allCases);
 
   const sampleInput = String(input.sampleInput ?? '').trim();
   let samplePreview = null;
@@ -1038,11 +1301,11 @@ function previewNewRule(repoDir, input) {
 }
 
 /**
- * 确认创建新规则：mode='local' 写入本地覆盖存档；mode='repo' 写入仓库文件并同步基线。
+ * 确认创建新规则：mode='local' 写入本地覆盖存档；mode='repo' 写入仓库文件并同步基线（失败自动回滚）。
  */
 function createNewRule(repoDir, input) {
   const mode = input.mode === 'repo' ? 'repo' : 'local';
-  const preview = previewNewRule(repoDir, input);
+  const preview = previewNewRule(repoDir, { ...input, mode });
 
   if (!preview.ok) {
     return {
@@ -1093,16 +1356,25 @@ function createNewRule(repoDir, input) {
     };
   }
 
-  fs.writeFileSync(path.join(repoDir, file), JSON.stringify(ruleObj, null, 4) + '\n', 'utf8');
+  const rulePath = assertSafeRuleFileName(repoDir, file);
   const casesPath = path.join(repoDir, 'test-cases.json');
-  const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  const prevCasesRaw = fs.readFileSync(casesPath, 'utf8');
+  const cases = JSON.parse(prevCasesRaw.replace(/^\uFEFF/, ''));
   cases.push(newCase);
-  fs.writeFileSync(casesPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
 
-  execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
-    cwd: repoDir,
-    stdio: 'pipe'
-  });
+  try {
+    fs.writeFileSync(rulePath, JSON.stringify(ruleObj, null, 4) + '\n', 'utf8');
+    fs.writeFileSync(casesPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
+    execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
+      cwd: repoDir,
+      stdio: 'pipe'
+    });
+  } catch (err) {
+    // 原子回滚，避免仓库残留脏文件
+    try { if (fs.existsSync(rulePath)) fs.unlinkSync(rulePath); } catch { /* ignore */ }
+    try { fs.writeFileSync(casesPath, prevCasesRaw, 'utf8'); } catch { /* ignore */ }
+    throw new Error(`写入仓库同步基线失败，已自动回滚: ${err.message}`);
+  }
 
   const st = getEffectiveState(repoDir);
   return {
@@ -1118,6 +1390,7 @@ function createNewRule(repoDir, input) {
 
 module.exports = {
   STORE_FILENAME,
+  assertSafeRuleFileName,
   loadLocalStore,
   saveLocalStore,
   getEffectiveState,

@@ -9,6 +9,7 @@
   - [rules-common.js](rules-common.js)：13 字段校验、UUID 唯一性、空串匹配、完全重复与同正则冲突、`replaceString` 二次命中检查、单轮正逆序引擎。
   - [check-new-rules.js](check-new-rules.js)：对比 [审核基线.json](审核基线.json) 变更并校验全量规则。
   - [test-regex.js](test-regex.js) + [test-cases.json](test-cases.json)：全量单轮正逆序回归测试与覆盖率统计。
+  - [test-scripts.js](test-scripts.js)：工具脚本单元测试与工作台 HTTP 安全端到端测试（`node test-scripts.js`）。
   - [snapshot-rules.js](snapshot-rules.js)：先跑 `test-regex.js` 门禁，通过后才更新 [审核基线.json](审核基线.json) 与 [已审核规则清单.md](已审核规则清单.md)。
 - **角色卡部署与本地覆盖工作台**：
   - [card-lib.js](card-lib.js) + [local-store.js](local-store.js) + [card-tool.js](card-tool.js) + [card-studio.js](card-studio.js)：提供 PNG (V2/V3) 与 JSON 角色卡一键部署/剔除、正文可疑词原句反推、本地覆盖存档优先（`local-overrides.json`，已忽略）、单正则历史与还原、三方冲突裁决、官方更新预览拉取以及可分享补丁导入导出能力。

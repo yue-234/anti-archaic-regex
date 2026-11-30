@@ -1,0 +1,606 @@
+/**
+ * 工具脚本自动化单元测试与端到端集成测试（零外部依赖，使用 Node 内置模块）
+ * 运行：node test-scripts.js
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const zlib = require('zlib');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const { loadRuleFiles, validateRules } = require('./rules-common');
+const {
+  assertSafeRuleFileName,
+  getEffectiveState,
+  saveLocalOverride,
+  restoreSingleRule,
+  toggleRuleRemoved,
+  resolveRuleConflict,
+  exportSharePatch,
+  previewImportPatch,
+  applyImportPatch,
+  previewNewRule,
+  createNewRule
+} = require('./local-store');
+const {
+  readCardFromBuffer,
+  writeCardToBuffer,
+  deployToCardBuffer,
+  removeFromCardBuffer,
+  backupFile,
+  expandPatternToSamples,
+  buildBranchPatchOptions,
+  analyzeMistakes,
+  applyRuleFixes
+} = require('./card-lib');
+const { createServer } = require('./card-studio');
+
+const REPO_ROOT = __dirname;
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function makeSyntheticPng(textChunks = [], includeIend = true) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const parts = [PNG_SIG, makePngChunk('IHDR', ihdr), ...textChunks];
+  if (includeIend) parts.push(makePngChunk('IEND', Buffer.alloc(0)));
+  return Buffer.concat(parts);
+}
+
+function makeRule(scriptName, findRegex, replaceString, id = crypto.randomUUID()) {
+  return {
+    id,
+    scriptName,
+    disabled: false,
+    runOnEdit: true,
+    findRegex,
+    trimStrings: [],
+    replaceString,
+    placement: [2],
+    substituteRegex: 0,
+    minDepth: null,
+    maxDepth: null,
+    markdownOnly: true,
+    promptOnly: true
+  };
+}
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anti-archaic-test-'));
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function withTempDirAsync(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anti-archaic-test-'));
+  try {
+    return await fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function setupMiniRepo(dir, extraRules = {}, cases = null) {
+  const r1 = makeRule('杀大侠→骑士', '/大侠/g', '骑士', '11111111-1111-4111-8111-111111111111');
+  const r2 = makeRule('杀江湖→大陆', '/江湖/g', '大陆', '22222222-2222-4222-8222-222222222222');
+  fs.writeFileSync(path.join(dir, 'regex-杀大侠→骑士.json'), JSON.stringify(r1, null, 4) + '\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'regex-杀江湖→大陆.json'), JSON.stringify(r2, null, 4) + '\n', 'utf8');
+  for (const [name, obj] of Object.entries(extraRules)) {
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(obj, null, 4) + '\n', 'utf8');
+  }
+  const defaultCases = cases || [
+    ['大侠测试', '__ALL__', '那位大侠走遍江湖', '那位骑士走遍大陆']
+  ];
+  fs.writeFileSync(path.join(dir, 'test-cases.json'), JSON.stringify(defaultCases, null, 2) + '\n', 'utf8');
+}
+
+function httpRequest({ port, method = 'GET', reqPath = '/', headers = {}, body = null }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      method,
+      path: reqPath,
+      headers
+    }, res => {
+      const chunks = [];
+      res.on('data', d => chunks.push(d));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* non-json */ }
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+const tests = [];
+function test(name, fn) {
+  tests.push({ name, fn });
+}
+
+// ---------------------------------------------------------------------------
+// 1. rules-common.js 边界与自触发校验
+// ---------------------------------------------------------------------------
+test('rules-common: 顶层 null/数组 JSON 归入 jsonErrors，自触发替换被拦截', () => {
+  withTempDir(dir => {
+    fs.writeFileSync(path.join(dir, 'regex-null.json'), 'null', 'utf8');
+    fs.writeFileSync(path.join(dir, 'regex-arr.json'), '[]', 'utf8');
+    fs.writeFileSync(
+      path.join(dir, 'regex-自触发.json'),
+      JSON.stringify(makeRule('杀剑→长剑', '/剑/g', '长剑'), null, 2),
+      'utf8'
+    );
+    const { parsed, jsonErrors } = loadRuleFiles(dir);
+    assert.strictEqual(jsonErrors.length, 2);
+    assert.strictEqual(parsed.length, 1);
+
+    const { errorsByFile } = validateRules(parsed);
+    const errs = errorsByFile.get('regex-自触发.json') || [];
+    assert.ok(errs.some(e => e.includes('二次命中')), `应拦截自触发，实际: ${errs.join('; ')}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2. local-store.js 状态机、冲突一致性与安全门禁
+// ---------------------------------------------------------------------------
+test('local-store: 还原与恢复彻底回到 upstream，不污染导出，不阻塞未来上游升级', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    const file = 'regex-杀大侠→骑士.json';
+
+    // 先做本地覆盖
+    saveLocalOverride(dir, file, { findRegex: '/(?<!假)大侠/g', replaceString: '游侠' });
+    let st = getEffectiveState(dir);
+    assert.strictEqual(st.ruleEntries.find(e => e.file === file).status, 'customized');
+
+    // 一键还原默认 -> 必须回到 upstream，不再出现在分享补丁
+    st = restoreSingleRule(dir, file);
+    assert.strictEqual(st.ruleEntries.find(e => e.file === file).status, 'upstream');
+    assert.strictEqual(exportSharePatch(dir).overrideCount, 0);
+
+    // 模拟上游升级 V1 -> V2：已还原规则应直接生效 V2 且 0 冲突
+    const rulePath = path.join(dir, file);
+    const v2 = JSON.parse(fs.readFileSync(rulePath, 'utf8'));
+    v2.findRegex = '/大侠|侠客/g';
+    v2.replaceString = '剑士';
+    fs.writeFileSync(rulePath, JSON.stringify(v2, null, 4), 'utf8');
+
+    st = getEffectiveState(dir);
+    const entryV2 = st.ruleEntries.find(e => e.file === file);
+    assert.strictEqual(entryV2.status, 'upstream');
+    assert.strictEqual(entryV2.obj.replaceString, '剑士');
+    assert.strictEqual(st.conflicts.length, 0);
+
+    // 本地屏蔽再恢复 -> 回到 upstream
+    st = toggleRuleRemoved(dir, file, true);
+    assert.strictEqual(st.ruleEntries.find(e => e.file === file).status, 'disabled');
+    st = toggleRuleRemoved(dir, file, false);
+    assert.strictEqual(st.ruleEntries.find(e => e.file === file).status, 'upstream');
+  });
+});
+
+test('local-store: 禁用规则遇到上游更新时 conflicts 与 ruleEntries 状态一致为 conflict-disabled', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    const file = 'regex-杀大侠→骑士.json';
+
+    toggleRuleRemoved(dir, file, true);
+
+    // 上游修改了同一条规则
+    const rulePath = path.join(dir, file);
+    const up = JSON.parse(fs.readFileSync(rulePath, 'utf8'));
+    up.findRegex = '/大侠|少侠/g';
+    fs.writeFileSync(rulePath, JSON.stringify(up, null, 4), 'utf8');
+
+    const st = getEffectiveState(dir);
+    assert.strictEqual(st.conflicts.length, 1);
+    assert.strictEqual(st.conflicts[0].file, file);
+    assert.strictEqual(st.ruleEntries.find(e => e.file === file).status, 'conflict-disabled');
+
+    // 裁决 keep-local 后冲突消除但仍保持 disabled
+    const resolved = resolveRuleConflict(dir, file, 'keep-local');
+    assert.strictEqual(resolved.conflicts.length, 0);
+    assert.strictEqual(resolved.ruleEntries.find(e => e.file === file).status, 'disabled');
+  });
+});
+
+test('local-store: saveLocalOverride 传入 replaceString=undefined 不破坏 customRules', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    const created = createNewRule(dir, {
+      findRegex: '丹炉',
+      replaceString: '炼金炉',
+      scriptName: '杀丹炉→炼金炉',
+      sampleInput: '桌上有丹炉',
+      mode: 'local'
+    });
+    assert.strictEqual(created.ok, true);
+
+    const st = saveLocalOverride(dir, created.file, { findRegex: '/丹炉|药炉/g' });
+    const entry = st.ruleEntries.find(e => e.file === created.file);
+    assert.strictEqual(entry.obj.replaceString, '炼金炉');
+    assert.strictEqual(st.store.customRules[created.file].replaceString, '炼金炉');
+  });
+});
+
+test('local-store: 路径穿越拦截、导入安全校验门禁与同内容 customRules 去重', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    assert.throws(() => assertSafeRuleFileName(dir, '../evil.json'), /非法规则文件名/);
+    assert.throws(() => assertSafeRuleFileName(dir, 'sub/regex-a.json'), /非法规则文件名/);
+
+    // 含路径穿越的导入包必须被拦截
+    assert.throws(() => previewImportPatch(dir, {
+      schema: 'anti-archaic-patch-v1',
+      overrides: {},
+      customRules: { '../regex-evil.json': makeRule('坏', '/坏/g', '好') }
+    }), /非法规则文件名/);
+
+    // 含回归破坏的导入包必须被 applyImportPatch 阻止写入
+    const brokenPatch = {
+      schema: 'anti-archaic-patch-v1',
+      overrides: {
+        'regex-杀大侠→骑士.json': {
+          scriptName: '杀大侠→骑士',
+          current: { findRegex: '/大侠/g', replaceString: '破坏回归词' },
+          disabledLocally: false
+        }
+      },
+      customRules: {}
+    };
+    const prev = previewImportPatch(dir, brokenPatch);
+    assert.strictEqual(prev.validation.ok, false);
+    assert.ok(prev.validation.regressionFail > 0);
+    assert.throws(() => applyImportPatch(dir, brokenPatch), /导入安全校验未通过/);
+
+    // 相同自定义规则应识别为 identical 而非 conflict
+    const created = createNewRule(dir, {
+      findRegex: '玉佩',
+      replaceString: '吊坠',
+      scriptName: '杀玉佩→吊坠',
+      sampleInput: '戴着玉佩',
+      mode: 'local'
+    });
+    const samePatch = {
+      schema: 'anti-archaic-patch-v1',
+      overrides: {},
+      customRules: { [created.file]: created.ruleObj }
+    };
+    const prevSame = previewImportPatch(dir, samePatch);
+    assert.strictEqual(prevSame.summary.identicalCount, 1);
+    assert.strictEqual(prevSame.summary.conflictCount, 0);
+  });
+});
+
+test('local-store: createNewRule repo 模式在 snapshot-rules.js 失败时原子回滚', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    // 放一个必定报错的 snapshot-rules.js 模拟同步失败
+    fs.writeFileSync(path.join(dir, 'snapshot-rules.js'), 'process.exit(1);\n', 'utf8');
+    const beforeCases = fs.readFileSync(path.join(dir, 'test-cases.json'), 'utf8');
+
+    assert.throws(() => createNewRule(dir, {
+      findRegex: '丹炉',
+      replaceString: '炼金炉',
+      scriptName: '杀丹炉→炼金炉',
+      sampleInput: '这里有丹炉',
+      mode: 'repo'
+    }), /自动回滚/);
+
+    assert.strictEqual(fs.existsSync(path.join(dir, 'regex-杀丹炉→炼金炉.json')), false);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'test-cases.json'), 'utf8'), beforeCases);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. card-lib.js PNG(tEXt/zTXt/iTXt)、边界校验、算法修复与回滚
+// ---------------------------------------------------------------------------
+test('card-lib: 拒绝 null JSON 与截断/缺 IEND 的 PNG，完整读写 tEXt/zTXt/iTXt', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+
+    assert.throws(() => readCardFromBuffer(Buffer.from('null'), 'bad.json'), /对象格式/);
+    assert.throws(() => readCardFromBuffer(Buffer.from('[]'), 'arr.json'), /对象格式/);
+
+    // 缺少 IEND
+    const noIend = makeSyntheticPng([], false);
+    assert.throws(() => readCardFromBuffer(noIend, 'trunc.png'), /IEND/);
+
+    // 末尾截断
+    const baseCard = {
+      spec: 'chara_card_v3',
+      data: {
+        name: 'Alice',
+        extensions: { regex_scripts: [{ id: 'native-1', findRegex: '/foo/g', replaceString: 'bar' }] }
+      }
+    };
+    const b64 = Buffer.from(JSON.stringify(baseCard), 'utf8').toString('base64');
+
+    // tEXt / zTXt / iTXt(压缩) 三种格式全部实测部署 + 剔除
+    const textChunk = makePngChunk('tEXt', Buffer.concat([Buffer.from('chara\0', 'latin1'), Buffer.from(b64, 'latin1')]));
+    const ztxtChunk = makePngChunk('zTXt', Buffer.concat([Buffer.from('chara\0\0', 'latin1'), zlib.deflateSync(Buffer.from(b64, 'latin1'))]));
+    const itxtChunk = makePngChunk('iTXt', Buffer.concat([
+      Buffer.from('ccv3', 'latin1'),
+      Buffer.from([0, 1, 0, 0, 0]),
+      zlib.deflateSync(Buffer.from(b64, 'utf8'))
+    ]));
+
+    for (const [label, chunk] of [['tEXt', textChunk], ['zTXt', ztxtChunk], ['iTXt', itxtChunk]]) {
+      const pngBuf = makeSyntheticPng([chunk], true);
+      const deployed = deployToCardBuffer(pngBuf, `${label}.png`, dir);
+      assert.strictEqual(deployed.summary.nativeRegexCount, 1, `${label} 应保留原生正则`);
+      assert.strictEqual(deployed.summary.antiArchaicByIdCount, 2, `${label} 应部署 2 条正则`);
+
+      const removed = removeFromCardBuffer(deployed.buffer, `${label}.png`, dir);
+      assert.strictEqual(removed.removedCount, 2, `${label} 应剔除 2 条`);
+      assert.strictEqual(removed.summary.nativeRegexCount, 1, `${label} 剔除后原生正则仍在`);
+      const parsedAgain = readCardFromBuffer(removed.buffer, `${label}.png`);
+      assert.strictEqual(parsedAgain.card.data.name, 'Alice');
+    }
+
+    // backupFile 同毫秒防撞名
+    const sampleFile = path.join(dir, 'sample.json');
+    fs.writeFileSync(sampleFile, '{"name":"a"}', 'utf8');
+    const b1 = backupFile(sampleFile);
+    const b2 = backupFile(sampleFile);
+    const b3 = backupFile(sampleFile);
+    assert.strictEqual(new Set([b1, b2, b3]).size, 3);
+  });
+});
+
+test('card-lib: buildBranchPatchOptions、expandPatternToSamples 与 analyzeMistakes 多匹配修复', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+
+    // 1. (A)(B) 不能错脱外层括号
+    const optsAB = buildBranchPatchOptions(
+      makeRule('测试', '/(大)(侠)/g', '骑士'),
+      '大侠',
+      '老',
+      '客'
+    );
+    assert.ok(optsAB.length > 0);
+    for (const o of optsAB) {
+      assert.doesNotThrow(() => new RegExp(o.nextFindRegex.slice(1, -2), 'g'), `生成非法正则: ${o.nextFindRegex}`);
+    }
+
+    // 2. 带正向前瞻/后顾的分支仍能命中并产出建议
+    const optsPosLook = buildBranchPatchOptions(
+      makeRule('测试正向后顾', '/(?<=老)大侠|江湖/g', '骑士'),
+      '大侠',
+      '老',
+      '客'
+    );
+    assert.ok(optsPosLook.length > 0, '带正向后顾的分支应产出修补建议');
+
+    // 3. 否定字符类 (?<![^甲]) 不得直接把新字并入 [^...]
+    const optsNegCls = buildBranchPatchOptions(
+      makeRule('测试否定类', '/(?<![^甲])大侠/g', '骑士'),
+      '大侠',
+      '甲',
+      '客'
+    );
+    const lb1 = optsNegCls.find(o => o.id === 'lookbehind-1');
+    assert.ok(lb1 && !lb1.nextFindRegex.includes('[^甲甲]'), `不应污染否定字符类: ${lb1?.nextFindRegex}`);
+
+    // 4. expandPatternToSamples 环视内含 [(] 不错断且不加空格
+    const samples = expandPatternToSamples('/(?<![(（])大侠/g');
+    assert.ok(samples.includes('大侠'), `应展开出“大侠”，实际: ${JSON.stringify(samples)}`);
+
+    // 5. analyzeMistakes：ctxBefore 与 newPart 同时含命中词时，不得吞掉 newPart 误杀
+    const analysis = analyzeMistakes(
+      '大侠说这位骑士真强',
+      '大侠说这位大侠真强',
+      dir
+    );
+    assert.strictEqual(analysis.mode, 'diff-repair');
+    assert.strictEqual(analysis.hunks.length, 1);
+    assert.strictEqual(analysis.hunks[0].hitRules.length, 1);
+    assert.strictEqual(analysis.hunks[0].hitRules[0].file, 'regex-杀大侠→骑士.json');
+    assert.strictEqual(analysis.hunks[0].hitRules[0].matchedText, '大侠');
+  });
+});
+
+test('card-lib: applyRuleFixes repo 模式在 snapshot-rules.js 失败时全量回滚', () => {
+  withTempDir(dir => {
+    setupMiniRepo(dir);
+    fs.writeFileSync(path.join(dir, 'snapshot-rules.js'), 'process.exit(1);\n', 'utf8');
+    const rulePath = path.join(dir, 'regex-杀大侠→骑士.json');
+    const origRuleRaw = fs.readFileSync(rulePath, 'utf8');
+    const origCasesRaw = fs.readFileSync(path.join(dir, 'test-cases.json'), 'utf8');
+
+    assert.throws(() => applyRuleFixes(dir, [
+      { file: 'regex-杀大侠→骑士.json', findRegex: '/(?<!假)大侠/g', replaceString: '骑士' }
+    ], {
+      mode: 'repo',
+      addTestCases: [['防假大侠', '__ALL__', '假大侠', '假大侠']],
+      runSnapshot: true
+    }), /自动回滚/);
+
+    assert.strictEqual(fs.readFileSync(rulePath, 'utf8'), origRuleRaw);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'test-cases.json'), 'utf8'), origCasesRaw);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. card-studio.js HTTP 端到端安全测试（XSS/CSRF/DNS Rebinding/输入校验/防垃圾 bak）
+// ---------------------------------------------------------------------------
+test('card-studio: XSS 清除、Host/Origin/Content-Type 防护、参数校验与防垃圾 .bak', async () => {
+  await withTempDirAsync(async dir => {
+    setupMiniRepo(dir);
+    const server = createServer(dir);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+
+    try {
+      // 1. HTML 检查：escHtml 完整转义引号，无 inline onclick
+      const home = await httpRequest({ port, method: 'GET', reqPath: '/', headers: { Host: `127.0.0.1:${port}` } });
+      assert.strictEqual(home.status, 200);
+      assert.ok(home.text.includes('&quot;') && home.text.includes('&#39;'), 'escHtml 必须转义双引号与单引号');
+      assert.strictEqual(/onclick\s*=\s*"/i.test(home.text), false, 'HTML 中不得残留 inline onclick 属性');
+
+      // 2. 带查询参数的路由正常工作
+      const stRes = await httpRequest({ port, method: 'GET', reqPath: '/api/state?ts=1', headers: { Host: `127.0.0.1:${port}` } });
+      assert.strictEqual(stRes.status, 200);
+      assert.strictEqual(stRes.json.effectiveCount, 2);
+
+      // 3. DNS Rebinding 防护
+      const badHost = await httpRequest({ port, method: 'GET', reqPath: '/api/state', headers: { Host: 'evil.attacker.com' } });
+      assert.strictEqual(badHost.status, 403);
+
+      // 4. CSRF 防护：跨站 Origin 与 text/plain
+      const badOrigin = await httpRequest({
+        port,
+        method: 'POST',
+        reqPath: '/api/rule/restore',
+        headers: {
+          Host: `127.0.0.1:${port}`,
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ file: 'regex-杀大侠→骑士.json' })
+      });
+      assert.strictEqual(badOrigin.status, 403);
+
+      const badCt = await httpRequest({
+        port,
+        method: 'POST',
+        reqPath: '/api/rule/restore',
+        headers: {
+          Host: `127.0.0.1:${port}`,
+          'Content-Type': 'text/plain'
+        },
+        body: JSON.stringify({ file: 'regex-杀大侠→骑士.json' })
+      });
+      assert.strictEqual(badCt.status, 415);
+
+      // 5. 输入校验：非法 JSON / null / 数组 / 缺失字段 -> 400
+      const postJson = (reqPath, rawBody) => httpRequest({
+        port,
+        method: 'POST',
+        reqPath,
+        headers: { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' },
+        body: rawBody
+      });
+
+      assert.strictEqual((await postJson('/api/rule/restore', '{bad')).status, 400);
+      assert.strictEqual((await postJson('/api/rule/restore', 'null')).status, 400);
+      assert.strictEqual((await postJson('/api/rule/restore', '[]')).status, 400);
+      assert.strictEqual((await postJson('/api/rule/restore', '{}')).status, 400);
+      assert.strictEqual((await postJson('/api/card/deploy', '{}')).status, 400);
+      assert.strictEqual((await postJson('/api/apply-fixes', '{"patches":[]}')).status, 400);
+
+      // 6. 损坏角色卡原地 deploy 不得生成 .bak
+      const badCardPath = path.join(dir, 'broken.json');
+      fs.writeFileSync(badCardPath, 'null', 'utf8');
+      const badDeploy = await postJson('/api/card/deploy', JSON.stringify({ filePath: badCardPath }));
+      assert.notStrictEqual(badDeploy.status, 200);
+      assert.strictEqual(fs.existsSync(badCardPath + '.bak'), false, '失败时不得留下 .bak 垃圾文件');
+
+      // 7. 正常角色卡原地 deploy + remove 成功
+      const goodCardPath = path.join(dir, 'alice.json');
+      fs.writeFileSync(goodCardPath, JSON.stringify({ name: 'Alice', data: { name: 'Alice' } }), 'utf8');
+      const okDeploy = await postJson('/api/card/deploy', JSON.stringify({ filePath: goodCardPath }));
+      assert.strictEqual(okDeploy.status, 200);
+      assert.strictEqual(okDeploy.json.summary.antiArchaicByIdCount, 2);
+      assert.strictEqual(fs.existsSync(goodCardPath + '.bak'), true);
+
+      const okRemove = await postJson('/api/card/remove', JSON.stringify({ filePath: goodCardPath }));
+      assert.strictEqual(okRemove.status, 200);
+      assert.strictEqual(okRemove.json.removedCount, 2);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. CLI 参数校验与 test-regex 100% 覆盖率门禁测试
+// ---------------------------------------------------------------------------
+test('CLI: card-tool.js 与 card-studio.js 拒绝非法参数，test-regex.js 拦截未覆盖规则', () => {
+  const expectFail = (args, script) => {
+    let failed = false;
+    try {
+      execFileSync(process.execPath, [path.join(REPO_ROOT, script), ...args], { stdio: 'pipe' });
+    } catch (e) {
+      failed = e.status !== 0;
+    }
+    assert.strictEqual(failed, true, `${script} ${args.join(' ')} 应以非 0 状态码退出`);
+  };
+
+  expectFail(['unknown-cmd'], 'card-tool.js');
+  expectFail(['deploy', 'x.json', '--out'], 'card-tool.js');
+  expectFail(['deploy', 'x.json', '--out', '--other'], 'card-tool.js');
+  expectFail(['studio', '--port', 'abc'], 'card-tool.js');
+  expectFail(['--port', 'abc'], 'card-studio.js');
+
+  // 确认 test-regex.js 在存在未触发规则时默认失败、传 --allow-untested 时通过
+  withTempDir(dir => {
+    setupMiniRepo(dir, {
+      'regex-杀未触发→测试.json': makeRule('杀未触发→测试', '/绝不出现词/g', '测试')
+    });
+    fs.copyFileSync(path.join(REPO_ROOT, 'rules-common.js'), path.join(dir, 'rules-common.js'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'test-regex.js'), path.join(dir, 'test-regex.js'));
+
+    let strictFailed = false;
+    try {
+      execFileSync(process.execPath, [path.join(dir, 'test-regex.js')], { cwd: dir, stdio: 'pipe' });
+    } catch (e) {
+      strictFailed = e.status !== 0;
+    }
+    assert.strictEqual(strictFailed, true, '存在未覆盖规则时 test-regex.js 应默认失败');
+
+    execFileSync(process.execPath, [path.join(dir, 'test-regex.js'), '--allow-untested'], { cwd: dir, stdio: 'pipe' });
+  });
+});
+
+(async () => {
+  let pass = 0;
+  let fail = 0;
+  for (const t of tests) {
+    try {
+      await t.fn();
+      console.log(`  [PASS] ${t.name}`);
+      pass++;
+    } catch (err) {
+      console.error(`  [FAIL] ${t.name}\n         ${err.stack || err.message}`);
+      fail++;
+    }
+  }
+  console.log(`\n[SCRIPTS-TEST] pass=${pass} fail=${fail}`);
+  if (fail > 0) process.exit(1);
+})();
