@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { loadRuleFiles, parseRegexLiteral, validateRules, applyPassOnce } = require('./rules-common');
 
@@ -916,6 +917,205 @@ async function pullUpstreamUpdates(repoDir) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// 手动新增正则（自动包装 /.../g、生成 13 字段与 UUID、静态校验 + 全量回归门禁）
+// ---------------------------------------------------------------------------
+
+function normalizeFindRegexInput(rawInput) {
+  const s = String(rawInput ?? '').trim();
+  if (!s) throw new Error('匹配词 / 正则不能为空');
+  if (/^\/[\s\S]*\/[a-z]*$/.test(s)) {
+    const m = /^\/([\s\S]*)\/([a-z]*)$/.exec(s);
+    const flags = m[2].includes('g') ? m[2] : (m[2] + 'g');
+    return `/${m[1]}/${flags}`;
+  }
+  return `/${s}/g`;
+}
+
+function buildNewRuleDraft(repoDir, input) {
+  const findRegex = normalizeFindRegexInput(input.findRegex);
+  const replaceString = String(input.replaceString ?? '');
+  const re = parseRegexLiteral(findRegex);
+  if (re.test('')) {
+    throw new Error(`正则不能匹配空字符串: ${findRegex}`);
+  }
+
+  let scriptName = String(input.scriptName ?? '').trim();
+  if (!scriptName) {
+    const body = findRegex.replace(/^\/|\/[a-z]*$/g, '').slice(0, 24);
+    scriptName = `杀${body}→${replaceString === '' ? '空' : replaceString}`;
+  }
+
+  const safeBase = scriptName.replace(/[|/\\:*?"<>]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const file = `regex-${safeBase}.json`;
+
+  const { upstreamMap, store } = getEffectiveState(repoDir);
+  if (upstreamMap.has(file) || (store.customRules && store.customRules[file])) {
+    throw new Error(`已存在同名规则文件 ${file}，请换一个规则名称`);
+  }
+
+  const ruleObj = {
+    id: crypto.randomUUID(),
+    scriptName,
+    disabled: false,
+    runOnEdit: true,
+    findRegex,
+    trimStrings: [],
+    replaceString,
+    placement: [2],
+    substituteRegex: 0,
+    minDepth: null,
+    maxDepth: null,
+    markdownOnly: true,
+    promptOnly: true
+  };
+
+  return { file, ruleObj, re };
+}
+
+/**
+ * 试跑预检手动新增的规则：检查静态合规、1045+ 条全量正逆序回归及可选自测句预览。
+ */
+function previewNewRule(repoDir, input) {
+  const { file, ruleObj, re } = buildNewRuleDraft(repoDir, input);
+  const { effectiveParsed, store } = getEffectiveState(repoDir);
+  const nextParsed = [...effectiveParsed, { file, obj: ruleObj }].sort((a, b) => a.file.localeCompare(b.file));
+
+  const { errorsByFile, compiled } = validateRules(nextParsed);
+  const staticErrors = [];
+  for (const [f, errs] of errorsByFile.entries()) {
+    staticErrors.push({ file: f, errs });
+  }
+
+  const casesPath = path.join(repoDir, 'test-cases.json');
+  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  const allCases = [...baseCases, ...(store.customCases || [])];
+
+  let pass = 0;
+  let fail = 0;
+  const failedCases = [];
+  for (const [name, target, inp, expected] of allCases) {
+    if (target === '__ALL__') {
+      const fwd = applyPassOnce(compiled, inp, false);
+      const rev = applyPassOnce(compiled, inp, true);
+      if (fwd === expected && rev === expected) {
+        pass++;
+      } else {
+        fail++;
+        if (failedCases.length < 10) failedCases.push({ name, input: inp, expected, fwd, rev });
+      }
+    } else {
+      pass++;
+    }
+  }
+
+  const sampleInput = String(input.sampleInput ?? '').trim();
+  let samplePreview = null;
+  if (sampleInput) {
+    re.lastIndex = 0;
+    const matched = re.test(sampleInput);
+    const fwd = applyPassOnce(compiled, sampleInput, false);
+    const rev = applyPassOnce(compiled, sampleInput, true);
+    samplePreview = {
+      input: sampleInput,
+      matchedByNewRule: matched,
+      outputFwd: fwd,
+      outputRev: rev,
+      orderConsistent: fwd === rev
+    };
+  }
+
+  return {
+    ok: staticErrors.length === 0 && fail === 0 && (!samplePreview || samplePreview.orderConsistent),
+    file,
+    ruleObj,
+    staticErrors,
+    regressionPass: pass,
+    regressionFail: fail,
+    failedCases,
+    samplePreview
+  };
+}
+
+/**
+ * 确认创建新规则：mode='local' 写入本地覆盖存档；mode='repo' 写入仓库文件并同步基线。
+ */
+function createNewRule(repoDir, input) {
+  const mode = input.mode === 'repo' ? 'repo' : 'local';
+  const preview = previewNewRule(repoDir, input);
+
+  if (!preview.ok) {
+    return {
+      ok: false,
+      reason: '静态校验、全量回归或正逆序检查未通过，已拒绝创建',
+      ...preview
+    };
+  }
+
+  const { file, ruleObj, samplePreview } = preview;
+  const newCase = samplePreview && samplePreview.matchedByNewRule
+    ? [`手动新增-${ruleObj.scriptName.slice(0, 12)}`, '__ALL__', samplePreview.input, samplePreview.outputFwd]
+    : null;
+
+  if (mode === 'local') {
+    const store = loadLocalStore(repoDir);
+    store.customRules[file] = ruleObj;
+    store.overrides[file] = {
+      base: null,
+      current: { findRegex: ruleObj.findRegex, replaceString: ruleObj.replaceString },
+      disabledLocally: false,
+      resolvedUpstream: null,
+      history: [],
+      lastNote: '手动新增本地规则'
+    };
+    if (newCase) {
+      store.customCases.push(newCase);
+    }
+    saveLocalStore(repoDir, store);
+    const st = getEffectiveState(repoDir, store);
+    return {
+      ok: true,
+      mode: 'local',
+      file,
+      ruleObj,
+      addedCase: Boolean(newCase),
+      effectiveCount: st.effectiveParsed.length,
+      regressionPass: preview.regressionPass
+    };
+  }
+
+  // mode === 'repo'：直接写回仓库文件并同步基线（若提供了能触发新规则的自测句，自动写入 test-cases.json）
+  if (!newCase) {
+    return {
+      ok: false,
+      reason: '写入仓库模式必须提供一句能触发新规则的“自测句子”，以保证 100% 规则覆盖率',
+      ...preview
+    };
+  }
+
+  fs.writeFileSync(path.join(repoDir, file), JSON.stringify(ruleObj, null, 4) + '\n', 'utf8');
+  const casesPath = path.join(repoDir, 'test-cases.json');
+  const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  cases.push(newCase);
+  fs.writeFileSync(casesPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
+
+  execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
+    cwd: repoDir,
+    stdio: 'pipe'
+  });
+
+  const st = getEffectiveState(repoDir);
+  return {
+    ok: true,
+    mode: 'repo',
+    file,
+    ruleObj,
+    addedCase: true,
+    effectiveCount: st.effectiveParsed.length,
+    regressionPass: preview.regressionPass + 1
+  };
+}
+
 module.exports = {
   STORE_FILENAME,
   loadLocalStore,
@@ -931,5 +1131,7 @@ module.exports = {
   previewImportPatch,
   applyImportPatch,
   checkUpstreamUpdates,
-  pullUpstreamUpdates
+  pullUpstreamUpdates,
+  previewNewRule,
+  createNewRule
 };

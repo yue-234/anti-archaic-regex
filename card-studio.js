@@ -21,7 +21,9 @@ const {
   previewImportPatch,
   applyImportPatch,
   checkUpstreamUpdates,
-  pullUpstreamUpdates
+  pullUpstreamUpdates,
+  previewNewRule,
+  createNewRule
 } = require('./local-store');
 
 const HTML_PAGE = `<!doctype html>
@@ -299,6 +301,39 @@ const HTML_PAGE = `<!doctype html>
   </section>
 
   <section id="rules-tab" class="section">
+    <div class="card">
+      <h2>手动新增正则（自动包装 /.../g、生成 13 字段与 UUID，提交前自动过回归门禁）</h2>
+      <div class="row">
+        <div class="col">
+          <div class="muted" style="margin-bottom:4px;">匹配词或完整正则（如 <code>丹炉|炼丹炉</code> 或 <code>/丹炉/g</code>）：</div>
+          <input id="newRuleRegex" type="text" placeholder="例：丹炉|炼丹炉" />
+        </div>
+        <div class="col">
+          <div class="muted" style="margin-bottom:4px;">替换词（留空表示删除匹配词）：</div>
+          <input id="newRuleReplace" type="text" placeholder="例：炼金炉" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <div class="col">
+          <div class="muted" style="margin-bottom:4px;">规则名称（可选，留空自动生成 <code>杀原词→替换词</code>）：</div>
+          <input id="newRuleName" type="text" placeholder="例：杀丹炉|炼丹炉→炼金炉" />
+        </div>
+        <div class="col">
+          <div class="muted" style="margin-bottom:4px;">自测句子（推荐填写，用于预览并自动加入回归测试）：</div>
+          <input id="newRuleSample" type="text" placeholder="例：法师站在炼丹炉前调配魔药" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <select id="newRuleMode" style="width:auto;">
+          <option value="local">保存到本地存档（推荐：更新不丢失、可分享、可删除）</option>
+          <option value="repo">直接新建到仓库文件并更新基线（作者模式，需填自测句）</option>
+        </select>
+        <button id="btnPreviewNewRule" class="btn">试跑预检</button>
+        <button id="btnCreateNewRule" class="btn primary">确认添加正则</button>
+      </div>
+      <div id="newRuleStatus" class="status-line"></div>
+    </div>
+
     <div class="card">
       <h2>本地规则管理（单条一键还原 / 查看与回退历史 / 两步点击屏蔽剔除）</h2>
       <div class="row" style="margin-bottom:10px;">
@@ -808,6 +843,66 @@ $('ruleSearch').oninput = renderRulesList;
 $('ruleFilter').onchange = renderRulesList;
 $('btnRefreshRules').onclick = refreshState;
 
+function collectNewRulePayload() {
+  return {
+    findRegex: $('newRuleRegex').value.trim(),
+    replaceString: $('newRuleReplace').value,
+    scriptName: $('newRuleName').value.trim(),
+    sampleInput: $('newRuleSample').value.trim(),
+    mode: $('newRuleMode').value
+  };
+}
+
+function renderNewRulePreviewHtml(res) {
+  const errParts = [];
+  if (res.staticErrors && res.staticErrors.length) {
+    errParts.push('静态校验失败：' + res.staticErrors.map(e => e.file + '(' + e.errs.join(';') + ')').join(' | '));
+  }
+  if (res.regressionFail > 0) {
+    errParts.push('回归失败 ' + res.regressionFail + ' 条：' + (res.failedCases || []).map(c => c.name).slice(0, 5).join(', '));
+  }
+  let sampleHtml = '';
+  if (res.samplePreview) {
+    const sp = res.samplePreview;
+    sampleHtml = \`<div style="margin-top:6px;">自测预览：\${sp.matchedByNewRule ? '<span class="badge ok">已触发新规则</span>' : '<span class="badge warn">未触发新规则</span>'}
+      <code>\${escHtml(sp.input)}</code> → <b><code>\${escHtml(sp.outputFwd)}</code></b>
+      \${sp.orderConsistent ? '' : '<span class="badge err">正逆序结果不一致</span>'}</div>\`;
+  }
+  return \`<div class="hunk-card">
+    <div>将生成：<b>\${escHtml(res.file)}</b> ｜ <code>\${escHtml(res.ruleObj.findRegex)}</code> → <b>\${escHtml(res.ruleObj.replaceString || '(空)')}</b></div>
+    <div class="status-line">\${res.ok
+      ? \`<span class="badge ok">✓ 预检通过（静态 0 错，回归 \${res.regressionPass} 条全过）</span>\`
+      : \`<span class="badge err">✗ \${escHtml(errParts.join('；') || res.reason || '未通过')}</span>\`}</div>
+    \${sampleHtml}
+  </div>\`;
+}
+
+$('btnPreviewNewRule').onclick = async () => {
+  $('newRuleStatus').innerHTML = '<span class="muted">正在跑静态校验与全量回归预检...</span>';
+  try {
+    const res = await api('/api/rule/preview-new', collectNewRulePayload());
+    $('newRuleStatus').innerHTML = renderNewRulePreviewHtml(res);
+  } catch (e) {
+    $('newRuleStatus').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
+  }
+};
+
+$('btnCreateNewRule').onclick = async () => {
+  $('newRuleStatus').innerHTML = '<span class="muted">正在校验并创建新规则...</span>';
+  try {
+    const res = await api('/api/rule/create', collectNewRulePayload());
+    $('newRuleStatus').innerHTML = \`<span class="badge ok">✓ 已添加到\${res.mode === 'local' ? '本地存档' : '仓库并同步基线'}：\${escHtml(res.file)}（当前生效 \${res.effectiveCount} 条）</span>\`;
+    $('newRuleRegex').value = '';
+    $('newRuleReplace').value = '';
+    $('newRuleName').value = '';
+    $('newRuleSample').value = '';
+    refreshState();
+  } catch (e) {
+    const extra = e.detail ? renderNewRulePreviewHtml(e.detail) : '';
+    $('newRuleStatus').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>' + extra;
+  }
+};
+
 function renderConflicts() {
   if (!cachedState || !cachedState.conflicts.length) {
     $('conflictsBox').innerHTML = '<span class="badge ok">当前无三方冲突或跨规则碰撞</span>';
@@ -1107,6 +1202,21 @@ function createServer(repoDir = __dirname) {
       if (req.url === '/api/rule/toggle-remove') {
         const st = toggleRuleRemoved(repoDir, body.file, body.removeFlag !== false);
         sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/rule/preview-new') {
+        sendJson(res, 200, previewNewRule(repoDir, body));
+        return;
+      }
+
+      if (req.url === '/api/rule/create') {
+        const resObj = createNewRule(repoDir, body);
+        if (!resObj.ok) {
+          sendJson(res, 400, { error: resObj.reason, detail: resObj });
+          return;
+        }
+        sendJson(res, 200, resObj);
         return;
       }
 
