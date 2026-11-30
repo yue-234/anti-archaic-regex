@@ -1554,6 +1554,59 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   assert.ok(topHist.details.some(d => !d.varPath), '应同时保留正文替换明细');
 
   rt2.destroy();
+
+  // 5. 跨 iframe / 跨 Realm 变量对象（vm.runInNewContext）+ Mvu 存在但本卡用 ChatMessage.data / getVariables 兜底
+  const vm = require('vm');
+  const foreignObj = vm.runInNewContext('({ stat_data: { 掌柜: { 介绍: "老夫持有玉佩" } }, nested: ["同僚"], d: new Date("2026-01-01") })');
+  assert.notStrictEqual(Object.getPrototypeOf(foreignObj), Object.prototype, '前置条件：必须是跨 Realm 原型对象');
+  const foreignRes = mod.sanitizeVariableTree(foreignObj);
+  assert.strictEqual(foreignRes.changed, true, '跨 iframe/Realm 对象必须正常递归净化');
+  assert.strictEqual(foreignRes.data.stat_data['掌柜'].介绍, '我持有吊坠');
+  assert.deepStrictEqual(foreignRes.data.nested, ['同事']);
+  assert.ok(foreignRes.data.d === foreignObj.d, '跨 Realm Date 也应原样保留');
+
+  // 模拟 sanitizeVariables 关闭状态下直接单点 sanitizeVariablesNow：Mvu.getMvuData 返回空，但 ChatMessage.data 有跨 Realm 变量，且 latest 为 user 楼层
+  let crossMsgData = vm.runInNewContext('({ 角色简介: "掌柜拿出玉佩" })');
+  const fbListeners = new Map();
+  const fbMessages = [
+    { message_id: 0, role: 'assistant', message: '开场。', data: crossMsgData },
+    { message_id: 1, role: 'user', message: '用户发言', data: vm.runInNewContext('({ 用户备注: "同僚同行" })') }
+  ];
+  const fbEnv = {
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
+    eventOn(evt, fn) {
+      if (!fbListeners.has(evt)) fbListeners.set(evt, new Set());
+      fbListeners.get(evt).add(fn);
+      return { stop: () => fbListeners.get(evt)?.delete(fn) };
+    },
+    getChatMessages: id => {
+      const m = fbMessages.find(x => x.message_id === id);
+      return m ? [{ ...m }] : [];
+    },
+    setChatMessages: async updates => {
+      for (const u of updates) {
+        const m = fbMessages.find(x => x.message_id === u.message_id);
+        if (m && u.data !== undefined) m.data = u.data;
+      }
+    },
+    getLastMessageId: () => fbMessages.length - 1,
+    Mvu: {
+      getMvuData: () => null,
+      replaceMvuData: async () => {}
+    },
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const rtFb = mod.initTavernHelper(fbEnv);
+  assert.strictEqual(rtFb.getConfig().sanitizeVariables, false);
+  const fbRes = await rtFb.sanitizeVariablesNow();
+  assert.strictEqual(fbRes.changed, true, '即使开关关闭且 Mvu 返回空，单点净化仍应净化楼层 data');
+  assert.strictEqual(fbMessages[0].data.角色简介, '老板拿出吊坠');
+  assert.strictEqual(fbMessages[1].data.用户备注, '同事同行');
+  const fbRev = await rtFb.revertLast();
+  assert.strictEqual(fbRev.varsReverted, true);
+  assert.strictEqual(fbMessages[0].data.角色简介, '掌柜拿出玉佩');
+  rtFb.destroy();
 });
 
 (async () => {

@@ -1213,8 +1213,9 @@ function shouldSkipVariableString(str) {
 function isPlainObjectOrArray(val) {
   if (!val || typeof val !== 'object') return false;
   if (Array.isArray(val)) return true;
+  if (Object.prototype.toString.call(val) !== '[object Object]') return false;
   const proto = Object.getPrototypeOf(val);
-  return proto === Object.prototype || proto === null;
+  return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
 function mergeRuleHitMap(targetMap, hits) {
@@ -3339,6 +3340,14 @@ export function initTavernHelper(customEnv = null) {
       return { changed: false, reason: 'disabled', hitCount: 0, hits: [], details: [], backups: [] };
     }
 
+    if (!mvuApi && !customEnv) {
+      const latestMvu = resolveTavernEnv().Mvu;
+      if (latestMvu && typeof latestMvu === 'object') {
+        mvuApi = latestMvu;
+        attachMvuHooks(latestMvu);
+      }
+    }
+
     const hasMvu = Boolean(
       mvuApi &&
       typeof mvuApi.getMvuData === 'function' &&
@@ -3348,13 +3357,26 @@ export function initTavernHelper(customEnv = null) {
       typeof env.getVariables === 'function' &&
       typeof env.replaceVariables === 'function'
     );
-    if (!hasMvu && !hasVars) {
+    const hasChatMsgData = Boolean(
+      typeof env.getChatMessages === 'function' &&
+      typeof env.setChatMessages === 'function'
+    );
+    if (!hasMvu && !hasVars && !hasChatMsgData) {
       if (!silent) notify('warning', '当前环境未检测到酒馆助手变量接口');
       return { changed: false, reason: 'no-variable-api', hitCount: 0, hits: [], details: [], backups: [] };
     }
 
+    let lastMsgId = -1;
+    if (typeof env.getLastMessageId === 'function') {
+      try {
+        const lid = await Promise.resolve(env.getLastMessageId());
+        if (typeof lid === 'number' && !Number.isNaN(lid) && lid >= 0) lastMsgId = lid;
+      } catch {
+        // ignore
+      }
+    }
     const targetId = await resolveTargetMessageId(messageId);
-    const lockKey = targetId >= 0 ? `vars:${targetId}` : 'vars:chat';
+    const lockKey = targetId >= 0 ? `vars:${targetId}` : (lastMsgId >= 0 ? `vars:${lastMsgId}` : 'vars:chat');
     if (sanitizingKeys.has(lockKey)) {
       return { changed: false, reason: 'reentrant', hitCount: 0, hits: [], details: [], backups: [] };
     }
@@ -3365,18 +3387,28 @@ export function initTavernHelper(customEnv = null) {
       const backups = [];
       const details = [];
       const hitMap = new Map();
+      const touchedMessageIds = new Set();
       let hitCount = 0;
 
-      if (targetId >= 0) {
+      const floorCandidates = [];
+      if (targetId >= 0) floorCandidates.push(targetId);
+      if (messageId === undefined && lastMsgId >= 0 && lastMsgId !== targetId) {
+        floorCandidates.push(lastMsgId);
+      }
+
+      for (const fid of floorCandidates) {
+        let floorChangedByMvu = false;
         if (hasMvu) {
           try {
-            const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: targetId });
+            const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: fid });
             if (prevMvu && typeof prevMvu === 'object') {
               const snapshot = clonePlainData(prevMvu);
               const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: 'mvu' });
               if (res.changed) {
-                await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: targetId }));
-                backups.push({ kind: 'mvu-message', messageId: targetId, snapshot });
+                await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: fid }));
+                backups.push({ kind: 'mvu-message', messageId: fid, snapshot });
+                touchedMessageIds.add(fid);
+                floorChangedByMvu = true;
                 hitCount += res.hitCount;
                 mergeRuleHitMap(hitMap, res.hits);
                 details.push(...res.details);
@@ -3385,15 +3417,41 @@ export function initTavernHelper(customEnv = null) {
           } catch {
             // ignore if this floor has no MVU data yet
           }
-        } else if (hasVars) {
+        }
+
+        let floorChangedByVars = false;
+        if (hasVars) {
           try {
-            const prevMsgVars = env.getVariables({ type: 'message', message_id: targetId });
+            const prevMsgVars = env.getVariables({ type: 'message', message_id: fid });
             if (prevMsgVars && typeof prevMsgVars === 'object') {
               const snapshot = clonePlainData(prevMsgVars);
               const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: 'msg' });
               if (res.changed) {
-                await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: targetId }));
-                backups.push({ kind: 'vars-message', messageId: targetId, snapshot });
+                await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: fid }));
+                backups.push({ kind: 'vars-message', messageId: fid, snapshot });
+                touchedMessageIds.add(fid);
+                floorChangedByVars = true;
+                hitCount += res.hitCount;
+                mergeRuleHitMap(hitMap, res.hits);
+                details.push(...res.details);
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (!floorChangedByMvu && !floorChangedByVars && hasChatMsgData) {
+          try {
+            const msgList = await Promise.resolve(env.getChatMessages(fid));
+            const msgObj = Array.isArray(msgList) ? msgList[0] : null;
+            if (msgObj && msgObj.data && typeof msgObj.data === 'object') {
+              const snapshot = clonePlainData(msgObj.data);
+              const res = sanitizeVariableTree(msgObj.data, engineCfg, { pathPrefix: 'msg' });
+              if (res.changed) {
+                await Promise.resolve(env.setChatMessages([{ message_id: fid, data: res.data }], { refresh: 'none' }));
+                backups.push({ kind: 'chatmsg-data', messageId: fid, snapshot });
+                touchedMessageIds.add(fid);
                 hitCount += res.hitCount;
                 mergeRuleHitMap(hitMap, res.hits);
                 details.push(...res.details);
@@ -3426,18 +3484,26 @@ export function initTavernHelper(customEnv = null) {
 
       const changed = backups.length > 0;
       const hits = hitMapToArray(hitMap);
-      const result = { changed, messageId: targetId, hitCount, hits, details, backups };
+      const effectiveMessageId = targetId >= 0 ? targetId : lastMsgId;
+      const result = { changed, messageId: effectiveMessageId, hitCount, hits, details, backups };
 
       if (changed) {
-        if (!skipRefresh && targetId >= 0) {
-          try {
-            await Promise.resolve(env.setChatMessages([{ message_id: targetId }], { refresh: 'affected' }));
-          } catch {
-            // ignore
+        if (!skipRefresh) {
+          const refreshIds = touchedMessageIds.size > 0
+            ? [...touchedMessageIds]
+            : (effectiveMessageId >= 0 ? [effectiveMessageId] : []);
+          if (refreshIds.length > 0) {
+            try {
+              await Promise.resolve(
+                env.setChatMessages(refreshIds.map(id => ({ message_id: id })), { refresh: 'affected' })
+              );
+            } catch {
+              // ignore
+            }
           }
         }
         if (recordUndo) {
-          mergeVariableHistory(targetId, result);
+          mergeVariableHistory(effectiveMessageId, result);
         }
         if (!silent) {
           notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
@@ -3633,6 +3699,8 @@ export function initTavernHelper(customEnv = null) {
             await Promise.resolve(env.replaceVariables(clonePlainData(b.snapshot), { type: 'message', message_id: b.messageId }));
           } else if (b.kind === 'vars-chat' && typeof env.replaceVariables === 'function') {
             await Promise.resolve(env.replaceVariables(clonePlainData(b.snapshot), { type: 'chat' }));
+          } else if (b.kind === 'chatmsg-data' && typeof env.setChatMessages === 'function') {
+            await Promise.resolve(env.setChatMessages([{ message_id: b.messageId, data: clonePlainData(b.snapshot) }], { refresh: 'none' }));
           }
         }
       }
@@ -4031,6 +4099,7 @@ export function initTavernHelper(customEnv = null) {
                   <button type="button" class="aa-btn" data-aa-action="test">${ic.play} 试跑</button>
                 </div>
               </div>
+              <div id="aa-action-feedback" class="aa-subbox" style="display:none;margin-top:0;font-size:12px;line-height:1.5;"></div>
               <div id="aa-test-output" class="aa-test-scroll" style="display:none;"></div>
             </div>
 
@@ -4193,6 +4262,26 @@ export function initTavernHelper(customEnv = null) {
       savedPillTimer = setTimeout(() => {
         if (pill && pill.isConnected) pill.classList.remove('show');
       }, 1600);
+    };
+
+    let actionFeedbackTimer = null;
+    const showActionFeedback = (tone, message) => {
+      const box = overlay.querySelector('#aa-action-feedback');
+      if (!box) return;
+      const palette = {
+        ok: { color: '#6ee7b7', border: 'rgba(52,211,153,0.34)', bg: 'rgba(52,211,153,0.1)' },
+        warn: { color: '#fde68a', border: 'rgba(251,191,36,0.36)', bg: 'rgba(251,191,36,0.1)' },
+        info: { color: '#bfdbfe', border: 'rgba(91,140,255,0.32)', bg: 'rgba(91,140,255,0.1)' }
+      }[tone] || { color: '#cbd5e1', border: 'rgba(148,163,184,0.28)', bg: 'rgba(255,255,255,0.04)' };
+      box.style.display = 'block';
+      box.style.color = palette.color;
+      box.style.borderColor = palette.border;
+      box.style.background = palette.bg;
+      box.textContent = message;
+      if (actionFeedbackTimer) clearTimeout(actionFeedbackTimer);
+      actionFeedbackTimer = setTimeout(() => {
+        if (box && box.isConnected) box.style.display = 'none';
+      }, 5500);
     };
 
     const renderWhitelistChips = () => {
@@ -5091,8 +5180,15 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'run-latest') {
         config = saveConfig(readGeneralDraft());
-        await processLatestAssistant();
+        const r = await processLatestAssistant();
         renderHistory();
+        if (r && r.changed) {
+          showActionFeedback('ok', `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
+        } else if (r && r.reason === 'no-assistant') {
+          showActionFeedback('warn', '最近楼层中未找到 AI 回复。');
+        } else {
+          showActionFeedback('info', '最新 AI 回复按当前配置无需改动。');
+        }
         return;
       }
 
@@ -5100,8 +5196,20 @@ export function initTavernHelper(customEnv = null) {
         config = saveConfig(readGeneralDraft());
         btn.disabled = true;
         try {
-          await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
+          const vRes = await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
           renderHistory();
+          if (vRes.changed) {
+            showActionFeedback('ok', `已净化变量 ${vRes.hitCount} 处（${formatPairsPreview(vRes.details)}），并刷新状态栏显示。`);
+          } else if (vRes.reason === 'no-variable-api') {
+            showActionFeedback('warn', '当前环境未检测到酒馆变量接口，无法读取变量。');
+          } else {
+            showActionFeedback(
+              'info',
+              vRes.messageId >= 0
+                ? `已扫描第 ${vRes.messageId} 楼与聊天变量，未命中古风词。`
+                : '已扫描当前聊天变量，未命中古风词。'
+            );
+          }
         } finally {
           if (btn.isConnected) btn.disabled = false;
         }
@@ -5109,8 +5217,13 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'revert') {
-        await revertLast();
+        const rev = await revertLast();
         renderHistory();
+        if (rev && rev.reverted) {
+          showActionFeedback('ok', rev.varsReverted ? '已撤回上次替换与变量修改。' : '已撤回上次替换。');
+        } else {
+          showActionFeedback('warn', '当前会话暂无可撤回的替换记录。');
+        }
         return;
       }
 
