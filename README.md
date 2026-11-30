@@ -2,7 +2,7 @@
 
 面向 **SillyTavern** 的纯正则去古风与词风替换规则集（当前共 **293** 条规则），用于在西方奇幻、现代或异世界叙事中拦截并替换东方古风、修仙、中式官制及文言高频穿帮词，并同步通过提示词负反馈纠正模型文风。
 
-> 项目仓库：[yue-234/anti-archaic-regex](https://github.com/yue-234/anti-archaic-regex) ｜ 当前正式版本：**`v1.0.0`**（见 [CHANGELOG.md](CHANGELOG.md)）
+> 项目仓库：[yue-234/anti-archaic-regex](https://github.com/yue-234/anti-archaic-regex) ｜ 当前正式版本：**`v1.1.0`**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ---
 
@@ -11,13 +11,13 @@
 如果已安装 **酒馆助手（Tavern Helper / JS-Slash-Runner）**，无需导入 293 个正则文件，任选下面一种方式即可启用全部 **293** 条规则：
 
 1. **直接导入脚本文件**：下载 [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json)（或从 GitHub Releases 下载），在酒馆助手脚本库中直接导入即可；
-2. **手动粘贴一行代码**：在酒馆助手新建 **1 条脚本**，正文粘贴下面这一行（锁定稳定版 `v1.0.0`）：
+2. **手动粘贴一行代码**：在酒馆助手新建 **1 条脚本**，正文粘贴下面这一行（锁定稳定版 `v1.1.0`）：
 
 ```js
-import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.0.0/dist/anti-archaic.js'
+import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js'
 ```
 
-> 如需实时追踪最新开发进度，可将 `@v1.0.0` 替换为 `@main`；后续有新正式版本时，面板内红点会自动提醒并支持一键复制新版代码或热加载。
+> 建议优先锁定正式版本 Tag（如 `@v1.1.0`，不可变地址永无脏缓存）；后续有新正式版本时，面板内红点会自动提醒并支持一键复制新版代码或安全验身热加载。
 
 **酒馆助手版自带能力：**
 - **仅占 1 条脚本位**：不污染原生正则面板，所有 293 条规则打包于 `dist/anti-archaic.js`。
@@ -49,7 +49,7 @@ import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.0.0/dist/ant
 | [card-tool.js](card-tool.js) | 角色卡一键部署、剔除与状态检查 CLI |
 | [card-studio.js](card-studio.js) | 零依赖本地 Web 工作台（拖卡部署/两步剔除、正文原句提示、历史还原、冲突列表、静默红点热更新与分享导入导出） |
 | [check-new-rules.js](check-new-rules.js) | 对比 `审核基线.json` 与当前规则，拦截不合规新增/修改 |
-| [test-regex.js](test-regex.js) & [test-cases.json](test-cases.json) | 全量回归测试与规则覆盖率检查（1046 条用例，293/293 全覆盖） |
+| [test-regex.js](test-regex.js) & [test-cases.json](test-cases.json) | 全量回归测试与规则覆盖率检查（1047 条用例，293/293 全覆盖） |
 | [snapshot-rules.js](snapshot-rules.js) | 通过静态校验与回归测试门禁后，生成 `审核基线.json` 与 `已审核规则清单.md` |
 | [审核基线.json](审核基线.json) | 机器可读的全量规则 13 字段基线快照 |
 | [已审核规则清单.md](已审核规则清单.md) | 全部已审核规则的人可读汇总表 |
