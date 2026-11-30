@@ -2601,9 +2601,12 @@ export function initTavernHelper(customEnv = null) {
       }
       return details
         .map((d, idx) => {
-          const toLabel = d.to === '' ? '（删除）' : d.to;
+          const toBadgeHtml = d.to === ''
+            ? '<span class="aa-badge off">（删除）</span>'
+            : `<ins class="aa-diff-ins">${escHtml(d.to)}</ins>`;
+          const ctxInsHtml = d.to !== '' ? `<ins class="aa-diff-ins">${escHtml(d.to)}</ins>` : '';
           const ctxHtml = (d.contextBefore || d.contextAfter)
-            ? `<div class="aa-muted" style="font-size:11px;margin-top:2px;">上下文：${escHtml(d.contextBefore)}<span class="aa-from">${escHtml(d.from)}</span>${escHtml(d.contextAfter)}</div>`
+            ? `<div class="aa-muted" style="font-size:11px;margin-top:3px;line-height:1.6;">上下文：${escHtml(d.contextBefore)}<del class="aa-diff-del">${escHtml(d.from)}</del>${ctxInsHtml}${escHtml(d.contextAfter)}</div>`
             : '';
           const jumpBtn = !d.isCustom && BUILTIN_MAP.has(d.rule)
             ? `<button type="button" class="aa-btn sm" data-aa-action="jump-builtin" data-aa-name="${escHtml(d.rule)}">查看规则</button>`
@@ -2612,9 +2615,9 @@ export function initTavernHelper(customEnv = null) {
             <div class="aa-detail-row">
               <div style="flex:1;min-width:220px;">
                 <span class="aa-muted">#${idx + 1}</span>
-                <span class="aa-from">${escHtml(d.from)}</span>
+                <del class="aa-diff-del">${escHtml(d.from)}</del>
                 <span> → </span>
-                <span class="aa-to">${escHtml(toLabel)}</span>
+                ${toBadgeHtml}
                 <span class="aa-badge" style="margin-left:6px;">${escHtml(d.isCustom ? '自定义:' + d.rule : d.rule)}</span>
                 ${ctxHtml}
               </div>
