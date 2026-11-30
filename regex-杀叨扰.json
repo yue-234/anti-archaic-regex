@@ -1,0 +1,17 @@
+{
+    "id": "4957fbfc-8801-48bd-aceb-2ab1f2fc2c9a",
+    "scriptName": "杀叨扰",
+    "findRegex": "/叨扰/g",
+    "replaceString": "打扰",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

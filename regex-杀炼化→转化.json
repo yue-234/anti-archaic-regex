@@ -1,0 +1,17 @@
+{
+    "id": "a0f88279-981d-4fa4-bf6d-5c0b1cc705c6",
+    "scriptName": "杀炼化→转化",
+    "findRegex": "/炼化/g",
+    "replaceString": "转化",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

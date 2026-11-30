@@ -1,0 +1,17 @@
+{
+    "id": "fa6bab00-0c10-4f7b-a6ef-787bfa3ca1a6",
+    "scriptName": "杀提点",
+    "findRegex": "/提点/g",
+    "replaceString": "提醒",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

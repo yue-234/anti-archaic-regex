@@ -1,0 +1,17 @@
+{
+    "id": "11ff7d42-0ce3-4902-b390-87c41f42689b",
+    "scriptName": "你家射精用的是水吗傻逼哈基米？",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!太)(?:阳精|精水|精浆)(?!灵)/g",
+    "trimStrings": [],
+    "replaceString": "精液",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

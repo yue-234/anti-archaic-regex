@@ -1,0 +1,17 @@
+{
+    "id": "75b6ca07-11cd-4837-b465-d347658fdbf6",
+    "scriptName": "杀武者→战士",
+    "findRegex": "/武者/g",
+    "replaceString": "战士",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

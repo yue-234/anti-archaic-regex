@@ -1,0 +1,17 @@
+{
+    "id": "0efb0a47-0cd9-49d6-95c1-c9aee8a20c6a",
+    "scriptName": "杀茶馆|茶楼|茶肆等→咖啡店",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶室|茶座|茶铺)(?:儿)?/g",
+    "trimStrings": [],
+    "replaceString": "咖啡店",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

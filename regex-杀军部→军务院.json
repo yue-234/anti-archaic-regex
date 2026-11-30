@@ -1,0 +1,17 @@
+{
+    "id": "4c083088-5798-478e-921d-0de32215cbb3",
+    "scriptName": "杀军部→军务院",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/军部(?!署)/g",
+    "trimStrings": [],
+    "replaceString": "军务院",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

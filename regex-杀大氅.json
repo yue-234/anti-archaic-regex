@@ -1,0 +1,17 @@
+{
+    "id": "a7a1bb97-87fe-423b-a054-43d761ff17c7",
+    "scriptName": "杀大氅",
+    "findRegex": "/大氅/g",
+    "replaceString": "斗篷",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

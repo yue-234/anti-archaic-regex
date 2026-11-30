@@ -1,0 +1,17 @@
+{
+    "id": "65aaa79f-bec7-49ed-b884-72b83be72548",
+    "scriptName": "杀通缉文书",
+    "findRegex": "/通缉文书/g",
+    "replaceString": "悬赏令",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

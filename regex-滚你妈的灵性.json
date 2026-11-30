@@ -1,0 +1,17 @@
+{
+    "id": "1205d917-6095-4bb7-b221-222c994405ca",
+    "scriptName": "滚你妈的灵性",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!很有)灵性/g",
+    "trimStrings": [],
+    "replaceString": "",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

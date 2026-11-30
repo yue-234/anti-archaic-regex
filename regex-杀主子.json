@@ -1,0 +1,17 @@
+{
+    "id": "ed3c4c3a-e1bc-4bbd-a78b-3d42763d0239",
+    "scriptName": "杀主子",
+    "findRegex": "/主子/g",
+    "replaceString": "主人",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

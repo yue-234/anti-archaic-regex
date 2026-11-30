@@ -1,0 +1,17 @@
+{
+    "id": "5c1033c6-cb9d-43c8-a7a0-0d063b333ca6",
+    "scriptName": "杀巳时→上午",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/巳时/g",
+    "trimStrings": [],
+    "replaceString": "上午",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

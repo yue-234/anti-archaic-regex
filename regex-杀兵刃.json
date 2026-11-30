@@ -1,0 +1,17 @@
+{
+    "id": "c3a4f5e3-c12d-408c-a928-52ee558d6e7e",
+    "scriptName": "杀兵刃",
+    "findRegex": "/兵刃/g",
+    "replaceString": "武器",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

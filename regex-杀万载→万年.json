@@ -1,0 +1,17 @@
+{
+    "id": "d8b4e2f9-1a53-4c68-8b70-3f92d5c4e617",
+    "scriptName": "杀万载→万年",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/万载(?!难逢|一遇|千秋|难遇)/g",
+    "trimStrings": [],
+    "replaceString": "万年",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

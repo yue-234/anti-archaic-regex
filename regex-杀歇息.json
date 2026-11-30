@@ -1,0 +1,17 @@
+{
+    "id": "b0793dd1-c8c8-4de1-8bda-13a06aeed145",
+    "scriptName": "杀歇息",
+    "findRegex": "/歇息/g",
+    "replaceString": "休息",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

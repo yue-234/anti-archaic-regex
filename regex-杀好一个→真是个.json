@@ -1,0 +1,17 @@
+{
+    "id": "67d98a09-2110-481c-9908-aad2e5096c6e",
+    "scriptName": "杀好一个→真是个",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/好一个/g",
+    "trimStrings": [],
+    "replaceString": "真是个",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

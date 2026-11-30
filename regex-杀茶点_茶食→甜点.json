@@ -1,0 +1,17 @@
+{
+    "id": "39cf0539-70ef-4946-99ef-c4bf9db077b3",
+    "scriptName": "杀茶点|茶食→甜点",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶点|茶食/g",
+    "trimStrings": [],
+    "replaceString": "甜点",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

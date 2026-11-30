@@ -1,0 +1,17 @@
+{
+    "id": "d4d796ed-50af-4b12-afe3-40b1e9ed39f5",
+    "scriptName": "滚你妈的毛笔",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!羽)毛笔/g",
+    "trimStrings": [],
+    "replaceString": "笔",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

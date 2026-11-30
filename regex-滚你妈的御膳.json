@@ -1,0 +1,17 @@
+{
+    "id": "d69d309a-ab37-479f-8ccb-23b391438b4f",
+    "scriptName": "滚你妈的御膳",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/御膳(?!房)/g",
+    "trimStrings": [],
+    "replaceString": "大餐",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

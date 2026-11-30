@@ -1,0 +1,17 @@
+{
+    "id": "50373f5d-ae14-4e9d-93f8-c62bdc80cf89",
+    "scriptName": "一个正则把哈基米骟了四次",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<=早|午|晚|用)膳/g",
+    "trimStrings": [],
+    "replaceString": "餐",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

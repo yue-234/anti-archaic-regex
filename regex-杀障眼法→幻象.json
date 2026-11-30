@@ -1,0 +1,17 @@
+{
+    "id": "0a16e05f-ea40-4f3b-a828-68be3421078b",
+    "scriptName": "杀障眼法→幻象",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/障眼法/g",
+    "trimStrings": [],
+    "replaceString": "幻象",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "284463db-5d25-416d-b4eb-bd1c5d08398a",
+    "scriptName": "杀半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻|少顷|少焉|有顷|顷之",
+    "findRegex": "/半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻(?!间)|少顷|少焉|有顷|顷之/g",
+    "replaceString": "一会儿",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

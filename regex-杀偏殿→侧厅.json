@@ -1,0 +1,17 @@
+{
+    "id": "d12ae6ad-87cd-41ce-9865-b68cdea66652",
+    "scriptName": "杀偏殿→侧厅",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/偏殿/g",
+    "trimStrings": [],
+    "replaceString": "侧厅",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

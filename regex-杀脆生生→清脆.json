@@ -1,0 +1,17 @@
+{
+  "id": "a7d08174-ba03-490f-b92c-0423173d0030",
+  "scriptName": "杀脆生生→清脆",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/脆生生(?:儿)?/g",
+  "trimStrings": [],
+  "replaceString": "清脆",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+  "id": "f416c463-5efe-4ae3-8429-79df1d337b60",
+  "scriptName": "杀卫戍→守备",
+  "findRegex": "/卫戍/g",
+  "replaceString": "守备",
+  "trimStrings": [],
+  "placement": [
+    2
+  ],
+  "disabled": false,
+  "markdownOnly": true,
+  "promptOnly": true,
+  "runOnEdit": true,
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "d3e56bfb-b354-4bba-bdb3-0a3d0f542a83",
+    "scriptName": "杀朱印|印鉴|手印",
+    "findRegex": "/朱印|印鉴|手印/g",
+    "replaceString": "指纹",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

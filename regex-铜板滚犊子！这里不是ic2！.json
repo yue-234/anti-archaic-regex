@@ -1,0 +1,17 @@
+{
+    "id": "d39b6ae4-bb44-4529-a903-d9d2ab6f8212",
+    "scriptName": "铜板滚犊子！这里不是IC2！→钱币",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!青)(?:铜板|铜子儿|铜子|铜角子|铜币|银币|金币)(?:[ \\t\\u3000、]*(?:和|与|及)?[ \\t\\u3000、]*(?:铜板|铜子儿|铜子|铜角子|铜币|银币|金币))*|(?<![这那每几])个钱(?!币)|大钱(?!包|袋|夹|币)|小钱(?!包|袋|夹|币)/g",
+    "trimStrings": [],
+    "replaceString": "钱币",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "17a7518a-6d64-4496-8168-477c832223a2",
+    "scriptName": "杀七八九十成→许多",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/七成(?!新)|八成(?!新|是|会|要|饱|像)|九成(?!新|饱)|十成(?!十)/g",
+    "trimStrings": [],
+    "replaceString": "许多",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

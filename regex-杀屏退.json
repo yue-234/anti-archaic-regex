@@ -1,0 +1,17 @@
+{
+    "id": "cef8f9fb-c012-4a9a-b854-07d4536c73aa",
+    "scriptName": "杀屏退",
+    "findRegex": "/屏退/g",
+    "replaceString": "退下",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

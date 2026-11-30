@@ -1,0 +1,17 @@
+{
+    "id": "2b7e4c19-6a83-4d25-9f41-7c8e05b3d6a2",
+    "scriptName": "杀上房→上等客房",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/上房(?![顶梁揭门檐屋爬梯瓦去了])/g",
+    "trimStrings": [],
+    "replaceString": "上等客房",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

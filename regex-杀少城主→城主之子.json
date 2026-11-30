@@ -1,0 +1,17 @@
+{
+    "id": "36330233-2ddc-4ff5-b53e-aa2dec237399",
+    "scriptName": "杀少城主→城主之子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/少城主/g",
+    "trimStrings": [],
+    "replaceString": "城主之子",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

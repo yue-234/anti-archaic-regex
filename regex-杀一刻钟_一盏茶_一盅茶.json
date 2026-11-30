@@ -1,0 +1,17 @@
+{
+    "id": "6ffe7105-2b7b-44f8-86bc-93bd96394cb2",
+    "scriptName": "杀一刻钟|一盏茶|一盅茶",
+    "findRegex": "/一刻钟|一盏茶|一盅茶/g",
+    "replaceString": "十五分钟",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

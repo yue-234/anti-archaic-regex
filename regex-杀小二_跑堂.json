@@ -1,0 +1,17 @@
+{
+    "id": "f39dcb67-89f2-4326-9834-999606f4dc5a",
+    "scriptName": "杀店小二|小二|跑堂→侍者",
+    "findRegex": "/(?:店小二|跑堂伙计|跑堂的小二|跑堂的|跑堂|小二)/g",
+    "replaceString": "侍者",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

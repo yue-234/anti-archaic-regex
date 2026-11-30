@@ -1,0 +1,17 @@
+{
+  "id": "c927f85b-f796-463b-8b8f-446dc4777be2",
+  "scriptName": "杀诺→明白",
+  "findRegex": "/(?<=^|[。，！？；：、“”「」『』…\\s])诺(?=[。，！？；：、\\s]|$)/g",
+  "replaceString": "明白",
+  "trimStrings": [],
+  "placement": [
+    2
+  ],
+  "disabled": false,
+  "markdownOnly": true,
+  "promptOnly": true,
+  "runOnEdit": true,
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null
+}

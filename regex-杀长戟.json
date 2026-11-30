@@ -1,0 +1,17 @@
+{
+    "id": "0070f1c2-b955-4c4d-b56c-d53987715eb6",
+    "scriptName": "杀长戟",
+    "findRegex": "/长戟/g",
+    "replaceString": "长矛",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

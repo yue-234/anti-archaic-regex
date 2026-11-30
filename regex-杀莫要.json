@@ -1,0 +1,17 @@
+{
+    "id": "d507cfe2-0b9a-4a71-bb8b-32342bf3fbb4",
+    "scriptName": "杀莫要",
+    "findRegex": "/莫要/g",
+    "replaceString": "不要",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "b2e8d4f5-3c71-4a96-8e20-7f15c9a3d682",
+    "scriptName": "杀朔望→月圆之夜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/朔望(?!月)/g",
+    "trimStrings": [],
+    "replaceString": "月圆之夜",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

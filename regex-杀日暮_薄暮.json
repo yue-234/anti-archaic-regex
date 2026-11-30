@@ -1,0 +1,17 @@
+{
+    "id": "2d6850cc-79bd-4401-bafd-11ea7a63ae8c",
+    "scriptName": "杀日暮|薄暮",
+    "findRegex": "/日暮|薄暮/g",
+    "replaceString": "傍晚",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

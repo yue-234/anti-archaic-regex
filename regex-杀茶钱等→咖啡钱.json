@@ -1,0 +1,17 @@
+{
+    "id": "70749491-a9b7-48c1-9d16-9ce99216c578",
+    "scriptName": "杀茶钱|茶资|茶费→咖啡钱",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶钱|茶资|茶费/g",
+    "trimStrings": [],
+    "replaceString": "咖啡钱",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

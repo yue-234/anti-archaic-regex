@@ -1,0 +1,17 @@
+{
+    "id": "224f7645-3c25-4d76-b6a6-dc27761c4bbf",
+    "scriptName": "杀龙袍",
+    "findRegex": "/龙袍/g",
+    "replaceString": "王袍",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

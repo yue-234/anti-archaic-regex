@@ -1,0 +1,17 @@
+{
+    "id": "2d27f283-143d-47a2-8fcb-89b5e404b7e7",
+    "scriptName": "杀油灯",
+    "findRegex": "/油灯/g",
+    "replaceString": "蜡烛",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "4c8e1b76-53a2-4d90-8f17-2b6e9a03c5d8",
+    "scriptName": "杀自己的账本→打算",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<=自己的|心里的|各人的)(?:算盘|账本)/g",
+    "trimStrings": [],
+    "replaceString": "打算",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

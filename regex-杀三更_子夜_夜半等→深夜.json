@@ -1,0 +1,17 @@
+{
+    "id": "e7efa9ed-a3ab-404e-a604-06aa63b6d033",
+    "scriptName": "杀三更|子夜|夜半等→深夜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/三更半夜|半夜三更|三更|子夜|夜半|中夜/g",
+    "trimStrings": [],
+    "replaceString": "深夜",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

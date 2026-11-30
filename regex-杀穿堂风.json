@@ -1,0 +1,17 @@
+{
+    "id": "692513e5-e61f-4208-9385-120d0148d668",
+    "scriptName": "杀穿堂风",
+    "findRegex": "/穿堂风/g",
+    "replaceString": "风",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

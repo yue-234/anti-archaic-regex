@@ -1,0 +1,17 @@
+{
+    "id": "e2a09c36-7d51-4b88-a3f9-6c04b95e17d2",
+    "scriptName": "杀酒楼→餐厅",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/酒楼/g",
+    "trimStrings": [],
+    "replaceString": "餐厅",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

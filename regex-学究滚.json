@@ -1,0 +1,17 @@
+{
+    "id": "48d1447e-88ba-42a1-96c3-be4d2c8aed9a",
+    "scriptName": "学究滚",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(学究)/g",
+    "trimStrings": [],
+    "replaceString": "学者",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

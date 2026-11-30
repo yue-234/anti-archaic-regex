@@ -1,0 +1,17 @@
+{
+    "id": "f87abb5f-0c83-4bf4-aeee-41dee17c59e6",
+    "scriptName": "杀绝色佳人→美女",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/绝色佳人/g",
+    "trimStrings": [],
+    "replaceString": "美女",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

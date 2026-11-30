@@ -1,0 +1,17 @@
+{
+    "id": "10e28620-4e04-451a-acb9-962787d7fbee",
+    "scriptName": "啊没手使啊没手使",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(纤纤玉手|玉手)/g",
+    "trimStrings": [],
+    "replaceString": "手",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

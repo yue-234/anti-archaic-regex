@@ -1,0 +1,17 @@
+{
+    "id": "68734d21-f4ca-45e2-b226-3868f0643192",
+    "scriptName": "杀盘缠",
+    "findRegex": "/盘缠/g",
+    "replaceString": "路费",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

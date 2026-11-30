@@ -1,0 +1,17 @@
+{
+    "id": "a1dcf8c9-8bd6-42d4-a5df-081d08b54dcd",
+    "scriptName": "滚你妈的生机勃勃",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(生机勃勃|生机盎然|生机勃发|生机蓬勃)/g",
+    "trimStrings": [],
+    "replaceString": "充满生命力",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

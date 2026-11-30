@@ -1,0 +1,17 @@
+{
+    "id": "52ebbd07-8981-4dd5-9319-dfb1080cc04c",
+    "scriptName": "怎么到了sillytavern还能看见孝子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(孝敬您老人家了)/g",
+    "trimStrings": [],
+    "replaceString": "送你了",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

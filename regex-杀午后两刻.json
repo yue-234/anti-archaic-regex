@@ -1,0 +1,17 @@
+{
+    "id": "d79dd14c-9eef-47d5-b697-3af35815097c",
+    "scriptName": "杀午后两刻",
+    "findRegex": "/午后两刻/g",
+    "replaceString": "下午一点",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "af34f48c-9fe6-4992-8134-b2e9e90ad574",
+    "scriptName": "杀岁末→年底",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/岁末/g",
+    "trimStrings": [],
+    "replaceString": "年底",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

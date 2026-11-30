@@ -1,0 +1,17 @@
+{
+    "id": "dac064c4-efbe-4787-ba7b-264b9cf63e80",
+    "scriptName": "杀拱卫",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/拱卫/g",
+    "trimStrings": [],
+    "replaceString": "守着",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

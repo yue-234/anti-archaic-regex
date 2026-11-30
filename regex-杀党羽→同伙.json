@@ -1,0 +1,17 @@
+{
+    "id": "8ab96f83-c654-4c44-b439-18aeb5235d4f",
+    "scriptName": "杀党羽→同伙",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/党羽/g",
+    "trimStrings": [],
+    "replaceString": "同伙",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "9eb82587-b7cf-431a-8ed6-9460fc767a12",
+    "scriptName": "杀几钱重→多重",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/几钱重/g",
+    "trimStrings": [],
+    "replaceString": "多重",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

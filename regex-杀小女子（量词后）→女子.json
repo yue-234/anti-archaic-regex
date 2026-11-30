@@ -1,0 +1,17 @@
+{
+    "id": "ac62b0e0-38a1-43f9-9753-86a37fa75efd",
+    "scriptName": "杀小女子（量词后）→女子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<=[个位名那这])小女子/g",
+    "trimStrings": [],
+    "replaceString": "女子",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

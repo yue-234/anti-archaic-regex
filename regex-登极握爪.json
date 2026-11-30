@@ -1,0 +1,17 @@
+{
+    "id": "c5956d4c-ba8f-4cdb-b11c-d83716b6f656",
+    "scriptName": "登极握爪",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(登徒子)/g",
+    "trimStrings": [],
+    "replaceString": "色狼",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

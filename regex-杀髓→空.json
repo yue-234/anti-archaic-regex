@@ -1,0 +1,17 @@
+{
+    "id": "eace37a8-e4f0-4ccd-8ca6-650347df34cd",
+    "scriptName": "杀髓→空",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![骨脑脊牙精神真吸入浃])髓(?!质|鞘|腔)/g",
+    "trimStrings": [],
+    "replaceString": "",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

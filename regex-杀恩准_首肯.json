@@ -1,0 +1,17 @@
+{
+    "id": "a3e89e2d-81f3-4372-aeba-15950400b2c7",
+    "scriptName": "杀恩准|首肯",
+    "findRegex": "/恩准|首肯/g",
+    "replaceString": "批准",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

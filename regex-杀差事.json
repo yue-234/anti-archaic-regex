@@ -1,0 +1,17 @@
+{
+    "id": "a831ff93-57ed-432c-af68-8a3bffa6cf31",
+    "scriptName": "杀差事",
+    "findRegex": "/差事/g",
+    "replaceString": "任务",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

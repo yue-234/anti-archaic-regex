@@ -1,0 +1,17 @@
+{
+  "id": "d32dc7d6-0120-4ddc-acfb-d6cfa44e3420",
+  "scriptName": "杀柔荑→纤细的手",
+  "findRegex": "/柔荑/g",
+  "replaceString": "纤细的手",
+  "trimStrings": [],
+  "placement": [
+    2
+  ],
+  "disabled": false,
+  "markdownOnly": true,
+  "promptOnly": true,
+  "runOnEdit": true,
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null
+}

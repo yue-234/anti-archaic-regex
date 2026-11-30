@@ -1,0 +1,17 @@
+{
+    "id": "5ec2e55b-7405-4546-b031-f2d984a66df4",
+    "scriptName": "这里更不招无常鬼",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(阴阳两隔|阴阳相隔)/g",
+    "trimStrings": [],
+    "replaceString": "彼此不能再相见",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

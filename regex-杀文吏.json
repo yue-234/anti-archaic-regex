@@ -1,0 +1,17 @@
+{
+    "id": "19d455ab-422d-4b3e-a9bd-711d88c79e74",
+    "scriptName": "杀文吏",
+    "findRegex": "/文吏/g",
+    "replaceString": "抄写员",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

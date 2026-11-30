@@ -1,0 +1,17 @@
+{
+    "id": "e9eccb47-3b2d-4b0d-a3a8-cac19a539014",
+    "scriptName": "杀孽障|孽畜",
+    "findRegex": "/孽障|孽畜/g",
+    "replaceString": "混蛋",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

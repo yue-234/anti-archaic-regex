@@ -1,0 +1,17 @@
+{
+    "id": "9d22ea30-dee8-4153-ba37-16cf7aa9cc92",
+    "scriptName": "杀修为",
+    "findRegex": "/修为/g",
+    "replaceString": "经验",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

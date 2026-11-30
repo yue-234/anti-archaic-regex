@@ -1,0 +1,17 @@
+{
+    "id": "6442d919-121b-4e08-9a99-1cd51f275fed",
+    "scriptName": "生机滚",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/生机(?!勃勃|盎然|勃发|蓬勃)/g",
+    "trimStrings": [],
+    "replaceString": "生命力",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

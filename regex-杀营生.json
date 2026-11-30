@@ -1,0 +1,17 @@
+{
+    "id": "0c98ef59-50a4-4c41-bd97-e5b7a01137c1",
+    "scriptName": "杀营生",
+    "findRegex": "/营生/g",
+    "replaceString": "生意",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

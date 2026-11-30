@@ -1,0 +1,17 @@
+{
+    "id": "9ec3078c-14c4-44c7-beed-a5cd1d7a7bd8",
+    "scriptName": "杀翌日",
+    "findRegex": "/翌日/g",
+    "replaceString": "第二天",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

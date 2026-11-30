@@ -1,0 +1,17 @@
+{
+    "id": "79cf59b1-55b2-434b-bc85-a249407ce787",
+    "scriptName": "杀不二法门",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/不二法门/g",
+    "trimStrings": [],
+    "replaceString": "捷径",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

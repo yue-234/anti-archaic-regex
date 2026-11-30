@@ -1,0 +1,17 @@
+{
+    "id": "95812e0b-952d-44d7-a356-5c764411236a",
+    "scriptName": "杀茶博士|茶房|茶童等→侍者",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶博士|茶房|茶役|茶童|茶僮|茶厮/g",
+    "trimStrings": [],
+    "replaceString": "侍者",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

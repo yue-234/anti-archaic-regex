@@ -1,0 +1,17 @@
+{
+    "id": "3aa859a9-d5cd-482b-9ee3-0405e6ded4b9",
+    "scriptName": "杀几钱银子→几枚钱币",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/几钱银子/g",
+    "trimStrings": [],
+    "replaceString": "几枚钱币",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

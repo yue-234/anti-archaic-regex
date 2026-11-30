@@ -1,0 +1,17 @@
+{
+    "id": "e544fad7-291d-4325-b7ea-4dbd14b6daa8",
+    "scriptName": "杀周天",
+    "findRegex": "/周天/g",
+    "replaceString": "魔力循环",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

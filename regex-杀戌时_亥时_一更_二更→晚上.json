@@ -1,0 +1,17 @@
+{
+    "id": "bd9dd9cc-a9ae-410e-bd1b-a4465600ed32",
+    "scriptName": "杀戌时|亥时|一更|二更→晚上",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/一更时分|二更时分|戌时|亥时|一更|二更/g",
+    "trimStrings": [],
+    "replaceString": "晚上",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

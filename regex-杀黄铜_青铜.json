@@ -1,0 +1,17 @@
+{
+    "id": "ba04b243-2540-4ea6-998a-4250b11b577a",
+    "scriptName": "杀黄铜|青铜",
+    "findRegex": "/黄铜|青铜/g",
+    "replaceString": "金属",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "c41f5048-ff92-4a35-9769-346717cbb9c0",
+    "scriptName": "妥帖滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(妥帖)/g",
+    "trimStrings": [],
+    "replaceString": "稳妥",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "837bc87d-4e6f-44b7-b910-1147698d4ff3",
+    "scriptName": "杀卯时|辰时→早上",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![点])卯时|(?<![生诞寿忌])辰时/g",
+    "trimStrings": [],
+    "replaceString": "早上",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

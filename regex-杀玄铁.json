@@ -1,0 +1,17 @@
+{
+    "id": "723d7553-dda1-48a4-91c6-470223a44e01",
+    "scriptName": "杀玄铁",
+    "findRegex": "/玄铁/g",
+    "replaceString": "黑铁",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

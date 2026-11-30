@@ -1,0 +1,17 @@
+{
+    "id": "687ba72d-fe85-4e3c-b1cb-3388cab4863b",
+    "scriptName": "杀茶话会→咖啡聚会",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶话会/g",
+    "trimStrings": [],
+    "replaceString": "咖啡聚会",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

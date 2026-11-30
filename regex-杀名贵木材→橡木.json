@@ -1,0 +1,17 @@
+{
+    "id": "59b706c3-257b-4de8-b4ac-068f9d61fcab",
+    "scriptName": "杀名贵木材→橡木",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/金丝楠木|金丝楠|紫檀木|紫檀|黄花梨木|黄花梨|花梨木|楠木|檀香木|檀木|沉香木|沉香|乌木|黑檀木|黑檀|鸡翅木|酸枝木|酸枝|红酸枝|黄杨木|铁力木|瘿木|红木|红松原木|红松|香樟木|樟木|榉木|老榆木|榆木|冷杉木|胡桃木/g",
+    "trimStrings": [],
+    "replaceString": "橡木",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

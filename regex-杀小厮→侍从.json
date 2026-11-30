@@ -1,0 +1,17 @@
+{
+    "id": "f4895c3b-95d9-49c1-9840-d8af3b4b9e54",
+    "scriptName": "杀小厮→侍从",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/小厮/g",
+    "trimStrings": [],
+    "replaceString": "侍从",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

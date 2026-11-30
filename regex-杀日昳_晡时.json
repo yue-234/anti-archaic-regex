@@ -1,0 +1,17 @@
+{
+    "id": "fa6e96c2-c2c1-4d43-a8c8-d04fb07793e3",
+    "scriptName": "杀日昳|晡时",
+    "findRegex": "/日昳|晡时/g",
+    "replaceString": "下午",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

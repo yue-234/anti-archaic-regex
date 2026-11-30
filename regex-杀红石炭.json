@@ -1,0 +1,17 @@
+{
+    "id": "097bda60-a6fe-4805-aeda-e7d42c6544ab",
+    "scriptName": "杀红石炭",
+    "findRegex": "/红石炭/g",
+    "replaceString": "煤炭",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

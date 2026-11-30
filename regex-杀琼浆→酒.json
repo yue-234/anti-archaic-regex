@@ -1,0 +1,17 @@
+{
+    "id": "f662cc70-b897-472f-8865-a13e5567c35e",
+    "scriptName": "杀琼浆→酒",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/琼浆(?:玉液)?/g",
+    "trimStrings": [],
+    "replaceString": "酒",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

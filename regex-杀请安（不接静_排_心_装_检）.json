@@ -1,0 +1,17 @@
+{
+    "id": "d5d25deb-b0e6-4c42-b2d3-978680d904e5",
+    "scriptName": "杀请安（不接静/排/心/装/检/全/顿/抚等）",
+    "findRegex": "/请安(?![静排心装检全顿抚慰放置息睡歇眠葬保家居身神详分宁适稳泰妥然])/g",
+    "replaceString": "问好",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

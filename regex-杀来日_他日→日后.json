@@ -1,0 +1,17 @@
+{
+    "id": "0f56fe4c-c69d-4fa2-84f1-f9bfd4a99e3a",
+    "scriptName": "杀来日|他日→日后",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!未|本)来日|他日/g",
+    "trimStrings": [],
+    "replaceString": "日后",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

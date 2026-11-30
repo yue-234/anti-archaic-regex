@@ -1,0 +1,17 @@
+{
+    "id": "cadf0f08-6675-4741-8234-0b62a589c053",
+    "scriptName": "杀神兵",
+    "findRegex": "/神兵/g",
+    "replaceString": "魔法武器",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "23142cd3-a13d-4841-95ca-02440f53725b",
+    "scriptName": "剑诀滚",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/剑诀/g",
+    "trimStrings": [],
+    "replaceString": "架势",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

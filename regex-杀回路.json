@@ -1,0 +1,17 @@
+{
+    "id": "9d4587d3-d1f2-4b92-8608-042049932c0c",
+    "scriptName": "杀回路",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/回路/g",
+    "trimStrings": [],
+    "replaceString": "",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

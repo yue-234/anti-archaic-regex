@@ -1,0 +1,17 @@
+{
+    "id": "40cea86b-df4d-47c1-a7f0-b9773c3e86a4",
+    "scriptName": "杀催动→发动",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/催动/g",
+    "trimStrings": [],
+    "replaceString": "发动",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "6e92cba0-f2bf-4a5b-8131-96ddd1931cf8",
+    "scriptName": "杀规费",
+    "findRegex": "/规费/g",
+    "replaceString": "费用",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

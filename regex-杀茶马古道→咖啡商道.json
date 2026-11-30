@@ -1,0 +1,17 @@
+{
+    "id": "9eeb0f99-6dd2-4f24-aca5-88dcf1fde8f0",
+    "scriptName": "杀茶马古道→咖啡商道",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶马古道/g",
+    "trimStrings": [],
+    "replaceString": "咖啡商道",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

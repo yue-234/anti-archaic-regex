@@ -1,0 +1,17 @@
+{
+    "id": "e1c9f6a2-7d34-4b85-9e06-8a2b7c5d3f49",
+    "scriptName": "杀温养→滋养",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/温养/g",
+    "trimStrings": [],
+    "replaceString": "滋养",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

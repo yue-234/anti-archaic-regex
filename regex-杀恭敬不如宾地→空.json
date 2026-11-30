@@ -1,0 +1,17 @@
+{
+    "id": "c4c9b8db-eca6-4508-ab3b-f90d91a0dc62",
+    "scriptName": "杀恭敬不如宾地→空",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/恭敬不如宾地/g",
+    "trimStrings": [],
+    "replaceString": "",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

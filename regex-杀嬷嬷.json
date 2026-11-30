@@ -1,0 +1,17 @@
+{
+    "id": "51b863ed-419b-4c14-8b16-de37f6df805b",
+    "scriptName": "杀嬷嬷",
+    "findRegex": "/嬷嬷/g",
+    "replaceString": "阿姨",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "b505fb1e-f1a8-4048-956c-8cc5016a6153",
+    "scriptName": "杀大马金刀→大模大样",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/大马金刀/g",
+    "trimStrings": [],
+    "replaceString": "大模大样",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

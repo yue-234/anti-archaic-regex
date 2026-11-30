@@ -1,0 +1,17 @@
+{
+    "id": "57de1aa4-c32d-4f6f-aa52-3b123e12b0c7",
+    "scriptName": "杀神通",
+    "findRegex": "/神通/g",
+    "replaceString": "法术",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

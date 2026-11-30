@@ -1,0 +1,17 @@
+{
+    "id": "7a82b854-6d5d-4dcf-b91d-ec65ddf00309",
+    "scriptName": "演武场滚",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(演武场)/g",
+    "trimStrings": [],
+    "replaceString": "训练场",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

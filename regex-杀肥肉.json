@@ -1,0 +1,17 @@
+{
+    "id": "f0d12440-e5c2-4675-8246-ca12b4d81abb",
+    "scriptName": "杀肥肉",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/肥肉/g",
+    "trimStrings": [],
+    "replaceString": "肥羊",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

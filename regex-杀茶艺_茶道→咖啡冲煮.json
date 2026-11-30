@@ -1,0 +1,17 @@
+{
+    "id": "3941134e-4e11-4e4a-8635-c5022f879ccb",
+    "scriptName": "杀茶艺|茶道→咖啡冲煮",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶艺|茶道/g",
+    "trimStrings": [],
+    "replaceString": "咖啡冲煮",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

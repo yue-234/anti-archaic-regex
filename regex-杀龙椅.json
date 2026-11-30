@@ -1,0 +1,17 @@
+{
+    "id": "4e175117-aa1c-486e-b3cc-ea6b2dfa6902",
+    "scriptName": "杀龙椅",
+    "findRegex": "/龙椅/g",
+    "replaceString": "王座",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

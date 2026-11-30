@@ -1,0 +1,17 @@
+{
+    "id": "a7c1e9d4-3b62-4f81-9c05-6e2d8b47f1a3",
+    "scriptName": "杀游方|云游→流浪",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/游方|云游/g",
+    "trimStrings": [],
+    "replaceString": "流浪",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

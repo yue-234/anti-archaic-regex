@@ -1,0 +1,17 @@
+{
+    "id": "01ec1ce6-d5fa-49d2-acc9-ecbad49e6574",
+    "scriptName": "杀酉时",
+    "findRegex": "/酉时/g",
+    "replaceString": "下午5点",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

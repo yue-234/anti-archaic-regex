@@ -1,0 +1,17 @@
+{
+    "id": "a07e645c-2409-4375-9716-421f253986ff",
+    "scriptName": "这里不招阴阳师",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/阴阳(?!怪气|相隔|两隔)/g",
+    "trimStrings": [],
+    "replaceString": "元素",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

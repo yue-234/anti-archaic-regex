@@ -1,0 +1,17 @@
+{
+    "id": "4bd5a1fb-f8fd-4b27-b9a5-53c1ac4cfef2",
+    "scriptName": "杀床榻|龙榻|软榻",
+    "findRegex": "/床榻|龙榻|软榻/g",
+    "replaceString": "床",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

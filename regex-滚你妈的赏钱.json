@@ -1,0 +1,17 @@
+{
+    "id": "a067c238-a5c4-46ee-a418-1eb7431a3490",
+    "scriptName": "滚你妈的赏钱",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(赏钱)/g",
+    "trimStrings": [],
+    "replaceString": "报酬",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

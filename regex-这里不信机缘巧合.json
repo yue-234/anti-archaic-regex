@@ -1,0 +1,17 @@
+{
+    "id": "7809cfec-e81d-4c9f-8776-9929ad6512ff",
+    "scriptName": "这里不信机缘巧合",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/机缘(?!巧合)/g",
+    "trimStrings": [],
+    "replaceString": "机会",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

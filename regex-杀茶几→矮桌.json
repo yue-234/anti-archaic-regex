@@ -1,0 +1,17 @@
+{
+    "id": "c2c4418e-52c3-4e2c-b8b3-50844e9015cd",
+    "scriptName": "杀茶几→矮桌",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶几/g",
+    "trimStrings": [],
+    "replaceString": "矮桌",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

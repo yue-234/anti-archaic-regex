@@ -1,0 +1,17 @@
+{
+    "id": "3d03f30e-5799-432e-a88b-5e1cdde2e53e",
+    "scriptName": "杀白垩岩|白曜石→岩石",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/白垩岩|白曜石/g",
+    "trimStrings": [],
+    "replaceString": "岩石",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

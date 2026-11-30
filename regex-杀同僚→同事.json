@@ -1,0 +1,17 @@
+{
+    "id": "c8f402b1-7e63-4a58-b920-15d7e36c9fa2",
+    "scriptName": "杀同僚→同事",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/同僚/g",
+    "trimStrings": [],
+    "replaceString": "同事",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

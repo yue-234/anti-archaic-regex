@@ -1,0 +1,17 @@
+{
+    "id": "5a9cfaf5-8c29-4d23-a227-2f50757c81a4",
+    "scriptName": "杀魂火",
+    "findRegex": "/魂火/g",
+    "replaceString": "灵魂之火",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

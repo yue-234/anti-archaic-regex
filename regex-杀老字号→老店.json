@@ -1,0 +1,17 @@
+{
+    "id": "c4d9a17e-2b58-4f30-8d6e-73a5c902f4b1",
+    "scriptName": "杀老字号→老店",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/老字号/g",
+    "trimStrings": [],
+    "replaceString": "老店",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

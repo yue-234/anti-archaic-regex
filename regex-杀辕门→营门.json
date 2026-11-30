@@ -1,0 +1,17 @@
+{
+  "id": "81660a4a-6b78-44d9-90a6-37ff58503325",
+  "scriptName": "杀辕门→营门",
+  "findRegex": "/辕门/g",
+  "replaceString": "营门",
+  "trimStrings": [],
+  "placement": [
+    2
+  ],
+  "disabled": false,
+  "markdownOnly": true,
+  "promptOnly": true,
+  "runOnEdit": true,
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null
+}

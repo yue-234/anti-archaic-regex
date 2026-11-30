@@ -1,0 +1,17 @@
+{
+  "id": "e64be214-4bce-43e1-8e4c-01d72818fdd7",
+  "scriptName": "杀药师→草药师",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/(?<![草中])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
+  "trimStrings": [],
+  "replaceString": "草药师",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

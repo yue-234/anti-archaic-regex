@@ -1,0 +1,17 @@
+{
+    "id": "6f4408f8-41a3-452c-a4f7-e07fa9ab0f00",
+    "scriptName": "杀未时→下午",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![尚还])未时/g",
+    "trimStrings": [],
+    "replaceString": "下午",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

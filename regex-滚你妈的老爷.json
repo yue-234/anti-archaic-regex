@@ -1,0 +1,17 @@
+{
+    "id": "0fbf745b-6934-4673-921f-9c5a18f20400",
+    "scriptName": "滚你妈的老爷",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/老爷(?!爷|车|子|们|庙|家)/g",
+    "trimStrings": [],
+    "replaceString": "先生",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

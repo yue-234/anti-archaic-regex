@@ -1,0 +1,17 @@
+{
+    "id": "ca5dceec-7226-4a3a-a98d-0cfdc5f91662",
+    "scriptName": "杀丑时|寅时|四更→凌晨",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![小])丑时|寅时|四更/g",
+    "trimStrings": [],
+    "replaceString": "凌晨",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

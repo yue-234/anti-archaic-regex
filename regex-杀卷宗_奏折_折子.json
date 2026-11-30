@@ -1,0 +1,17 @@
+{
+    "id": "79ac1db2-9b39-429e-8c13-1d9ed3cb4ac2",
+    "scriptName": "杀卷宗|奏折|折子",
+    "findRegex": "/卷宗|奏折|(?<!火)折子(?!戏)/g",
+    "replaceString": "文件",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "a7f3c2d1-8b64-4e25-9c17-5d3a6f8e2b91",
+    "scriptName": "杀朝堂→议事厅",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/朝堂/g",
+    "trimStrings": [],
+    "replaceString": "议事厅",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

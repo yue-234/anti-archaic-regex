@@ -1,0 +1,26 @@
+# 项目协作规范
+
+这是「古法杀古风（anti-archaic-regex）」SillyTavern 去古风正则集维护仓库。
+
+## 核心结构
+
+- **规则本体**：根目录下的 `regex-*.json`（265 条），统一遵循 13 个规范字段、`placement: [2]`、`/pattern/g`。
+- **静态审计与测试工具**：
+  - [rules-common.js](rules-common.js)：13 字段校验、UUID 唯一性、空串匹配、完全重复与同正则冲突、`replaceString` 二次命中检查、单轮正逆序引擎。
+  - [check-new-rules.js](check-new-rules.js)：对比 [审核基线.json](审核基线.json) 变更并校验全量规则。
+  - [test-regex.js](test-regex.js) + [test-cases.json](test-cases.json)：全量单轮正逆序回归测试与覆盖率统计。
+  - [snapshot-rules.js](snapshot-rules.js)：先跑 `test-regex.js` 门禁，通过后才更新 [审核基线.json](审核基线.json) 与 [已审核规则清单.md](已审核规则清单.md)。
+- **规范与决策文档**：[新正则审核指南.md](新正则审核指南.md)、[杀古风正则-误杀风险审查.md](杀古风正则-误杀风险审查.md)。
+
+## 规则改动铁律
+
+1. 每次新增、修改或删除 `regex-*.json` 时，必须在 [test-cases.json](test-cases.json) 中保证 `"__ALL__"` 单轮正序与逆序结果一致，且维持 `265/265`（100%）规则触发覆盖。
+2. 所有规则改动后必须依次执行：
+   - `node test-regex.js`（必须 `0 invalid`、`fail=0`）
+   - `node snapshot-rules.js`（同步基线与清单）
+   - `node check-new-rules.js`（确认与基线完全一致）
+
+## 提交、打包与发版约定（重要）
+
+- **日常阶段性提交**：验证通过后直接提交并推送至远端 `main` 分支，Git 提交信息默认使用中文。
+- **严禁私自打包与发版**：**不要擅自打 Zip 压缩包交付物（`*.zip` 已加入 `.gitignore`）、不要擅自升版本号或打 Git Tag**。仅在 lili 明确确认进入发版打包阶段时，再统一打包发布（且交付包仅包含 `regex-*.json`）。

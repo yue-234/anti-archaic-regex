@@ -1,0 +1,17 @@
+{
+    "id": "73e1fcc9-bfe7-4a2c-9b56-d52fe15659ca",
+    "scriptName": "杀几钱→多少钱",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/几钱(?!银子|重)/g",
+    "trimStrings": [],
+    "replaceString": "多少钱",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

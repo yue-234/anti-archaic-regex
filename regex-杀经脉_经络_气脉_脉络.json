@@ -1,0 +1,17 @@
+{
+    "id": "8862a699-e5d5-43c5-9220-79976ad53dd3",
+    "scriptName": "杀经脉|经络|气脉|脉络",
+    "findRegex": "/经脉|经络|气脉|(?<!历史|剧情|思想|社会|故事|情节|发展)脉络/g",
+    "replaceString": "魔力通道",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "9234ca6e-8681-473a-82ba-9bc8cddc1cee",
+    "scriptName": "滚你妈的太师椅",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/太师椅(?!般的)/g",
+    "trimStrings": [],
+    "replaceString": "椅子",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

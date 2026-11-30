@@ -1,0 +1,17 @@
+{
+    "id": "d1c47a92-5e38-4b06-a7d5-9f2b8c13e460",
+    "scriptName": "杀术法→法术",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![技战艺学医武魔美马权手])术法(?![规则])/g",
+    "trimStrings": [],
+    "replaceString": "法术",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

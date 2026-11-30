@@ -1,0 +1,17 @@
+{
+    "id": "831ddc81-2b65-49a4-b44d-c5cd317a6db8",
+    "scriptName": "杀面如土色",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/面如土色/g",
+    "trimStrings": [],
+    "replaceString": "神情惊恐",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

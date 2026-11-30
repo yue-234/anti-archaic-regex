@@ -1,0 +1,17 @@
+{
+    "id": "cdbfca88-d3b4-4602-85eb-b1dd667574de",
+    "scriptName": "杀息怒→冷静",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!消|信)息怒/g",
+    "trimStrings": [],
+    "replaceString": "冷静",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

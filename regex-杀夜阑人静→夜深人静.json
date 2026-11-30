@@ -1,0 +1,17 @@
+{
+    "id": "5cda53c0-e4ff-4871-b7c1-18c0f60ef806",
+    "scriptName": "杀夜阑人静→夜深人静",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/夜阑人静|夜阑更深/g",
+    "trimStrings": [],
+    "replaceString": "夜深人静",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

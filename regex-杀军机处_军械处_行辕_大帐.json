@@ -1,0 +1,17 @@
+{
+    "id": "0db89261-2d85-4fb3-8025-5572b613ed6d",
+    "scriptName": "杀军机处|军械处|行辕|大帐",
+    "findRegex": "/军机处|军械处|行辕|大帐(?!篷)/g",
+    "replaceString": "指挥部",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

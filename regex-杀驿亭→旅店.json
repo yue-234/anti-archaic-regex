@@ -1,0 +1,17 @@
+{
+    "id": "4ca85a55-53e1-4949-99f6-92ef23684caf",
+    "scriptName": "杀驿亭→旅店",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/驿亭/g",
+    "trimStrings": [],
+    "replaceString": "旅店",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

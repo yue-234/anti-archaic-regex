@@ -1,0 +1,17 @@
+{
+    "id": "eead76df-01c5-4b2b-8091-e25afdb1b060",
+    "scriptName": "杀此番",
+    "findRegex": "/此番/g",
+    "replaceString": "这次",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

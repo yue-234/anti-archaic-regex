@@ -1,0 +1,17 @@
+{
+    "id": "e535cf15-0a9f-4c24-9a98-8ca048950e69",
+    "scriptName": "杀气血",
+    "findRegex": "/气血/g",
+    "replaceString": "精力",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

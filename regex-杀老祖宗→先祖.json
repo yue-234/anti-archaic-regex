@@ -1,0 +1,17 @@
+{
+    "id": "f90355da-4e03-4137-8d00-9988613ac2bc",
+    "scriptName": "杀老祖宗→先祖",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/老祖宗/g",
+    "trimStrings": [],
+    "replaceString": "先祖",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

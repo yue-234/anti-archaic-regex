@@ -1,0 +1,17 @@
+{
+    "id": "036ca81a-7f3b-447d-b0de-98cdf0d79297",
+    "scriptName": "杀衙门|大理寺|刑部|巡缉司",
+    "findRegex": "/衙门|大理寺|刑部|巡缉司/g",
+    "replaceString": "裁判所",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

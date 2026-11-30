@@ -1,0 +1,17 @@
+{
+    "id": "3d27b0e5-84f6-4c19-a5b8-60e3f7d2a94c",
+    "scriptName": "杀门道→情况",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!有)门道(?![很太窄宽])/g",
+    "trimStrings": [],
+    "replaceString": "情况",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

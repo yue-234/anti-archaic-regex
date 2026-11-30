@@ -1,0 +1,17 @@
+{
+    "id": "8c9bc2d3-384b-4aec-82a6-45dacf386d7f",
+    "scriptName": "御膳房滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(御膳房)/g",
+    "trimStrings": [],
+    "replaceString": "厨房",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

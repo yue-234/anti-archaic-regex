@@ -1,0 +1,17 @@
+{
+  "id": "d9c3548e-611a-4403-8c05-5087d8ce78ac",
+  "scriptName": "杀沏茶→泡茶",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/沏茶/g",
+  "trimStrings": [],
+  "replaceString": "泡茶",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

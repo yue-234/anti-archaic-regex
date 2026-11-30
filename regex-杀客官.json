@@ -1,0 +1,17 @@
+{
+    "id": "0412c0fb-270e-467b-a590-ff50779b0123",
+    "scriptName": "杀客官",
+    "findRegex": "/客官/g",
+    "replaceString": "客人",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

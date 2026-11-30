@@ -1,0 +1,17 @@
+{
+    "id": "37090dc1-5222-4491-9e0d-ce4e519af9a5",
+    "scriptName": "冰冰冰！？",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(玄冰)/g",
+    "trimStrings": [],
+    "replaceString": "蓝冰",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

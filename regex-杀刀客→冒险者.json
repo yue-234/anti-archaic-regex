@@ -1,0 +1,17 @@
+{
+    "id": "d2f2f6ae-e675-48c2-8126-d172057d6e12",
+    "scriptName": "杀刀客→冒险者",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/刀客(?!塔)/g",
+    "trimStrings": [],
+    "replaceString": "冒险者",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

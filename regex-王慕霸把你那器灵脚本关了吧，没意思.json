@@ -1,0 +1,17 @@
+{
+    "id": "1923e8cc-d108-43fe-96ac-459fb04a97dc",
+    "scriptName": "王慕霸把你那器灵脚本关了吧，没意思",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/器灵(?![敏活魂感光巧性度])/g",
+    "trimStrings": [],
+    "replaceString": "物灵",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

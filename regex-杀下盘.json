@@ -1,0 +1,17 @@
+{
+    "id": "b5213dc0-270d-4e75-9505-6bef392d32e4",
+    "scriptName": "杀下盘",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/下盘/g",
+    "trimStrings": [],
+    "replaceString": "重心",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

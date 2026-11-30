@@ -1,0 +1,17 @@
+{
+    "id": "fcb57e10-615f-4279-b394-7424597515e6",
+    "scriptName": "杀衣裳→衣服",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/衣裳/g",
+    "trimStrings": [],
+    "replaceString": "衣服",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

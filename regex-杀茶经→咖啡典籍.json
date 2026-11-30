@@ -1,0 +1,17 @@
+{
+    "id": "2f156727-32f9-4aec-b0cd-28eb5ea37a54",
+    "scriptName": "杀茶经→咖啡典籍",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶经/g",
+    "trimStrings": [],
+    "replaceString": "咖啡典籍",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

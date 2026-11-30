@@ -1,0 +1,17 @@
+{
+    "id": "ba0612e1-8e36-479f-81ec-0ff676b2d74e",
+    "scriptName": "杀奋笔疾书",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/奋笔疾书/g",
+    "trimStrings": [],
+    "replaceString": "刷刷写个不停",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

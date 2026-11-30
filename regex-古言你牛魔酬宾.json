@@ -1,0 +1,17 @@
+{
+    "id": "08bd5d16-27fb-4493-9aae-fd74c63ed156",
+    "scriptName": "古言你牛魔酬宾",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(古言)/g",
+    "trimStrings": [],
+    "replaceString": "咒语",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

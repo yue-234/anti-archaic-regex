@@ -1,0 +1,17 @@
+{
+    "id": "a90b5d12-09d9-4e25-a3e6-9514f93c3773",
+    "scriptName": "滚你妈的官道",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(官道)/g",
+    "trimStrings": [],
+    "replaceString": "公共道路",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

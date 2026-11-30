@@ -1,0 +1,17 @@
+{
+    "id": "f907f2f3-e3cc-49a7-90ae-bcb120eea384",
+    "scriptName": "杀真俊→真好看",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/真俊/g",
+    "trimStrings": [],
+    "replaceString": "真好看",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

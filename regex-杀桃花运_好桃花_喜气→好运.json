@@ -1,0 +1,17 @@
+{
+    "id": "8b5b65cb-2656-405a-a48f-4f87b4b8d0d1",
+    "scriptName": "杀桃花运|好桃花|喜气→好运",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/桃花运|好桃花|喜气/g",
+    "trimStrings": [],
+    "replaceString": "好运",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

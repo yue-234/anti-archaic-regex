@@ -1,0 +1,17 @@
+{
+    "id": "60271cb3-0eca-4a67-89f5-f0a55c43b3ba",
+    "scriptName": "烛火已尽，神识回归本我",
+    "findRegex": "/(神识|识海|神魂)/g",
+    "replaceString": "意识",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

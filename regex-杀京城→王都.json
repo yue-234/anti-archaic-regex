@@ -1,0 +1,17 @@
+{
+    "id": "741fb976-552b-47e0-a864-f5dae23a1156",
+    "scriptName": "杀京城|王都",
+    "findRegex": "/(?<![北南东西])京城/g",
+    "replaceString": "王都",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

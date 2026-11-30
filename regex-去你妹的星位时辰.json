@@ -1,0 +1,17 @@
+{
+    "id": "fcc8aed7-3f8f-48ec-ae11-e4546b481a16",
+    "scriptName": "去你妹的星位时辰",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(星位时辰)/g",
+    "trimStrings": [],
+    "replaceString": "星象",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

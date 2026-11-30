@@ -1,0 +1,17 @@
+{
+    "id": "1bd8d4b1-1558-4736-9872-56cdedc13b78",
+    "scriptName": "杀茶话→闲聊",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶话(?!会)/g",
+    "trimStrings": [],
+    "replaceString": "闲聊",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

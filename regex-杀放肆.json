@@ -1,0 +1,17 @@
+{
+    "id": "58202e2a-59d3-41bb-a162-50f1748297d0",
+    "scriptName": "杀放肆",
+    "findRegex": "/放肆/g",
+    "replaceString": "无礼",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

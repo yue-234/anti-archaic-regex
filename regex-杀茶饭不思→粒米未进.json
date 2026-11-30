@@ -1,0 +1,17 @@
+{
+    "id": "c83bb404-7ee3-4f8a-a335-7ffd145296f1",
+    "scriptName": "杀茶饭不思→粒米未进",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶饭不思/g",
+    "trimStrings": [],
+    "replaceString": "粒米未进",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

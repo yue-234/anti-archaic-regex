@@ -1,0 +1,17 @@
+{
+    "id": "c443f181-b286-480e-85a5-e891e46bb9d4",
+    "scriptName": "杀门第",
+    "findRegex": "/门第/g",
+    "replaceString": "身份",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

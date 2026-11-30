@@ -1,0 +1,17 @@
+{
+    "id": "eb3b2e0b-d76c-4058-bc2b-770440169080",
+    "scriptName": "杀申时",
+    "findRegex": "/(?<![重引五])申时/g",
+    "replaceString": "下午3点",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

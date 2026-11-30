@@ -1,0 +1,17 @@
+{
+    "id": "77a67dea-0599-4d33-b17d-4d5e621c4562",
+    "scriptName": "杀茶余饭后→饭后闲谈",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/茶余饭后/g",
+    "trimStrings": [],
+    "replaceString": "饭后闲谈",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

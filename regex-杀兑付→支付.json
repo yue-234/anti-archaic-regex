@@ -1,0 +1,17 @@
+{
+    "id": "cf8d5034-f978-4850-ad90-9b80f9371e8b",
+    "scriptName": "杀兑付→支付",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![承汇])兑付/g",
+    "trimStrings": [],
+    "replaceString": "支付",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

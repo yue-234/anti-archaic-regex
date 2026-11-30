@@ -1,0 +1,17 @@
+{
+    "id": "5d7889fb-f51e-4db1-aaa2-0d1dc1c86e6b",
+    "scriptName": "杀奉了",
+    "findRegex": "/奉了/g",
+    "replaceString": "接受了",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

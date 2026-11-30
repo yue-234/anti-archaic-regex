@@ -1,0 +1,17 @@
+{
+    "id": "97f5dbd5-0678-40f0-8c31-8623226a0675",
+    "scriptName": "杀一炷香|小半个时辰→半小时",
+    "findRegex": "/一炷香|小半个时辰/g",
+    "replaceString": "半小时",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "492457d6-8cf4-409c-8857-0bd6a703def8",
+    "scriptName": "杀便是→就是",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!方|随)便是/g",
+    "trimStrings": [],
+    "replaceString": "就是",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

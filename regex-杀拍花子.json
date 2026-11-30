@@ -1,0 +1,17 @@
+{
+    "id": "199f9b47-c654-4846-ae41-73ef7a7401ba",
+    "scriptName": "杀拍花子",
+    "findRegex": "/拍花子/g",
+    "replaceString": "捕奴队",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

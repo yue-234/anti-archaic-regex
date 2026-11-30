@@ -1,0 +1,17 @@
+{
+    "id": "83c041b3-6433-4ec6-9b60-3e68ad566d14",
+    "scriptName": "杀一二三成→少许",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/一成(?!不变)|二成|三成/g",
+    "trimStrings": [],
+    "replaceString": "少许",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

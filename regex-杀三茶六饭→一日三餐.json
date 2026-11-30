@@ -1,0 +1,17 @@
+{
+    "id": "ef11ed05-13cd-4301-ae0a-0bc253aca18a",
+    "scriptName": "杀三茶六饭→一日三餐",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/三茶六饭/g",
+    "trimStrings": [],
+    "replaceString": "一日三餐",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

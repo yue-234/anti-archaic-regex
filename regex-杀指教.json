@@ -1,0 +1,17 @@
+{
+    "id": "38f1b330-e4c0-4a3f-a55c-e523c2e75d3a",
+    "scriptName": "杀指教",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/指教/g",
+    "trimStrings": [],
+    "replaceString": "解答",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "785ffbe6-915d-4274-b08d-0cd958f09337",
+    "scriptName": "0个人想看演武",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(演武)/g",
+    "trimStrings": [],
+    "replaceString": "训练",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

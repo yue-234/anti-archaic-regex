@@ -1,0 +1,17 @@
+{
+    "id": "47f5ef59-a1aa-41f4-b886-2448deccc5bc",
+    "scriptName": "罡风滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/罡风/g",
+    "trimStrings": [],
+    "replaceString": "狂风",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

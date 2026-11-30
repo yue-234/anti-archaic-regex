@@ -1,0 +1,17 @@
+{
+    "id": "a40723ef-f4e8-4d9a-aea1-5eb7f8fd7972",
+    "scriptName": "杀午时→中午",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![中下晌当正])午时三刻|(?<![中下晌当正])午时/g",
+    "trimStrings": [],
+    "replaceString": "中午",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

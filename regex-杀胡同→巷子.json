@@ -1,0 +1,17 @@
+{
+    "id": "beb552bc-29df-41b0-b352-da739412a728",
+    "scriptName": "杀胡同→巷子（不接儿化、不吃死胡同）",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!死)胡同(?!儿)/g",
+    "trimStrings": [],
+    "replaceString": "巷子",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

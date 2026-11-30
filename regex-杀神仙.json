@@ -1,0 +1,17 @@
+{
+    "id": "eb4ffefb-b2b2-4409-9dd1-08d88e18cef1",
+    "scriptName": "杀神仙",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/神仙/g",
+    "trimStrings": [],
+    "replaceString": "神",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

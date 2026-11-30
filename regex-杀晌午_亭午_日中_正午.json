@@ -1,0 +1,17 @@
+{
+    "id": "4418a590-3725-4f73-bee9-c5800177cfd0",
+    "scriptName": "杀晌午|亭午|日中|正午",
+    "findRegex": "/晌午|亭午|日中(?!关|友|则|韩)|正午/g",
+    "replaceString": "中午",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

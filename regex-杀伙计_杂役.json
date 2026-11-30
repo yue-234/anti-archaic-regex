@@ -1,0 +1,17 @@
+{
+    "id": "f8966dcf-fa0b-414f-85d0-5c4c6b155713",
+    "scriptName": "杀伙计|杂役→侍者",
+    "findRegex": "/(?<!跑堂)(?<![老侍])伙计|杂役/g",
+    "replaceString": "侍者",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

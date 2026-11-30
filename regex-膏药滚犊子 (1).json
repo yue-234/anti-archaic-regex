@@ -1,0 +1,17 @@
+{
+    "id": "a39b463a-95d2-4533-a235-cb70c4acaf1d",
+    "scriptName": "膏药滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!牙|石|狗皮|病入)膏药|药膏|(?<![牙石狗皮病入虾蟹螺梨杷苓胶蜂唇眼糖])膏(?!腴|蟹|肓)/g",
+    "trimStrings": [],
+    "replaceString": "药剂",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

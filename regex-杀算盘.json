@@ -1,0 +1,17 @@
+{
+    "id": "435d44ab-c272-40c2-a350-27fc688c555e",
+    "scriptName": "杀算盘",
+    "findRegex": "/算盘/g",
+    "trimStrings": [],
+    "replaceString": "账本",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "disabled": false,
+    "runOnEdit": true
+}

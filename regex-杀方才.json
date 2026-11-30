@@ -1,0 +1,17 @@
+{
+    "id": "77ed8887-bd79-46bc-9556-fec9f7a20d71",
+    "scriptName": "杀方才",
+    "findRegex": "/方才/g",
+    "replaceString": "刚才",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

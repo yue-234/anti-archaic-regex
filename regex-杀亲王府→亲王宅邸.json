@@ -1,0 +1,17 @@
+{
+    "id": "f7640f5b-235d-457f-9b7b-914ec9256709",
+    "scriptName": "杀亲王府→亲王宅邸",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/亲王府(?!邸)/g",
+    "trimStrings": [],
+    "replaceString": "亲王宅邸",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

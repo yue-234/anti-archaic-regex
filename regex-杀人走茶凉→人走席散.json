@@ -1,0 +1,17 @@
+{
+    "id": "afe43a08-65c6-4fb3-a76a-8759e6821446",
+    "scriptName": "杀人走茶凉→人走席散",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/人走茶凉/g",
+    "trimStrings": [],
+    "replaceString": "人走席散",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

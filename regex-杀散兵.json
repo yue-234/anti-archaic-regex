@@ -1,0 +1,17 @@
+{
+    "id": "64d14bc3-6a78-4ca9-82da-8719f6d47b6c",
+    "scriptName": "杀散兵",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/散兵/g",
+    "trimStrings": [],
+    "replaceString": "佣兵",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

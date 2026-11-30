@@ -1,0 +1,17 @@
+{
+    "id": "7dc74ea5-f682-48bd-ac87-e3486aab8e83",
+    "scriptName": "杀冷笑",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/冷笑(?!话)/g",
+    "trimStrings": [],
+    "replaceString": "乐",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

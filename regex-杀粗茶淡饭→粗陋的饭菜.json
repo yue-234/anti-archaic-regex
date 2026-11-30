@@ -1,0 +1,17 @@
+{
+    "id": "a9a98ea3-3cbb-4d43-81db-f4b6bd70524e",
+    "scriptName": "杀粗茶淡饭→粗陋的饭菜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/粗茶淡饭/g",
+    "trimStrings": [],
+    "replaceString": "粗陋的饭菜",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

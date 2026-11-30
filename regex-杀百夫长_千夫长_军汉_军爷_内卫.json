@@ -1,0 +1,17 @@
+{
+    "id": "69a5abbc-3683-4fea-8fb5-c4bf46dd0eba",
+    "scriptName": "杀百夫长|千夫长|军汉|军爷|内卫",
+    "findRegex": "/百夫长|千夫长|军汉|军爷|内卫/g",
+    "replaceString": "队长",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

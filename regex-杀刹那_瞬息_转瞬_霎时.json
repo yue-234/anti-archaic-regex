@@ -1,0 +1,17 @@
+{
+    "id": "798f7d9b-6914-44c8-b2eb-224d4a0aaa7a",
+    "scriptName": "杀刹那|瞬息|转瞬|霎时",
+    "findRegex": "/刹那|瞬息|转瞬|霎时/g",
+    "replaceString": "瞬间",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

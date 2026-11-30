@@ -1,0 +1,17 @@
+{
+    "id": "8a046a4a-c391-4222-bcb5-aa6c420ebdc7",
+    "scriptName": "杀五更→天亮前",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/五更时分|五更天|五更/g",
+    "trimStrings": [],
+    "replaceString": "天亮前",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

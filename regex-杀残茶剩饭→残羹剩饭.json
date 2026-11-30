@@ -1,0 +1,17 @@
+{
+    "id": "5bf4c3eb-1c1a-4b5d-a6bb-c5cf83c68359",
+    "scriptName": "杀残茶剩饭→残羹剩饭",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/残茶剩饭/g",
+    "trimStrings": [],
+    "replaceString": "残羹剩饭",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

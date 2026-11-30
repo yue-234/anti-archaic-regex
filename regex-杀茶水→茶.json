@@ -1,0 +1,17 @@
+{
+  "id": "bb655336-0174-4cd6-8c02-d176a2827272",
+  "scriptName": "杀茶水→茶",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/茶水/g",
+  "trimStrings": [],
+  "replaceString": "茶",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

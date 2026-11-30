@@ -1,0 +1,17 @@
+{
+    "id": "b4dd6e7b-e596-4dc7-bb10-38d5b2248a55",
+    "scriptName": "杀多谢",
+    "findRegex": "/多谢/g",
+    "replaceString": "谢谢",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

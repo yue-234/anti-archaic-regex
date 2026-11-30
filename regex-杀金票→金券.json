@@ -1,0 +1,17 @@
+{
+    "id": "767c9245-1bd3-425c-920a-7e5bb9ded2eb",
+    "scriptName": "杀金票→金券",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/金票(?!据)/g",
+    "trimStrings": [],
+    "replaceString": "金券",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

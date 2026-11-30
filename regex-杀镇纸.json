@@ -1,0 +1,17 @@
+{
+    "id": "c239fb2b-58db-47b5-ac33-98806e0f9cad",
+    "scriptName": "杀镇纸",
+    "findRegex": "/镇纸/g",
+    "replaceString": "墨水瓶",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "65d3fe84-e283-4122-bfc6-75bac4c37991",
+    "scriptName": "杀请了（句末问候语）",
+    "findRegex": "/(?<=^|[。，！？；：、“”「」『』…\\n])请了(?=[。，！？；：、“”「」『』…\\n]|$)/g",
+    "replaceString": "您好",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

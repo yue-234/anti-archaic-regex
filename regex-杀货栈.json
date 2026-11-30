@@ -1,0 +1,17 @@
+{
+    "id": "b61ebdc7-e3e9-4a28-963f-735e6d2700a7",
+    "scriptName": "杀货栈",
+    "findRegex": "/货栈/g",
+    "replaceString": "仓库",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "387fb700-c39f-4a4b-bb8c-c0f61496c3d5",
+    "scriptName": "杀掌柜的|掌柜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/掌柜的|掌柜/g",
+    "trimStrings": [],
+    "replaceString": "老板",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

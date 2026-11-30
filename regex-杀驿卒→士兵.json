@@ -1,0 +1,17 @@
+{
+    "id": "6f3e8b24-9c15-4a72-b8d3-4e07f2a91c58",
+    "scriptName": "杀驿卒→士兵",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/驿卒/g",
+    "trimStrings": [],
+    "replaceString": "士兵",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

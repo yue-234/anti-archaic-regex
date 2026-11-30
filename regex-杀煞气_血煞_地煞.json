@@ -1,0 +1,17 @@
+{
+    "id": "c854a5b5-83b7-4b30-886e-26e121bbbb62",
+    "scriptName": "杀煞气|血煞|地煞",
+    "findRegex": "/煞气|血煞|地煞/g",
+    "replaceString": "邪气",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

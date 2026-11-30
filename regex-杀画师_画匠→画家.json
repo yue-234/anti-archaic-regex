@@ -1,0 +1,17 @@
+{
+    "id": "5e8b2f13-7d94-4a06-b3c7-91f0d6a24e88",
+    "scriptName": "杀画师|画匠→画家",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!插|原|漫|动)画师|画匠/g",
+    "trimStrings": [],
+    "replaceString": "画家",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

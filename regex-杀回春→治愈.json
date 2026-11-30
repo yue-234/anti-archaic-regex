@@ -1,0 +1,17 @@
+{
+    "id": "073daa37-19d3-4152-b69e-51e23fb77af0",
+    "scriptName": "杀回春|治愈",
+    "findRegex": "/(?<![大万天地手木物春])回春/g",
+    "replaceString": "治愈",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

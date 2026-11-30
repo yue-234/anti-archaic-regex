@@ -1,0 +1,17 @@
+{
+    "id": "9c872644-6b28-4437-840d-8248bb21eb3b",
+    "scriptName": "杀颔首→点头",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/颔首/g",
+    "trimStrings": [],
+    "replaceString": "点头",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

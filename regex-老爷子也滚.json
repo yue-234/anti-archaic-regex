@@ -1,0 +1,17 @@
+{
+    "id": "7bc990a8-b971-4cac-bd71-81363d09a0d3",
+    "scriptName": "老爷子也滚",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/老爷子/g",
+    "trimStrings": [],
+    "replaceString": "老先生",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

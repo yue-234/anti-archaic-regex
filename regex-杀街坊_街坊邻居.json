@@ -1,0 +1,17 @@
+{
+    "id": "42f19353-65f4-42c2-a3ae-a8842ceaf2c0",
+    "scriptName": "杀街坊|街坊邻居",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/街坊(?:邻居)?/g",
+    "trimStrings": [],
+    "replaceString": "邻居",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

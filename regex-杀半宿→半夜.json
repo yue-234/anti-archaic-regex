@@ -1,0 +1,17 @@
+{
+    "id": "3e34a2e7-657f-40f3-98be-d4fa60a53e2f",
+    "scriptName": "杀半宿→半夜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/半宿/g",
+    "trimStrings": [],
+    "replaceString": "半夜",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+  "id": "31d81096-0091-4cd9-970b-2b6660eb6ad9",
+  "scriptName": "杀茶宴|茶席|茶会→咖啡宴等",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/茶(?=[宴席会])/g",
+  "trimStrings": [],
+  "replaceString": "咖啡",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

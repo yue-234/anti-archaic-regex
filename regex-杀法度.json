@@ -1,0 +1,17 @@
+{
+    "id": "6b149fa2-7f6c-449c-8b00-8b43bdc9f042",
+    "scriptName": "杀法度",
+    "findRegex": "/法度/g",
+    "replaceString": "法律",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

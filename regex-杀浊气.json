@@ -1,0 +1,17 @@
+{
+    "id": "893e1891-f67c-4ea4-9ed6-5a07172233b5",
+    "scriptName": "杀浊气",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/浊气/g",
+    "trimStrings": [],
+    "replaceString": "气",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

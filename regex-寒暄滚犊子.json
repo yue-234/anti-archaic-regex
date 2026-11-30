@@ -1,0 +1,17 @@
+{
+    "id": "dfd893ec-502d-4b96-8307-04aa473f12da",
+    "scriptName": "寒暄滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(寒暄)/g",
+    "trimStrings": [],
+    "replaceString": "问候",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

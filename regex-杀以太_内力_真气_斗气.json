@@ -1,0 +1,17 @@
+{
+    "id": "5467e4b8-55cd-4657-bf46-a9b74880ebe2",
+    "scriptName": "杀以太|内力|灵气|真气|斗气",
+    "findRegex": "/以太|内力|灵气(?!一动)|真气(?!人|派)|斗气(?!了|话|着|呢)/g",
+    "replaceString": "魔力",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

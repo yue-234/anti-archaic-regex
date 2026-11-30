@@ -1,0 +1,17 @@
+{
+    "id": "876b8168-ee1f-43be-9f4f-b92904a31e0c",
+    "scriptName": "杀何须",
+    "findRegex": "/何须/g",
+    "replaceString": "何必",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

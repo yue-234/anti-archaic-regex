@@ -1,0 +1,17 @@
+{
+    "id": "2e8f86c3-a4e2-468f-9b90-3e47b7b85e30",
+    "scriptName": "杀子时→晚上11点",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<![奶孩面样女男妻儿桌椅鞋房骗疯票点身院刀筷本法路银屋镜裙袜帽袖脖肚嗓脑杯盘瓶盒袋架轮种狮兔猴蚊鸽燕叶麦豆桃橘瓜勺柜箱胡旗钉绳棍板小日])子时|(?<=[次明当昨前生那这每早同第二三四五六七八九十]日)子时/g",
+    "trimStrings": [],
+    "replaceString": "晚上11点",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,0 +1,17 @@
+{
+    "id": "2ce7a620-2a0c-4ab2-9a82-536bd0daa874",
+    "scriptName": "去你妈的糖球！哈基米糖丸了！",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(糖球|糖豆)/g",
+    "trimStrings": [],
+    "replaceString": "糖果",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

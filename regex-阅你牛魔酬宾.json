@@ -1,0 +1,17 @@
+{
+    "id": "caa30160-520f-45ee-96cc-90cbd82dc245",
+    "scriptName": "阅你牛魔酬宾",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(“阅”字)/g",
+    "trimStrings": [],
+    "replaceString": "圈",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

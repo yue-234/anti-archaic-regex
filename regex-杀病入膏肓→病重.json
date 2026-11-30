@@ -1,0 +1,17 @@
+{
+    "id": "80200a14-d2d8-4abc-8203-8498ffa20820",
+    "scriptName": "杀病入膏肓→病重",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/病入膏肓/g",
+    "trimStrings": [],
+    "replaceString": "病重",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

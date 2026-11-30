@@ -1,0 +1,17 @@
+{
+    "id": "f74d28a4-ea2c-4771-8b23-d33714d88f10",
+    "scriptName": "杀死胡同→死巷",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/死胡同/g",
+    "trimStrings": [],
+    "replaceString": "死巷",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

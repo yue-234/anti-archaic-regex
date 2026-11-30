@@ -1,0 +1,17 @@
+{
+    "id": "a03a5f62-753e-4ff0-97a8-211fd5199d5a",
+    "scriptName": "杀四肢百骸|全身",
+    "findRegex": "/四肢百骸/g",
+    "replaceString": "全身",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

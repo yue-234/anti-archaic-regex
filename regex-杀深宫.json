@@ -1,0 +1,17 @@
+{
+    "id": "17630378-c81e-4fd7-8f8a-b2049a5466f7",
+    "scriptName": "杀深宫",
+    "findRegex": "/深宫/g",
+    "replaceString": "王宫",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

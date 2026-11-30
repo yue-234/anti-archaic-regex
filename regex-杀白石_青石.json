@@ -1,0 +1,17 @@
+{
+    "id": "312b7c86-c4b4-4c73-9e31-783f8cdf104c",
+    "scriptName": "杀白石|青石（不接地名后缀）",
+    "findRegex": "/(?:白石|青石)(?![村镇城庄堡寨港湾街路洲岭岛寺塔关山河湖溪谷峰])/g",
+    "replaceString": "石",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "066bda1b-3e01-4d3c-b96c-22897ce546c8",
+    "scriptName": "杀旬日→十来天",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!上|中|下|本)旬日/g",
+    "trimStrings": [],
+    "replaceString": "十来天",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

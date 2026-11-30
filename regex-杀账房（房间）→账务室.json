@@ -1,0 +1,17 @@
+{
+    "id": "a5271a22-0000-4741-9b72-f90924d84418",
+    "scriptName": "杀账房（房间）|账务室",
+    "findRegex": "/账房(?=[里中内间])/g",
+    "replaceString": "账务室",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "c5d1a7e3-6f28-4b03-9d84-2e6a1f7b5c98",
+    "scriptName": "杀捏诀|掐诀|法诀→施法",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/掐指捏诀|掐动法诀|捏起法诀|捏一个诀|捏了个诀|捏诀|掐诀|捏指成诀/g",
+    "trimStrings": [],
+    "replaceString": "施法",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

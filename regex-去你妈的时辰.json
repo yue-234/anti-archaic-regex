@@ -1,0 +1,17 @@
+{
+    "id": "2c131541-b5ef-4a50-a518-46eb9c34abde",
+    "scriptName": "去你妈的时辰",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?<!小半个)(?<![星位生诞寿忌吉婚娶看挑选问算定良卯申午辰日子])时辰|钟头|钟点(?!房|工|费|计)/g",
+    "trimStrings": [],
+    "replaceString": "小时",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

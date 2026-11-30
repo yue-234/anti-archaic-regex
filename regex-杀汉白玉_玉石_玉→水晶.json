@@ -1,0 +1,17 @@
+{
+    "id": "51233b87-499d-41af-bba6-78733d37e339",
+    "scriptName": "杀汉白玉|玉石|玉→水晶（身体部位保留）",
+    "findRegex": "/汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])/g",
+    "replaceString": "水晶",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

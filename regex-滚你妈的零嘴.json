@@ -1,0 +1,17 @@
+{
+    "id": "deafe7fd-b0bf-40f1-bf85-a38487514267",
+    "scriptName": "滚你妈的零嘴",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(零嘴)/g",
+    "trimStrings": [],
+    "replaceString": "零食",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

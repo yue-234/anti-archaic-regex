@@ -1,0 +1,17 @@
+{
+    "id": "2e623116-e464-407d-a767-414cec90bbf9",
+    "scriptName": "杀约莫→大约",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/约莫/g",
+    "trimStrings": [],
+    "replaceString": "大约",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

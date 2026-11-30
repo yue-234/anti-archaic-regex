@@ -1,0 +1,17 @@
+{
+    "id": "86b45765-dd20-445d-8c90-f97cb6e9e852",
+    "scriptName": "杀大人→阁下",
+    "findRegex": "/(?<!正直)(?<![长成伟正巨高老小])大人(?![物国小有年纪们])/g",
+    "replaceString": "阁下",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

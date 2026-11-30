@@ -1,0 +1,17 @@
+{
+    "id": "a93279d0-5399-4828-a770-5232538cc2fa",
+    "scriptName": "杀得嘞",
+    "findRegex": "/得嘞/g",
+    "replaceString": "好的",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

@@ -1,0 +1,17 @@
+{
+    "id": "8307d5e4-3639-4249-8a04-58486cd124fa",
+    "scriptName": "杀妖孽→邪物",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/妖孽/g",
+    "trimStrings": [],
+    "replaceString": "邪物",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

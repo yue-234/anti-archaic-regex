@@ -1,0 +1,17 @@
+{
+    "id": "44d0971c-2a34-4915-b5e2-d0d4a7603188",
+    "scriptName": "杀补遗",
+    "findRegex": "/补遗/g",
+    "replaceString": "通知",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

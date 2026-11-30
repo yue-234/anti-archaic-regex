@@ -1,0 +1,17 @@
+{
+    "id": "08225fc3-41cd-4ace-b589-298cae20297c",
+    "scriptName": "杀定夺",
+    "findRegex": "/定夺/g",
+    "replaceString": "再做决定",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

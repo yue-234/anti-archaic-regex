@@ -1,0 +1,17 @@
+{
+    "id": "6f6e3ffe-9fdb-485f-988f-c4af66604647",
+    "scriptName": "杀官牒|文牒|路引等→通行证",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/通关文牒|官牒|文牒|通关文书|路引|凭信|过所(?![以有])/g",
+    "trimStrings": [],
+    "replaceString": "通行证",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

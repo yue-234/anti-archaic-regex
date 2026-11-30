@@ -1,0 +1,17 @@
+{
+    "id": "3d0539ae-1175-4df1-bd79-93f7549daafd",
+    "scriptName": "杀您赏的|你赏的→你给我的",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?:您|你)赏的/g",
+    "trimStrings": [],
+    "replaceString": "你给我的",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

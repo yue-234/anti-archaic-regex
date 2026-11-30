@@ -1,0 +1,17 @@
+{
+    "id": "5fe5539e-e864-42f2-b39f-6cbdf950fa5f",
+    "scriptName": "杀归城",
+    "findRegex": "/归城/g",
+    "replaceString": "回城",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

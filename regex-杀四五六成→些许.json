@@ -1,0 +1,17 @@
+{
+    "id": "093781c6-702e-4100-a9ad-259b49b1f7b9",
+    "scriptName": "杀四五六成→些许",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/四成|五成|六成/g",
+    "trimStrings": [],
+    "replaceString": "些许",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

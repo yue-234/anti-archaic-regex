@@ -1,0 +1,17 @@
+{
+  "id": "41635595-01d0-49f2-b78d-ab7c65f154b6",
+  "scriptName": "杀茶盏|茶盅|茶碗→杯子",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/茶[盏盅碗]/g",
+  "trimStrings": [],
+  "replaceString": "杯子",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

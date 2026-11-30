@@ -1,0 +1,17 @@
+{
+    "id": "0410690d-a790-4896-a0bb-ef15e5aff212",
+    "scriptName": "杀日上三竿",
+    "findRegex": "/日上三竿/g",
+    "replaceString": "上午",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

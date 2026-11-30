@@ -1,0 +1,17 @@
+{
+    "id": "a1396806-decb-4227-ba91-40fbe6abddaa",
+    "scriptName": "道友你牛魔酬宾",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(道友)/g",
+    "trimStrings": [],
+    "replaceString": "朋友",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

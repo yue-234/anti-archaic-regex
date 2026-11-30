@@ -1,0 +1,17 @@
+{
+    "id": "6a15c8e3-2f47-4b90-9d16-8c3e57a02fb4",
+    "scriptName": "杀同侪→同学",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/同侪/g",
+    "trimStrings": [],
+    "replaceString": "同学",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

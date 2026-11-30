@@ -1,0 +1,17 @@
+{
+    "id": "58a87b7a-1111-40bc-823a-ff710a894972",
+    "scriptName": "杀丹田|魔力核心",
+    "findRegex": "/丹田/g",
+    "replaceString": "魔力核心",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

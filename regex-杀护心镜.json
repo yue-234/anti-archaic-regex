@@ -1,0 +1,17 @@
+{
+    "id": "e45619f3-3ab2-4c01-8f9e-589b95528939",
+    "scriptName": "杀护心镜",
+    "findRegex": "/护心镜/g",
+    "replaceString": "胸甲",
+    "trimStrings": [],
+    "placement": [
+        2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+}

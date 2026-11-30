@@ -1,0 +1,17 @@
+{
+    "id": "1fb93a22-4817-4ce6-9546-e33387f0b9f1",
+    "scriptName": "杀不日→不久",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/不日(?![本])/g",
+    "trimStrings": [],
+    "replaceString": "不久",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

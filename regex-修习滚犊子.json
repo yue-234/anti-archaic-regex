@@ -1,0 +1,17 @@
+{
+    "id": "18359f1a-b362-412f-8d45-e061f7b0ff4b",
+    "scriptName": "修习滚犊子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(修习)/g",
+    "trimStrings": [],
+    "replaceString": "学习",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}
