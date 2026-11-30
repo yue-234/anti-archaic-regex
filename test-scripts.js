@@ -977,6 +977,20 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   const noOverlap = mod.applyAntiArchaic('戴着厚圆框眼镜的老掌柜正趴在账簿上');
   assert.strictEqual(noOverlap.text, '戴着厚圆框眼镜的老板正趴在账簿上');
 
+  // Git 风格内联红绿 Diff 分片测试
+  const diffSegs = mod.buildInlineDiffSegments(
+    '米莉安的手指刚搭上黄铜门把，在识海深处敲响了脑门。',
+    '米莉安的手指刚搭上金属门把，在意识深处敲响了脑门。'
+  );
+  const replacedSegs = diffSegs.filter(s => s.type === 'replace');
+  assert.strictEqual(replacedSegs.length, 2);
+  assert.strictEqual(replacedSegs[0].oldText, '黄铜');
+  assert.strictEqual(replacedSegs[0].newText, '金属');
+  assert.strictEqual(replacedSegs[1].oldText, '识海');
+  assert.strictEqual(replacedSegs[1].newText, '意识');
+  const delOnlySegs = mod.buildInlineDiffSegments('老老板', '老板');
+  assert.ok(delOnlySegs.some(s => s.type === 'del' && s.oldText === '老'));
+
   // 一键导入壳校验
   const wrapperPath = path.join(REPO_ROOT, '⭐导入这个-古法杀古风酒馆助手脚本.json');
   assert.ok(fs.existsSync(wrapperPath), '应存在酒馆助手一键导入壳 JSON');

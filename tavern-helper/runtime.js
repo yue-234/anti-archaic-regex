@@ -1299,6 +1299,226 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
   };
 }
 
+function lcsDiffTokens(aTokens, bTokens) {
+  const n = aTokens.length;
+  const m = bTokens.length;
+  if (n === 0 && m === 0) return [];
+  if (n === 0) return [{ type: 'ins', text: bTokens.join('') }];
+  if (m === 0) return [{ type: 'del', text: aTokens.join('') }];
+
+  if (n * m > 220000) {
+    // 极端超长无标点差异退回整体替换块，保证 O(1) 延迟不卡顿
+    return [
+      { type: 'del', text: aTokens.join('') },
+      { type: 'ins', text: bTokens.join('') }
+    ];
+  }
+
+  const stride = m + 1;
+  const dp = new Int32Array((n + 1) * stride);
+  for (let i = n - 1; i >= 0; i--) {
+    const row = i * stride;
+    const nextRow = (i + 1) * stride;
+    for (let j = m - 1; j >= 0; j--) {
+      if (aTokens[i] === bTokens[j]) {
+        dp[row + j] = dp[nextRow + j + 1] + 1;
+      } else {
+        const down = dp[nextRow + j];
+        const right = dp[row + j + 1];
+        dp[row + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (aTokens[i] === bTokens[j]) {
+      ops.push({ type: 'same', text: aTokens[i] });
+      i++;
+      j++;
+    } else if (dp[(i + 1) * stride + j] >= dp[i * stride + j + 1]) {
+      ops.push({ type: 'del', text: aTokens[i] });
+      i++;
+    } else {
+      ops.push({ type: 'ins', text: bTokens[j] });
+      j++;
+    }
+  }
+  while (i < n) ops.push({ type: 'del', text: aTokens[i++] });
+  while (j < m) ops.push({ type: 'ins', text: bTokens[j++] });
+  return ops;
+}
+
+function diffShortStrings(a, b) {
+  if (a === b) return a ? [{ type: 'same', text: a }] : [];
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < minLen - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
+
+  const out = [];
+  if (prefix > 0) out.push({ type: 'same', text: a.slice(0, prefix) });
+  const midA = a.slice(prefix, a.length - suffix);
+  const midB = b.slice(prefix, b.length - suffix);
+  if (midA || midB) {
+    if (midA.length * midB.length <= 160000) {
+      out.push(...lcsDiffTokens([...midA], [...midB]));
+    } else {
+      // 超长段落先按标点子句对齐，再对有差异的子句做字符级 Diff
+      const splitRe = /([。！？；，、：…\n]+)/;
+      const aParts = midA.split(splitRe).filter(Boolean);
+      const bParts = midB.split(splitRe).filter(Boolean);
+      const coarse = lcsDiffTokens(aParts, bParts);
+      for (let k = 0; k < coarse.length; k++) {
+        if (coarse[k].type === 'del' && coarse[k + 1] && coarse[k + 1].type === 'ins') {
+          out.push(...lcsDiffTokens([...coarse[k].text], [...coarse[k + 1].text]));
+          k++;
+        } else {
+          out.push(coarse[k]);
+        }
+      }
+    }
+  }
+  if (suffix > 0) out.push({ type: 'same', text: a.slice(a.length - suffix) });
+  return out;
+}
+
+/**
+ * 计算 Git 风格内联红绿 Diff 分片（支持长文高效计算，精确记录原文与新文区间）。
+ * 返回数组元素：{ type: 'same' | 'replace' | 'del' | 'ins', text?, oldText?, newText?, oldStart, oldEnd, newStart, newEnd }
+ */
+export function buildInlineDiffSegments(beforeText, afterText) {
+  const a = String(beforeText ?? '');
+  const b = String(afterText ?? '');
+  if (a === b) {
+    return a ? [{ type: 'same', text: a, oldStart: 0, oldEnd: a.length, newStart: 0, newEnd: b.length }] : [];
+  }
+
+  const aLines = a.split('\n');
+  const bLines = b.split('\n');
+  let rawOps = [];
+
+  if (aLines.length === bLines.length) {
+    for (let i = 0; i < aLines.length; i++) {
+      if (i > 0) rawOps.push({ type: 'same', text: '\n' });
+      rawOps.push(...diffShortStrings(aLines[i], bLines[i]));
+    }
+  } else {
+    rawOps = diffShortStrings(a, b);
+  }
+
+  // 合并相邻同类操作
+  const coalesced = [];
+  for (const op of rawOps) {
+    if (!op.text) continue;
+    const prev = coalesced[coalesced.length - 1];
+    if (prev && prev.type === op.type) {
+      prev.text += op.text;
+    } else {
+      coalesced.push({ type: op.type, text: op.text });
+    }
+  }
+
+  // 中文词级微合并：把“识海→意识 / 术法→法术”这类被单字拆碎的 ins/del + 1字same + del/ins 合并为完整替换块
+  const normalized = [];
+  for (let i = 0; i < coalesced.length; i++) {
+    const aOp = coalesced[i];
+    const bOp = coalesced[i + 1];
+    const cOp = coalesced[i + 2];
+    if (
+      bOp &&
+      cOp &&
+      bOp.type === 'same' &&
+      bOp.text.length === 1 &&
+      !/[\s，。！？；：、,.!?;:()（）\[\]【】<>《》"“”'‘’]/.test(bOp.text) &&
+      ((aOp.type === 'del' && cOp.type === 'ins') || (aOp.type === 'ins' && cOp.type === 'del'))
+    ) {
+      const oldText = aOp.type === 'del' ? aOp.text + bOp.text : bOp.text + cOp.text;
+      const newText = aOp.type === 'ins' ? aOp.text + bOp.text : bOp.text + cOp.text;
+      normalized.push({ type: 'del', text: oldText });
+      normalized.push({ type: 'ins', text: newText });
+      i += 2;
+      continue;
+    }
+    normalized.push(aOp);
+  }
+
+  // 二次合并可能相邻的同类 del/ins
+  const finalOps = [];
+  for (const op of normalized) {
+    const prev = finalOps[finalOps.length - 1];
+    if (prev && prev.type === op.type) prev.text += op.text;
+    else finalOps.push({ type: op.type, text: op.text });
+  }
+
+  const segments = [];
+  let oldPos = 0;
+  let newPos = 0;
+  for (let i = 0; i < finalOps.length; i++) {
+    const cur = finalOps[i];
+    if (cur.type === 'same') {
+      const len = cur.text.length;
+      segments.push({ type: 'same', text: cur.text, oldStart: oldPos, oldEnd: oldPos + len, newStart: newPos, newEnd: newPos + len });
+      oldPos += len;
+      newPos += len;
+    } else if (cur.type === 'del' && finalOps[i + 1] && finalOps[i + 1].type === 'ins') {
+      const next = finalOps[i + 1];
+      segments.push({
+        type: 'replace',
+        oldText: cur.text,
+        newText: next.text,
+        oldStart: oldPos,
+        oldEnd: oldPos + cur.text.length,
+        newStart: newPos,
+        newEnd: newPos + next.text.length
+      });
+      oldPos += cur.text.length;
+      newPos += next.text.length;
+      i++;
+    } else if (cur.type === 'ins' && finalOps[i + 1] && finalOps[i + 1].type === 'del') {
+      const next = finalOps[i + 1];
+      segments.push({
+        type: 'replace',
+        oldText: next.text,
+        newText: cur.text,
+        oldStart: oldPos,
+        oldEnd: oldPos + next.text.length,
+        newStart: newPos,
+        newEnd: newPos + cur.text.length
+      });
+      oldPos += next.text.length;
+      newPos += cur.text.length;
+      i++;
+    } else if (cur.type === 'del') {
+      segments.push({
+        type: 'del',
+        oldText: cur.text,
+        newText: '',
+        oldStart: oldPos,
+        oldEnd: oldPos + cur.text.length,
+        newStart: newPos,
+        newEnd: newPos
+      });
+      oldPos += cur.text.length;
+    } else if (cur.type === 'ins') {
+      segments.push({
+        type: 'ins',
+        oldText: '',
+        newText: cur.text,
+        oldStart: oldPos,
+        oldEnd: oldPos,
+        newStart: newPos,
+        newEnd: newPos + cur.text.length
+      });
+      newPos += cur.text.length;
+    }
+  }
+  return segments;
+}
+
 // ===========================================================================
 // 存储、版本号规范与远端规则库差异检查（静默红点更新机制）
 // ===========================================================================
@@ -2005,6 +2225,9 @@ export function initTavernHelper(customEnv = null) {
     let pendingImportPreview = null;
     let lastSuspects = [];
     let lastAnalysis = null;
+    let loadedDiffBase = null;
+    let lastDiffSegments = [];
+    let mistakePreviewMode = 'auto';
     const armedMap = new Map();
 
     const armTwoStep = (key, btn, defaultText, armedText, onConfirm) => {
@@ -2103,6 +2326,11 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-to { background:#163122; color:#7ee787; padding:1px 5px; border-radius:4px; font-weight:600; }
         #${PANEL_ID} .aa-suspect { background:#3a2b14; color:#ffd875; padding:1px 4px; border-radius:4px; cursor:pointer; border:1px solid #7d5b1f; }
         #${PANEL_ID} .aa-suspect.low { background:#222b36; color:#c9d1d9; border-color:#3a4859; }
+        #${PANEL_ID} .aa-diff-view { white-space:pre-wrap; word-break:break-word; line-height:1.75; max-height:220px; overflow-y:auto; font-size:13px; }
+        #${PANEL_ID} .aa-diff-pair { display:inline; cursor:pointer; border-radius:4px; padding:1px 2px; transition:background 0.12s; }
+        #${PANEL_ID} .aa-diff-pair:hover { outline:1px solid #58a6ff; }
+        #${PANEL_ID} .aa-diff-del { background:rgba(248,81,73,0.22); color:#ffa198; text-decoration:line-through; padding:1px 4px; border-radius:3px; border:1px solid rgba(248,81,73,0.45); }
+        #${PANEL_ID} .aa-diff-ins { background:rgba(63,185,80,0.22); color:#7ee787; text-decoration:none; padding:1px 4px; border-radius:3px; border:1px solid rgba(63,185,80,0.45); margin-left:2px; }
         #${PANEL_ID} .aa-subbox { margin-top:8px; padding:8px 10px; background:#0b1015; border:1px solid #263240; border-radius:6px; }
       </style>
       <div class="aa-box">
@@ -2185,8 +2413,10 @@ export function initTavernHelper(customEnv = null) {
               <div class="aa-row" style="margin-top:8px;">
                 <button type="button" class="aa-btn" data-aa-action="scan-mistake">扫描正文并提示可能原句</button>
                 <button type="button" class="aa-btn primary" data-aa-action="analyze-mistake">分析差异并生成防误杀补丁</button>
+                <button type="button" class="aa-btn sm" data-aa-action="toggle-mistake-view" id="aa-mk-view-toggle" style="display:none;">切换视图</button>
               </div>
-              <div id="aa-mk-preview" class="aa-subbox aa-muted">等待输入正文并点击「扫描正文」...</div>
+              <div id="aa-mk-preview-bar" class="aa-muted" style="margin-top:6px;font-size:11px;"></div>
+              <div id="aa-mk-preview" class="aa-subbox aa-muted aa-diff-view">等待输入正文并点击「一键载入最新 AI 楼层」或「扫描正文」...</div>
               <div id="aa-mk-candidates" class="aa-subbox" style="display:none;"></div>
             </div>
             <div class="aa-item">
@@ -2626,32 +2856,103 @@ export function initTavernHelper(customEnv = null) {
       if (overlay.isConnected) renderUpdateStatus(info);
     };
 
+    const renderInlineDiffHtml = (beforeText, afterText, interactive = false) => {
+      const segs = buildInlineDiffSegments(beforeText, afterText);
+      if (interactive) lastDiffSegments = segs;
+      return segs
+        .map((seg, idx) => {
+          if (seg.type === 'same') return escHtml(seg.text);
+          const delHtml = seg.oldText ? `<del class="aa-diff-del">${escHtml(seg.oldText)}</del>` : '';
+          const insHtml = seg.newText ? `<ins class="aa-diff-ins">${escHtml(seg.newText)}</ins>` : '';
+          if (interactive) {
+            return `<span class="aa-diff-pair" data-aa-action="pick-diff" data-aa-didx="${idx}" title="点击处理此处的替换差异">${delHtml}${insHtml}</span>`;
+          }
+          return `<span class="aa-diff-pair" style="cursor:default;">${delHtml}${insHtml}</span>`;
+        })
+        .join('');
+    };
+
     const renderSuspectPreview = () => {
-      const text = String(overlay.querySelector('#aa-mk-mistaken')?.value || '');
+      const mistaken = String(overlay.querySelector('#aa-mk-mistaken')?.value || '');
+      const expected = String(overlay.querySelector('#aa-mk-expected')?.value || '');
       const box = overlay.querySelector('#aa-mk-preview');
+      const bar = overlay.querySelector('#aa-mk-preview-bar');
+      const toggleBtn = overlay.querySelector('#aa-mk-view-toggle');
       const candBox = overlay.querySelector('#aa-mk-candidates');
       if (candBox) candBox.style.display = 'none';
-      if (!text) {
+      if (!mistaken) {
+        if (bar) bar.textContent = '';
+        if (toggleBtn) toggleBtn.style.display = 'none';
         box.textContent = '请先输入或载入正文。';
         return;
       }
-      lastSuspects = scanSuspectsInText(text, config);
+
+      const hasOriginDiff = Boolean(
+        loadedDiffBase &&
+        loadedDiffBase.replacedText === mistaken &&
+        loadedDiffBase.rawText !== mistaken
+      );
+      const hasEditDiff = Boolean(expected && expected !== mistaken);
+      const canShowDiff = hasOriginDiff || hasEditDiff;
+
+      let effectiveMode = mistakePreviewMode;
+      if (effectiveMode === 'auto') {
+        effectiveMode = canShowDiff ? 'diff' : 'suspect';
+      } else if (effectiveMode === 'diff' && !canShowDiff) {
+        effectiveMode = 'suspect';
+      }
+
+      if (toggleBtn) {
+        if (canShowDiff) {
+          toggleBtn.style.display = '';
+          toggleBtn.textContent = effectiveMode === 'diff' ? '切到：盲猜扫描全部可疑词' : '切到：Git 红绿 Diff 对比';
+        } else {
+          toggleBtn.style.display = 'none';
+        }
+      }
+
+      if (effectiveMode === 'diff') {
+        if (hasEditDiff) {
+          if (bar) {
+            bar.innerHTML = '当前视图：<b>左右正文 Git Diff</b>（<span class="aa-diff-del">红色 = 修改前原文</span>　<span class="aa-diff-ins">绿色 = 修改后结果</span>）';
+          }
+          box.classList.remove('aa-muted');
+          box.innerHTML = renderInlineDiffHtml(mistaken, expected, false);
+          return;
+        }
+        if (hasOriginDiff) {
+          if (bar) {
+            bar.innerHTML = `当前视图：<b>第 #${loadedDiffBase.messageId} 楼真实替换 Git Diff</b>（<span class="aa-diff-del">红色 = AI 原文</span>　<span class="aa-diff-ins">绿色 = 替换后</span>，点击任意红绿块可一键还原或加白名单）`;
+          }
+          box.classList.remove('aa-muted');
+          box.innerHTML = renderInlineDiffHtml(loadedDiffBase.rawText, loadedDiffBase.replacedText, true);
+          return;
+        }
+      }
+
+      if (bar) {
+        bar.textContent = canShowDiff
+          ? '当前视图：可疑替换词盲猜扫描（点右上切换按钮可切回 Git 红绿 Diff）'
+          : '当前视图：可疑替换词扫描（未命中本会话替换原文；在右框修改任意文字后将自动显示 Git 红绿 Diff）';
+      }
+      lastSuspects = scanSuspectsInText(mistaken, config);
       if (lastSuspects.length === 0) {
         box.textContent = '未扫描到高匹配可疑替换词（仍可直接在右侧框手动修正期望文本，再点「分析差异」）。';
         return;
       }
+      box.classList.remove('aa-muted');
       let html = '';
       let cursor = 0;
       lastSuspects.forEach((s, idx) => {
-        if (s.start > cursor) html += escHtml(text.slice(cursor, s.start));
+        if (s.start > cursor) html += escHtml(mistaken.slice(cursor, s.start));
         const cls = s.highSuspicion ? 'aa-suspect' : 'aa-suspect low';
-        html += `<mark class="${cls}" data-aa-action="pick-suspect" data-aa-idx="${idx}">${escHtml(text.slice(s.start, s.end))}</mark>`;
+        html += `<mark class="${cls}" data-aa-action="pick-suspect" data-aa-idx="${idx}">${escHtml(mistaken.slice(s.start, s.end))}</mark>`;
         cursor = s.end;
       });
-      if (cursor < text.length) html += escHtml(text.slice(cursor));
+      if (cursor < mistaken.length) html += escHtml(mistaken.slice(cursor));
       box.innerHTML = html;
       const expEl = overlay.querySelector('#aa-mk-expected');
-      if (expEl && !expEl.value.trim()) expEl.value = text;
+      if (expEl && !expEl.value.trim()) expEl.value = mistaken;
     };
 
     const renderAll = () => {
@@ -2673,6 +2974,16 @@ export function initTavernHelper(customEnv = null) {
     overlay.querySelector('#aa-builtin-filter').addEventListener('change', ev => {
       builtinFilter = ev.target.value || 'all';
       renderBuiltinList();
+    });
+    overlay.querySelector('#aa-mk-expected').addEventListener('input', () => {
+      if (overlay.querySelector('#aa-mk-mistaken')?.value) {
+        mistakePreviewMode = 'auto';
+        renderSuspectPreview();
+      }
+    });
+    overlay.querySelector('#aa-mk-mistaken').addEventListener('input', () => {
+      const val = overlay.querySelector('#aa-mk-mistaken')?.value || '';
+      if (loadedDiffBase && loadedDiffBase.replacedText !== val) loadedDiffBase = null;
     });
     overlay.querySelector('#aa-import-text').addEventListener('input', () => {
       pendingImportPreview = null;
@@ -2752,7 +3063,7 @@ export function initTavernHelper(customEnv = null) {
           outBox.innerHTML = '<div class="aa-muted">未命中任何规则（原样保留）</div>';
         } else {
           outBox.innerHTML = `
-            <div style="color:#7ee787;margin-bottom:6px;word-break:break-all;"><b>替换结果：</b>${escHtml(res.text)}</div>
+            <div style="margin-bottom:6px;line-height:1.7;word-break:break-word;"><b>红绿对比：</b>${renderInlineDiffHtml(sample, res.text, false)}</div>
             <div class="aa-subbox" style="margin-top:0;">${renderDetailsHtml(res.details)}</div>
           `;
         }
@@ -2810,6 +3121,17 @@ export function initTavernHelper(customEnv = null) {
           notify('warning', '未找到可载入的最新 AI 楼层');
           return;
         }
+        const origin = rawOriginMap.get(latest.messageId);
+        if (origin && origin.rawText && origin.rawText !== latest.message) {
+          loadedDiffBase = {
+            messageId: latest.messageId,
+            rawText: origin.rawText,
+            replacedText: latest.message
+          };
+        } else {
+          loadedDiffBase = null;
+        }
+        mistakePreviewMode = 'auto';
         overlay.querySelector('#aa-mk-mistaken').value = latest.message;
         overlay.querySelector('#aa-mk-expected').value = latest.message;
         renderSuspectPreview();
@@ -2818,6 +3140,47 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'scan-mistake') {
         renderSuspectPreview();
+        return;
+      }
+
+      if (action === 'toggle-mistake-view') {
+        const curIsDiff = overlay.querySelector('#aa-mk-view-toggle')?.textContent?.includes('盲猜');
+        mistakePreviewMode = curIsDiff ? 'suspect' : 'diff';
+        renderSuspectPreview();
+        return;
+      }
+
+      if (action === 'pick-diff') {
+        const dIdx = Number(btn.getAttribute('data-aa-didx'));
+        const seg = lastDiffSegments[dIdx];
+        const candBox = overlay.querySelector('#aa-mk-candidates');
+        if (!seg || seg.type === 'same' || !candBox) return;
+        const oldLabel = seg.oldText || '（空）';
+        const newLabel = seg.newText || '（删除）';
+        candBox.style.display = 'block';
+        candBox.innerHTML = `
+          <div style="margin-bottom:6px;">
+            选中真实替换点：<del class="aa-diff-del">${escHtml(oldLabel)}</del> → <ins class="aa-diff-ins">${escHtml(newLabel)}</ins>
+          </div>
+          <div class="aa-row">
+            ${seg.oldText ? `<button type="button" class="aa-btn primary sm" data-aa-action="restore-diff-to-expected" data-aa-didx="${dIdx}">还原「${escHtml(seg.oldText)}」到右框（准备修补规则）</button>` : ''}
+            ${seg.oldText ? `<button type="button" class="aa-btn sm" data-aa-action="quick-whitelist" data-aa-word="${escHtml(seg.oldText)}">+ 直接加白名单「${escHtml(seg.oldText)}」</button>` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      if (action === 'restore-diff-to-expected') {
+        const dIdx = Number(btn.getAttribute('data-aa-didx'));
+        const seg = lastDiffSegments[dIdx];
+        if (!seg || !loadedDiffBase) return;
+        const expEl = overlay.querySelector('#aa-mk-expected');
+        const base = loadedDiffBase.replacedText;
+        const restored = base.slice(0, seg.newStart) + seg.oldText + base.slice(seg.newEnd);
+        expEl.value = restored;
+        mistakePreviewMode = 'diff';
+        renderSuspectPreview();
+        notify('info', `已在右框还原「${seg.oldText}」，点击「分析差异并生成防误杀补丁」即可修补对应规则`);
         return;
       }
 
