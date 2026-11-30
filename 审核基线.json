@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T04:04:15.496Z",
-  "count": 265,
+  "generatedAt": "2026-11-30T05:12:44.997Z",
+  "count": 271,
   "rules": {
     "regex-0个人想看演武.json": {
       "id": "785ffbe6-915d-4274-b08d-0cd958f09337",
@@ -177,7 +177,7 @@
       "scriptName": "古你妈逼",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代])/g",
+      "findRegex": "/(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代里])/g",
       "trimStrings": [],
       "replaceString": "古代",
       "placement": [
@@ -563,6 +563,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀丫鬟→女仆.json": {
+      "id": "89c3ff27-bdf1-4809-a56a-d31fcf541e5f",
+      "scriptName": "杀丫鬟→女仆",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/丫鬟/g",
+      "trimStrings": [],
+      "replaceString": "女仆",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀丹田→魔力核心.json": {
       "id": "58a87b7a-1111-40bc-823a-ff710a894972",
       "scriptName": "杀丹田|魔力核心",
@@ -571,6 +588,23 @@
       "findRegex": "/丹田/g",
       "trimStrings": [],
       "replaceString": "魔力核心",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀丹药_灵丹_辟谷丹→药剂.json": {
+      "id": "5300540c-a92d-483a-ae99-842455f28ddc",
+      "scriptName": "杀丹药|灵丹|辟谷丹→药剂",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?:丹药|灵丹|辟谷丹)/g",
+      "trimStrings": [],
+      "replaceString": "药剂",
       "placement": [
         2
       ],
@@ -670,7 +704,7 @@
       "scriptName": "杀以太|内力|灵气|真气|斗气",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/以太|内力|灵气(?!一动)|真气(?!人|派)|斗气(?!了|话|着|呢)/g",
+      "findRegex": "/以太|内力|灵气(?!一动)|真气(?!人|派)|(?<![跟和与生闹][我你他她]?)斗气(?!了|话|着|呢)/g",
       "trimStrings": [],
       "replaceString": "魔力",
       "placement": [
@@ -1129,7 +1163,7 @@
       "scriptName": "杀卷宗|奏折|折子",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/卷宗|奏折|(?<!火)折子(?!戏)/g",
+      "findRegex": "/卷宗|奏折|(?<!火|存|工资)折子(?!戏)/g",
       "trimStrings": [],
       "replaceString": "文件",
       "placement": [
@@ -1282,7 +1316,7 @@
       "scriptName": "杀回路",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/回路/g",
+      "findRegex": "/(?<!的)回路/g",
       "trimStrings": [],
       "replaceString": "",
       "placement": [
@@ -1608,6 +1642,23 @@
       "findRegex": "/小祖宗/g",
       "trimStrings": [],
       "replaceString": "小家伙",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀少侠→冒险者.json": {
+      "id": "20dda9cd-9f9a-4ba6-a10d-4a2c6c112db7",
+      "scriptName": "杀少侠→冒险者",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/少侠/g",
+      "trimStrings": [],
+      "replaceString": "冒险者",
       "placement": [
         2
       ],
@@ -2421,7 +2472,7 @@
       "scriptName": "杀汉白玉|玉石|玉→水晶（身体部位保留）",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])/g",
+      "findRegex": "/汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手简足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])/g",
       "trimStrings": [],
       "replaceString": "水晶",
       "placement": [
@@ -2594,6 +2645,23 @@
       "findRegex": "/玄铁/g",
       "trimStrings": [],
       "replaceString": "黑铁",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀玉简→卷轴.json": {
+      "id": "cb9aa110-fc29-47e9-b25a-5ed591447da0",
+      "scriptName": "杀玉简→卷轴",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/玉简/g",
+      "trimStrings": [],
+      "replaceString": "卷轴",
       "placement": [
         2
       ],
@@ -2883,6 +2951,23 @@
       "findRegex": "/穿堂风/g",
       "trimStrings": [],
       "replaceString": "风",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀符箓_符印_灵符→符文.json": {
+      "id": "86baac2b-353d-4e34-a010-a571fb2c71c7",
+      "scriptName": "杀符箓|符印|灵符→符文",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?:符箓|符印|灵符)/g",
+      "trimStrings": [],
+      "replaceString": "符文",
       "placement": [
         2
       ],
@@ -3237,7 +3322,7 @@
       "scriptName": "杀乌龙茶|普洱茶等→红茶",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?:乌龙茶|普洱茶|龙井茶|功夫茶|铁观音)/g",
+      "findRegex": "/(?:乌龙茶|普洱茶|龙井茶|雨前龙井|碧螺春|大红袍|功夫茶|铁观音)/g",
       "trimStrings": [],
       "replaceString": "红茶",
       "placement": [
@@ -3407,7 +3492,7 @@
       "scriptName": "杀茶馆|茶楼|茶肆等→咖啡店",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶室|茶座|茶铺)(?:儿)?/g",
+      "findRegex": "/(?<!奶|果|红|绿|花|冰|乌龙|普洱|龙井)(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶室|茶座|茶铺)(?:儿)?/g",
       "trimStrings": [],
       "replaceString": "咖啡店",
       "placement": [
@@ -3444,6 +3529,23 @@
       "findRegex": "/(?<![草中])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
       "trimStrings": [],
       "replaceString": "草药师",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀药杵→研杵.json": {
+      "id": "090d9db2-66a9-478d-9462-3b1fa5d336cd",
+      "scriptName": "杀药杵→研杵",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/药杵/g",
+      "trimStrings": [],
+      "replaceString": "研杵",
       "placement": [
         2
       ],

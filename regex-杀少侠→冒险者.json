@@ -1,0 +1,17 @@
+{
+    "id": "20dda9cd-9f9a-4ba6-a10d-4a2c6c112db7",
+    "scriptName": "杀少侠→冒险者",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/少侠/g",
+    "trimStrings": [],
+    "replaceString": "冒险者",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

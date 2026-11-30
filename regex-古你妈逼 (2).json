@@ -3,7 +3,7 @@
     "scriptName": "古你妈逼",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代])/g",
+    "findRegex": "/(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代里])/g",
     "trimStrings": [],
     "replaceString": "古代",
     "placement": [

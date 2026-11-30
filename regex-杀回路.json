@@ -3,7 +3,7 @@
     "scriptName": "杀回路",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/回路/g",
+    "findRegex": "/(?<!的)回路/g",
     "trimStrings": [],
     "replaceString": "",
     "placement": [

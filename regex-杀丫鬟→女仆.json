@@ -1,0 +1,17 @@
+{
+    "id": "89c3ff27-bdf1-4809-a56a-d31fcf541e5f",
+    "scriptName": "杀丫鬟→女仆",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/丫鬟/g",
+    "trimStrings": [],
+    "replaceString": "女仆",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

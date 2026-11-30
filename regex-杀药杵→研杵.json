@@ -1,0 +1,17 @@
+{
+    "id": "090d9db2-66a9-478d-9462-3b1fa5d336cd",
+    "scriptName": "杀药杵→研杵",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/药杵/g",
+    "trimStrings": [],
+    "replaceString": "研杵",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

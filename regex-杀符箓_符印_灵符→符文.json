@@ -1,0 +1,17 @@
+{
+    "id": "86baac2b-353d-4e34-a010-a571fb2c71c7",
+    "scriptName": "杀符箓|符印|灵符→符文",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?:符箓|符印|灵符)/g",
+    "trimStrings": [],
+    "replaceString": "符文",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

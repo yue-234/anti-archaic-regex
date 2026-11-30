@@ -4,7 +4,7 @@
 
 ## 核心结构
 
-- **规则本体**：根目录下的 `regex-*.json`（265 条），统一遵循 13 个规范字段、`placement: [2]`、`/pattern/g`。
+- **规则本体**：根目录下的 `regex-*.json`（271 条），统一遵循 13 个规范字段、`placement: [2]`、`/pattern/g`。
 - **静态审计与测试工具**：
   - [rules-common.js](rules-common.js)：13 字段校验、UUID 唯一性、空串匹配、完全重复与同正则冲突、`replaceString` 二次命中检查、单轮正逆序引擎。
   - [check-new-rules.js](check-new-rules.js)：对比 [审核基线.json](审核基线.json) 变更并校验全量规则。
@@ -16,7 +16,7 @@
 
 ## 规则改动铁律
 
-1. 每次新增、修改或删除 `regex-*.json` 时，必须在 [test-cases.json](test-cases.json) 中保证 `"__ALL__"` 单轮正序与逆序结果一致，且维持 `265/265`（100%）规则触发覆盖。
+1. 每次新增、修改或删除 `regex-*.json` 时，必须在 [test-cases.json](test-cases.json) 中保证 `"__ALL__"` 单轮正序与逆序结果一致，且维持 `271/271`（100%）规则触发覆盖。
 2. 所有规则改动后必须依次执行：
    - `node test-regex.js`（必须 `0 invalid`、`fail=0`）
    - `node snapshot-rules.js`（同步基线与清单）

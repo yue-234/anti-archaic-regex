@@ -1,0 +1,17 @@
+{
+    "id": "cb9aa110-fc29-47e9-b25a-5ed591447da0",
+    "scriptName": "杀玉简→卷轴",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/玉简/g",
+    "trimStrings": [],
+    "replaceString": "卷轴",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}
