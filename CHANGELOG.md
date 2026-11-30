@@ -15,6 +15,7 @@
 
 ### 修复与优化
 - **修复热更新版本倒退与精准替换记录丢失**：
+  - **彻底根治 CDN `@main` 陈年脏缓存与热加载穿越回旧版**：更新检查在无更高正式 Tag 时优先解析 GitHub `commits/main` 最新不可变 Commit SHA（`gcore` 仅用于不可变 Tag/SHA，回退 `@main` 时强制改走 `cdn.jsdelivr.net` + GitHub Raw）；热加载前新增源码预检验身（`validateHotReloadSource`），先校验 `SCRIPT_VERSION` 存在且不低于当前版本并通过 `Blob` 模块执行，从物理上拦截任何返回史前无版本缓存或旧版代码的 CDN 节点。
   - [build-tavern-helper.js](build-tavern-helper.js) 版本识别在领先于最近正式 Tag 的日常提交中自动标记为 `vX.Y.Z+dev`（正式 Tag 提交保留精确版本号，一键导入壳保持稳定指向正式 Tag）；[tavern-helper/runtime.js](tavern-helper/runtime.js) 的 `parseSemver`/`compareSemver` 与更新检测仅在远端存在严格高于当前版本的正式 Tag 时才指向该 Tag，否则以 `@main` 比对与热加载，并增加热加载前防降级拦截与新版面板自动重开，彻底避免开发版热更新被拉回旧 `v1.0.0`。
   - 精准替换记录（`historyList`）、原文重配基准（`rawOriginMap`）与撤回签名（`revertedSignatures`）新增 `sessionStorage`（带配额自适应降级）与热更新内存接力双层持久化，热加载或刷新页面后仍可查看替换明细、自动回溯原文重配与一键撤回上次替换。
 - **酒馆助手面板现代化 UI 重构**：全面升级为深色玻璃拟态与柔和层次设计——新增品牌徽章顶栏与即时总开关（含 `Esc` 快捷关闭与「已自动保存」状态微标）、内联 SVG 图标的分段胶囊导航、全套现代 Switch 滑动开关（改完即刻自动保存）、可视化白名单胶囊标签（输入回车批量添加、点 `×` 即删）以及柔和聚焦光晕与空状态卡片，同时完整保留 PC 端自适应高度独立滚动与手机端全屏安全区适配。

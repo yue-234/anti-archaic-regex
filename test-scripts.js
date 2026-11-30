@@ -850,7 +850,31 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(evalAhead.hasUpdate, false);
   assert.strictEqual(evalAhead.status, 'ahead');
   assert.strictEqual(evalAhead.targetRef, 'main');
-  assert.ok(evalAhead.moduleUrl.includes('@main/dist/anti-archaic.js'), '开发版不得把热加载目标指回旧 Tag');
+  assert.ok(
+    evalAhead.moduleUrl.includes('cdn.jsdelivr.net') && evalAhead.moduleUrl.includes('@main/dist/anti-archaic.js'),
+    '回退 @main 时应走 cdn.jsdelivr.net 避开 gcore 陈年脏缓存'
+  );
+
+  const evalAheadSha = mod.evaluateUpdateState('v1.0.0+dev', ['v1.0.0'], 'github-tags', null, '92fd21eabcdef');
+  assert.strictEqual(evalAheadSha.targetRef, '92fd21e');
+  assert.ok(evalAheadSha.moduleUrl.includes('gcore.jsdelivr.net') && evalAheadSha.moduleUrl.includes('@92fd21e/dist/anti-archaic.js'));
+
+  // 热加载源码预检验身：拦截史前无 SCRIPT_VERSION 脚本与旧版降级脚本
+  const ancientCheck = mod.validateHotReloadSource('/* ancient */\nfunction initTavernHelper(){}\n'.repeat(60), 'v1.0.0+dev');
+  assert.strictEqual(ancientCheck.ok, false);
+  assert.strictEqual(ancientCheck.reason, 'missing-version');
+  const downgradeCheck = mod.validateHotReloadSource(
+    'export const SCRIPT_VERSION = "v1.0.0";\nfunction initTavernHelper(){}\n'.repeat(60),
+    'v1.0.0+dev'
+  );
+  assert.strictEqual(downgradeCheck.ok, false);
+  assert.strictEqual(downgradeCheck.reason, 'downgrade');
+  const validReloadCheck = mod.validateHotReloadSource(
+    'export const SCRIPT_VERSION = "v1.0.0+dev";\nfunction initTavernHelper(){}\n'.repeat(60),
+    'v1.0.0+dev'
+  );
+  assert.strictEqual(validReloadCheck.ok, true);
+  assert.strictEqual(validReloadCheck.remoteVersion, 'v1.0.0+dev');
 
   const memMap = new Map();
   const fakeStorage = {
@@ -910,11 +934,14 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(upd2.fromCache, true);
   assert.strictEqual(fetchCount, 3);
 
-  // 开发版 v1.0.0+dev 面对旧正式 Tag v1.0.0 时：基线请求必须走 @main，绝不反查 @v1.0.0 误报降级
+  // 开发版 v1.0.0+dev 面对旧正式 Tag v1.0.0 时：优先解析 main 最新不可变 SHA 并拉取基线，绝不读 gcore/@main 陈年脏缓存
   const requestedBaselineUrls = [];
   const devFetch = async url => {
-    if (url.includes('api.github.com')) {
+    if (url.includes('/tags?')) {
       return { ok: true, status: 200, json: async () => [{ name: 'v1.0.0' }] };
+    }
+    if (url.includes('/commits/main')) {
+      return { ok: true, status: 200, json: async () => ({ sha: '92fd21e1234567890abcdef' }) };
     }
     if (url.includes(encodeURIComponent('审核基线.json'))) {
       requestedBaselineUrls.push(url);
@@ -933,8 +960,37 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(updDev.ok, true);
   assert.strictEqual(updDev.hasUpdate, false);
   assert.strictEqual(updDev.status, 'ahead');
-  assert.strictEqual(updDev.targetRef, 'main');
-  assert.ok(requestedBaselineUrls.length > 0 && requestedBaselineUrls[0].includes('@main/'), '开发版基线比对必须请求 @main');
+  assert.strictEqual(updDev.targetRef, '92fd21e');
+  assert.ok(requestedBaselineUrls.length > 0 && requestedBaselineUrls[0].includes('@92fd21e/'), '开发版基线比对必须优先使用不可变 Commit SHA');
+
+  // 若 commits/main 接口失败回退 @main：基线必须跳过 gcore，优先请求 cdn.jsdelivr.net
+  const fallbackMainBaselineUrls = [];
+  const devFallbackFetch = async url => {
+    if (url.includes('/tags?')) {
+      return { ok: true, status: 200, json: async () => [{ name: 'v1.0.0' }] };
+    }
+    if (url.includes('/commits/main')) {
+      throw new Error('rate limit');
+    }
+    if (url.includes(encodeURIComponent('审核基线.json'))) {
+      fallbackMainBaselineUrls.push(url);
+      const localBaseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '审核基线.json'), 'utf8').replace(/^\uFEFF/, ''));
+      return { ok: true, status: 200, json: async () => localBaseline };
+    }
+    throw new Error(`unexpected url: ${url}`);
+  };
+  const updDevFallback = await mod.checkForUpdates({
+    force: true,
+    currentVersion: 'v1.0.0+dev',
+    fetchImpl: devFallbackFetch,
+    storage: fakeStorage,
+    now: 210000
+  });
+  assert.strictEqual(updDevFallback.targetRef, 'main');
+  assert.ok(
+    fallbackMainBaselineUrls.length > 0 && fallbackMainBaselineUrls[0].startsWith('https://cdn.jsdelivr.net/'),
+    '回退 @main 时必须避开 gcore 陈年脏缓存'
+  );
 
   // 5b. 热加载 / 页面刷新后精准替换记录与原文基准持久化校验
   const sessMap = new Map();

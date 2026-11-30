@@ -29,7 +29,7 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
-const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v3';
+const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v4';
 const SESSION_STATE_KEY = 'anti_archaic_helper_session_v1';
 const SESSION_HANDOFF_KEY = '__ANTI_ARCHAIC_HELPER_SESSION__';
 const UPDATE_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1867,15 +1867,56 @@ export function diffRemoteBaseline(remoteBaseline, userConfig = DEFAULT_CONFIG) 
   };
 }
 
-export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags', ruleDiff = null) {
+export function validateHotReloadSource(sourceCode, currentVersion = SCRIPT_VERSION) {
+  const code = typeof sourceCode === 'string' ? sourceCode : '';
+  if (code.length < 1000 || !code.includes('initTavernHelper')) {
+    return {
+      ok: false,
+      reason: 'invalid-source',
+      message: '远端返回内容不是有效的酒馆助手脚本（可能命中错误页或截断），已拦截加载'
+    };
+  }
+  const m = /export\s+const\s+SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(code);
+  if (!m) {
+    return {
+      ok: false,
+      reason: 'missing-version',
+      message: '远端脚本缺少版本标识（命中了 CDN 史前旧缓存），已自动拦截降级'
+    };
+  }
+  const remoteVersion = m[1];
+  if (compareSemver(remoteVersion, currentVersion) < 0) {
+    return {
+      ok: false,
+      reason: 'downgrade',
+      remoteVersion,
+      message: `远端返回旧版本 ${remoteVersion}（低于当前 ${currentVersion}），已自动拦截降级`
+    };
+  }
+  return { ok: true, remoteVersion };
+}
+
+export function evaluateUpdateState(
+  currentVersion,
+  tags,
+  channel = 'github-tags',
+  ruleDiff = null,
+  resolvedMainRef = null
+) {
   const cur = parseSemver(currentVersion);
   const latestVersion = selectLatestTag(tags);
   const repo = VERSION_REPO;
   const cmp = latestVersion ? compareSemver(latestVersion, cur) : -1;
   const hasTagUpdate = Boolean(latestVersion && cmp > 0);
-  // 只有远端存在严格高于当前版本的正式 Tag 时才指向该 Tag，否则指向 main，防止热更新降级回旧 Tag
-  const targetRef = hasTagUpdate ? latestVersion : 'main';
-  const moduleUrl = `https://gcore.jsdelivr.net/gh/${repo}@${targetRef}/dist/anti-archaic.js`;
+  // 只有远端存在严格高于当前版本的正式 Tag 时才指向该 Tag，否则优先指向最新不可变 Commit SHA（回退 main）
+  const safeMainRef =
+    typeof resolvedMainRef === 'string' && /^[0-9a-f]{7,40}$/i.test(resolvedMainRef.trim())
+      ? resolvedMainRef.trim().slice(0, 7)
+      : 'main';
+  const targetRef = hasTagUpdate ? latestVersion : safeMainRef;
+  // gcore.jsdelivr.net 对 mutable 分支 @main 存在严重陈年边缘缓存，@main 回退走 cdn.jsdelivr.net，不可变 Tag/SHA 走 gcore
+  const cdnHost = targetRef === 'main' ? 'cdn.jsdelivr.net' : 'gcore.jsdelivr.net';
+  const moduleUrl = `https://${cdnHost}/gh/${repo}@${targetRef}/dist/anti-archaic.js`;
   const importSnippet = `import '${moduleUrl}'`;
 
   const hasRuleChanges = Boolean(ruleDiff && ruleDiff.hasRuleChanges);
@@ -2038,17 +2079,37 @@ export async function checkForUpdates({
   }
 
   // 拉取远端 审核基线.json 计算精确的新增/修改/删除规则数
-  // 只有远端存在严格更新的正式 Tag 时才比对该 Tag，否则比对 main，避免开发版反查旧 Tag 触发误报和降级
+  // 1) 若远端有严格更新的正式 Tag，使用不可变 Tag；
+  // 2) 否则优先通过 GitHub Commits API 解析 main 最新不可变 Commit SHA，避开 gcore.jsdelivr.net 对 @main 的陈年脏缓存；
+  // 3) 若无法解析 SHA 而回退 @main，跳过 gcore 改走 cdn.jsdelivr.net + GitHub Raw。
   const latestTag = selectLatestTag(tags);
   const curParsed = parseSemver(currentVersion);
   const hasTagUpdate = Boolean(latestTag && compareSemver(latestTag, curParsed) > 0);
-  const targetRef = hasTagUpdate ? latestTag : 'main';
+  let resolvedMainRef = null;
+  if (!hasTagUpdate) {
+    try {
+      const commitData = await fetchJson(`https://api.github.com/repos/${repo}/commits/main`);
+      if (commitData && typeof commitData.sha === 'string' && /^[0-9a-f]{7,40}$/i.test(commitData.sha)) {
+        resolvedMainRef = commitData.sha.slice(0, 7);
+      }
+    } catch {
+      // GitHub API 不可达时静默回退 @main（走 cdn.jsdelivr.net / raw）
+    }
+  }
+  const targetRef = hasTagUpdate ? latestTag : resolvedMainRef || 'main';
   const encodedFile = encodeURIComponent('审核基线.json');
   let remoteBaseline = null;
-  const baselineUrls = [
-    `https://gcore.jsdelivr.net/gh/${repo}@${targetRef}/${encodedFile}`,
-    `https://raw.githubusercontent.com/${repo}/${targetRef}/${encodedFile}`
-  ];
+  const baselineUrls =
+    targetRef === 'main'
+      ? [
+          `https://cdn.jsdelivr.net/gh/${repo}@main/${encodedFile}`,
+          `https://raw.githubusercontent.com/${repo}/main/${encodedFile}`
+        ]
+      : [
+          `https://gcore.jsdelivr.net/gh/${repo}@${targetRef}/${encodedFile}`,
+          `https://cdn.jsdelivr.net/gh/${repo}@${targetRef}/${encodedFile}`,
+          `https://raw.githubusercontent.com/${repo}/${targetRef}/${encodedFile}`
+        ];
   for (const url of baselineUrls) {
     try {
       const data = await fetchJson(url);
@@ -2063,7 +2124,7 @@ export async function checkForUpdates({
 
   const ruleDiff = remoteBaseline ? diffRemoteBaseline(remoteBaseline, userConfig) : null;
   const result = {
-    ...evaluateUpdateState(currentVersion, tags, channel, ruleDiff),
+    ...evaluateUpdateState(currentVersion, tags, channel, ruleDiff, resolvedMainRef),
     fromCache: false,
     checkedAt: now
   };
@@ -3272,7 +3333,12 @@ export function initTavernHelper(customEnv = null) {
       box.innerHTML = `当前脚本：<b>${escHtml(info.currentVersion)}</b> ｜ 远端最新：<b>${latestLabel}</b> ${badgeHtml}${chHtml}${diffLine}`;
 
       if (copyBtn) copyBtn.style.display = info.hasUpdate ? '' : 'none';
-      if (reloadBtn) reloadBtn.style.display = info.hasUpdate ? '' : 'none';
+      if (reloadBtn) {
+        reloadBtn.style.display = info.hasUpdate ? '' : 'none';
+        if (info.hasUpdate) {
+          reloadBtn.textContent = `立即热加载新版（@${info.targetRef || 'main'}）`;
+        }
+      }
       if (diffBtn) {
         diffBtn.style.display = rd && rd.hasRuleChanges ? '' : 'none';
         diffBtn.textContent = expandedRuleDiff ? '收起规则增删改明细' : '展开规则增删改明细';
@@ -4125,20 +4191,75 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'hot-reload-update') {
         if (!lastUpdateInfo || !lastUpdateInfo.moduleUrl) return;
-        const targetRef = lastUpdateInfo.targetRef || '';
-        if (targetRef && targetRef !== 'main' && compareSemver(targetRef, SCRIPT_VERSION) <= 0) {
+        const targetRef = lastUpdateInfo.targetRef || 'main';
+        if (parseSemver(targetRef) && compareSemver(targetRef, SCRIPT_VERSION) <= 0) {
           notify('warning', `目标版本 ${targetRef} 不高于当前版本 ${SCRIPT_VERSION}，已阻止降级热加载`);
           return;
         }
         try {
+          // 先拉取源码做安全验身，杜绝 CDN 返回史前无版本缓存或旧版脚本
+          const candidateUrls = Array.from(
+            new Set([
+              lastUpdateInfo.moduleUrl,
+              `https://cdn.jsdelivr.net/gh/${VERSION_REPO}@${targetRef}/dist/anti-archaic.js`,
+              `https://raw.githubusercontent.com/${VERSION_REPO}/${targetRef}/dist/anti-archaic.js`
+            ])
+          );
+          let verifiedCode = null;
+          let verifiedUrl = null;
+          let lastRejectMsg = '';
+          for (const candidate of candidateUrls) {
+            try {
+              const res = await fetch(`${candidate}?t=${Date.now()}`, { cache: 'no-store' });
+              if (!res || !res.ok) {
+                lastRejectMsg = `HTTP ${res ? res.status : 'ERR'}`;
+                continue;
+              }
+              const code = await res.text();
+              const check = validateHotReloadSource(code, SCRIPT_VERSION);
+              if (check.ok) {
+                verifiedCode = code;
+                verifiedUrl = candidate;
+                break;
+              }
+              lastRejectMsg = check.message;
+            } catch (err) {
+              lastRejectMsg = err && err.message ? err.message : String(err);
+            }
+          }
+          if (!verifiedCode) {
+            notify('warning', `热加载已拦截：${lastRejectMsg || '所有源均未通过新版脚本验身'}`);
+            return;
+          }
+
           persistSessionState();
-          const bustUrl = `${lastUpdateInfo.moduleUrl}?t=${Date.now()}`;
-          await import(bustUrl);
+          let loaded = false;
+          const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+          const URLApi = win?.URL || (typeof URL !== 'undefined' ? URL : null);
+          const BlobCtor = win?.Blob || (typeof Blob !== 'undefined' ? Blob : null);
+          if (URLApi && BlobCtor) {
+            const blobUrl = URLApi.createObjectURL(new BlobCtor([verifiedCode], { type: 'text/javascript' }));
+            try {
+              await import(blobUrl);
+              loaded = true;
+            } catch {
+              // 宿主 CSP 限制 blob: import 时回退直接加载已通过验身的 URL
+            } finally {
+              try {
+                URLApi.revokeObjectURL(blobUrl);
+              } catch {
+                // ignore
+              }
+            }
+          }
+          if (!loaded) {
+            await import(`${verifiedUrl}?t=${Date.now()}`);
+          }
           const nextApi = !customEnv ? g[GLOBAL_KEY] : null;
           if (nextApi && nextApi !== api && typeof nextApi.openPanel === 'function') {
             nextApi.openPanel('io');
           }
-          notify('success', `已热加载最新版（精准替换记录已自动保留；刷新后永久生效请更新脚本 import 行）`);
+          notify('success', `已热加载最新版（@${targetRef}，精准替换记录已自动保留；刷新后永久生效请更新脚本 import 行）`);
         } catch (e) {
           notify('warning', `热加载失败：${e && e.message ? e.message : String(e)}`);
         }
