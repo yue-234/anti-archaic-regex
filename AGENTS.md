@@ -10,6 +10,8 @@
   - [check-new-rules.js](check-new-rules.js)：对比 [审核基线.json](审核基线.json) 变更并校验全量规则。
   - [test-regex.js](test-regex.js) + [test-cases.json](test-cases.json)：全量单轮正逆序回归测试与覆盖率统计。
   - [snapshot-rules.js](snapshot-rules.js)：先跑 `test-regex.js` 门禁，通过后才更新 [审核基线.json](审核基线.json) 与 [已审核规则清单.md](已审核规则清单.md)。
+- **角色卡部署与误杀修补工具**：
+  - [card-lib.js](card-lib.js) + [card-tool.js](card-tool.js) + [card-studio.js](card-studio.js)：一键部署/剔除 PNG (V2/V3) 与 JSON 角色卡中的杀古风正则，并提供长文本复制修改自动定位、生成补丁及回归门禁能力。
 - **规范与决策文档**：[新正则审核指南.md](新正则审核指南.md)、[杀古风正则-误杀风险审查.md](杀古风正则-误杀风险审查.md)。
 
 ## 规则改动铁律
