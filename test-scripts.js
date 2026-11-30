@@ -11,6 +11,8 @@ const http = require('http');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const { buildTavernHelper } = require('./build-tavern-helper');
 
 const { loadRuleFiles, validateRules } = require('./rules-common');
 const {
@@ -602,6 +604,142 @@ test('CLI: card-tool.js 与 card-studio.js 拒绝非法参数，test-regex.js �
 
     execFileSync(process.execPath, [path.join(dir, 'test-regex.js'), '--allow-untested'], { cwd: dir, stdio: 'pipe' });
   });
+});
+
+// ---------------------------------------------------------------------------
+// 6. 酒馆助手单文件脚本构建产物（dist/anti-archaic.js）与运行时模拟测试
+// ---------------------------------------------------------------------------
+test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 失败、安全区/白名单与事件撤回正常', async () => {
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  assert.ok(fs.existsSync(distPath), '缺少产物 dist/anti-archaic.js');
+
+  // 1. 验证构建结果确定性且与当前 dist/anti-archaic.js 字节一致
+  withTempDir(dir => {
+    const tmpOut = path.join(dir, 'anti-archaic.js');
+    const built = buildTavernHelper(REPO_ROOT, tmpOut);
+    assert.strictEqual(built.ruleCount, 293);
+    assert.strictEqual(
+      fs.readFileSync(tmpOut, 'utf8'),
+      fs.readFileSync(distPath, 'utf8'),
+      'dist/anti-archaic.js 与当前 regex-*.json 不同步，请运行 node build-tavern-helper.js'
+    );
+  });
+
+  // 2. 动态 ESM 导入并跑全量 test-cases.json 的 __ALL__ 用例
+  const mod = await import(pathToFileURL(distPath).href);
+  assert.strictEqual(mod.RULE_COUNT, 293);
+  assert.strictEqual(typeof mod.applyAntiArchaic, 'function');
+  assert.strictEqual(globalThis.__ANTI_ARCHAIC_HELPER__, undefined, 'Node 环境下不应自动挂载酒馆助手实例');
+
+  const cases = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'test-cases.json'), 'utf8').replace(/^\uFEFF/, ''));
+  let allCount = 0;
+  for (const [name, target, inp, expected] of cases) {
+    if (target !== '__ALL__') continue;
+    allCount++;
+    const res = mod.applyAntiArchaic(inp, { protectCodeAndTags: false });
+    assert.strictEqual(res.text, expected, `酒馆助手引擎用例失败 [${name}]: 实际=${JSON.stringify(res.text)} 期望=${JSON.stringify(expected)}`);
+  }
+  assert.ok(allCount >= 500, `期望验证大量 __ALL__ 用例，实际: ${allCount}`);
+
+  // 3. 安全区保护、数学比较不误吞、<think> 跳过、白名单、自定义规则
+  const htmlRes = mod.applyAntiArchaic('<div data-role="掌柜">掌柜递来玉佩</div><style>.老夫{}</style>```js\nconst 玉佩=1;\n```');
+  assert.strictEqual(
+    htmlRes.text,
+    '<div data-role="掌柜">老板递来吊坠</div><style>.老夫{}</style>```js\nconst 玉佩=1;\n```'
+  );
+  assert.strictEqual(htmlRes.changed, true);
+
+  const mathRes = mod.applyAntiArchaic('如果 a<b 且老夫说 c>d');
+  assert.strictEqual(mathRes.text, '如果 a<b 且我说 c>d');
+
+  const thinkSkip = mod.applyAntiArchaic('<think>老夫思考玉佩</think>老夫收起玉佩', { skipThinkBlock: true });
+  assert.strictEqual(thinkSkip.text, '<think>老夫思考玉佩</think>我收起吊坠');
+
+  const wlRes = mod.applyAntiArchaic('药膏和玉佩都在老夫手里', { whitelist: ['药膏', '老夫'] });
+  assert.strictEqual(wlRes.text, '药膏和吊坠都在老夫手里');
+
+  const customRes = mod.applyAntiArchaic('拿出九转金丹和炼丹炉', {
+    customRules: [
+      { find: '九转金丹', replace: '高阶魔药', isRegex: false },
+      { find: '/炼丹炉|丹炉/g', replace: '炼金炉', isRegex: true }
+    ]
+  });
+  assert.strictEqual(customRes.text, '拿出高阶魔药和炼金炉');
+
+  // 4. 模拟酒馆助手运行时：仅改 assistant、支持撤回、尊重撤回不复改、支持强制重洗与卸载
+  const messages = [
+    { message_id: 0, role: 'user', message: '老夫来买玉佩' },
+    { message_id: 1, role: 'assistant', message: '掌柜笑着收起玉佩。' }
+  ];
+  const listeners = new Map();
+  const registeredButtons = [];
+  let setCalls = 0;
+
+  const mockEnv = {
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', MESSAGE_SWIPED: 'MESSAGE_SWIPED' },
+    eventOn(evt, fn) {
+      if (!listeners.has(evt)) listeners.set(evt, new Set());
+      listeners.get(evt).add(fn);
+      return { stop: () => listeners.get(evt)?.delete(fn) };
+    },
+    getChatMessages(id) {
+      const idx = id < 0 ? messages.length + id : id;
+      return messages[idx] ? [{ ...messages[idx] }] : [];
+    },
+    setChatMessages(updates) {
+      setCalls++;
+      for (const u of updates) {
+        const m = messages.find(x => x.message_id === u.message_id);
+        if (m) m.message = u.message;
+      }
+    },
+    getLastMessageId: () => messages.length - 1,
+    appendInexistentScriptButtons(btns) {
+      registeredButtons.push(...btns);
+    },
+    getButtonEvent: name => `BTN:${name}`,
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+
+  const emit = async (evt, payload) => {
+    for (const fn of [...(listeners.get(evt) || [])]) {
+      await fn(payload);
+    }
+  };
+
+  const runtime = mod.initTavernHelper(mockEnv);
+  assert.ok(runtime, '模拟环境下应成功初始化 runtime');
+  assert.strictEqual(registeredButtons.length, 1);
+  assert.strictEqual(registeredButtons[0].name, '古法杀古风');
+
+  // 用户消息应被忽略
+  await emit('MESSAGE_RECEIVED', 0);
+  assert.strictEqual(messages[0].message, '老夫来买玉佩');
+  assert.strictEqual(setCalls, 0);
+
+  // AI 消息自动替换并记录历史
+  await emit('MESSAGE_RECEIVED', 1);
+  assert.strictEqual(messages[1].message, '老板笑着收起吊坠。');
+  assert.strictEqual(setCalls, 1);
+  assert.strictEqual(runtime.getHistory().length, 1);
+
+  // 一键撤回恢复原文
+  const rev = await runtime.revertLast();
+  assert.strictEqual(rev.reverted, true);
+  assert.strictEqual(messages[1].message, '掌柜笑着收起玉佩。');
+
+  // 撤回后触发 Swipe 切回同一原文不应被强行改回
+  await emit('MESSAGE_SWIPED', 1);
+  assert.strictEqual(messages[1].message, '掌柜笑着收起玉佩。');
+
+  // 手动强制处理最新 AI 楼层可以再次生效
+  const forced = await runtime.processLatestAssistant();
+  assert.strictEqual(forced.changed, true);
+  assert.strictEqual(messages[1].message, '老板笑着收起吊坠。');
+
+  runtime.destroy();
+  assert.strictEqual((listeners.get('MESSAGE_RECEIVED') || new Set()).size, 0);
 });
 
 (async () => {

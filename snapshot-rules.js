@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { loadRuleFiles, pickBaselineFields, validateRules } = require('./rules-common');
+const { buildTavernHelper } = require('./build-tavern-helper');
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log('用法: node snapshot-rules.js [--skip-tests]');
@@ -78,4 +79,7 @@ files.forEach((f, idx) => {
 });
 
 fs.writeFileSync(path.join(__dirname, '已审核规则清单.md'), mdLines.join('\n') + '\n', 'utf8');
-console.log(`[SNAPSHOT] 已更新 审核基线.json 与 已审核规则清单.md（共 ${baseline.count} 条规则）`);
+const built = buildTavernHelper(__dirname);
+console.log(
+  `[SNAPSHOT] 已更新 审核基线.json、已审核规则清单.md 与 ${path.relative(__dirname, built.outPath)}（共 ${baseline.count} 条规则，${(built.bytes / 1024).toFixed(1)} KB）`
+);
