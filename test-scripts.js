@@ -1076,6 +1076,28 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(conflictPreview.conflicts.length, 1);
   assert.strictEqual(conflictPreview.nextConfig.ruleHistory['杀玉佩→吊坠'][0].replaceString, '本地吊坠');
 
+  // 白话版导入差异翻译校验（环视放行词、茶会放行词、替换词变更与自定义规则）
+  const diffBianshi = mod.describeRuleDiffHuman(
+    { findRegex: '/(?<!方|随)便是/g', replaceString: '就是' },
+    { findRegex: '/(?<!即)(?<!方|随)便是/g', replaceString: '就是' }
+  );
+  assert.ok(diffBianshi.some(line => line.includes('新增放行') && line.includes('即便是')), `期望白话翻译含“新增放行「即便是」”，实际: ${diffBianshi.join(' | ')}`);
+
+  const diffTea = mod.describeRuleDiffHuman(
+    { findRegex: '/茶(?=[宴席会])/g', replaceString: '咖啡' },
+    { findRegex: '/茶(?=[宴席])|(?<!午后|下午)茶(?=会)/g', replaceString: '咖啡' }
+  );
+  assert.ok(diffTea.some(line => line.includes('午后茶会') && line.includes('下午茶会')), `期望识别午后/下午茶会放行，实际: ${diffTea.join(' | ')}`);
+
+  const diffReplace = mod.describeRuleDiffHuman(
+    { findRegex: '/玉佩/g', replaceString: '吊坠' },
+    { findRegex: '/玉佩/g', replaceString: '挂坠' }
+  );
+  assert.ok(diffReplace.some(line => line.includes('替换结果改为') && line.includes('吊坠') && line.includes('挂坠')));
+
+  const humanCustom = mod.describeRuleHuman({ find: '九转金丹', replace: '高阶魔药', isRegex: false });
+  assert.ok(humanCustom.headline.includes('九转金丹') && humanCustom.headline.includes('高阶魔药'));
+
   // 正文可疑词扫描与误杀差异分析补丁
   const suspects = mod.scanSuspectsInText('我今天我面钓了一条鱼');
   assert.ok(suspects.some(s => s.replaceString === '我' && s.candidates.some(c => c.word === '本座')));

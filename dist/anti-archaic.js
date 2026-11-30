@@ -396,6 +396,399 @@ function parseIncomingPayload(rawInput) {
 /**
  * 导入前差异预览：列出新增/覆盖/冲突项，不修改当前配置。
  */
+function splitTopLevelPipe(expr) {
+  const parts = [];
+  let cur = '';
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (ch === '\\' && i + 1 < expr.length) {
+      cur += ch + expr[i + 1];
+      i++;
+      continue;
+    }
+    if (ch === '[' && !inClass) {
+      inClass = true;
+      cur += ch;
+      continue;
+    }
+    if (ch === ']' && inClass) {
+      inClass = false;
+      cur += ch;
+      continue;
+    }
+    if (!inClass) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === '|' && depth === 0) {
+        parts.push(cur);
+        cur = '';
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function expandSimpleExpr(raw, maxItems = 12) {
+  const s = String(raw || '');
+  if (!s) return { items: [], complex: false };
+  const branches = splitTopLevelPipe(s);
+  const out = [];
+  let complex = false;
+
+  const expandSeq = str => {
+    let acc = [''];
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      let units = null;
+      if (ch === '\\' && i + 1 < str.length) {
+        const nxt = str[i + 1];
+        if (/[dDsSwWbBpPk0-9]/.test(nxt)) {
+          complex = true;
+          return [];
+        }
+        units = [nxt];
+        i++;
+      } else if (ch === '[') {
+        let j = i + 1;
+        let cls = '';
+        while (j < str.length && str[j] !== ']') {
+          if (str[j] === '\\' && j + 1 < str.length) {
+            cls += str[j + 1];
+            j += 2;
+          } else {
+            cls += str[j];
+            j++;
+          }
+        }
+        if (j >= str.length || cls.startsWith('^') || cls.includes('-') || !cls) {
+          complex = true;
+          return [];
+        }
+        units = [...cls];
+        i = j;
+      } else if (ch === '(') {
+        let depth = 1;
+        let j = i + 1;
+        let inCls = false;
+        while (j < str.length && depth > 0) {
+          if (str[j] === '\\') {
+            j += 2;
+            continue;
+          }
+          if (str[j] === '[' && !inCls) inCls = true;
+          else if (str[j] === ']' && inCls) inCls = false;
+          else if (!inCls) {
+            if (str[j] === '(') depth++;
+            else if (str[j] === ')') depth--;
+          }
+          j++;
+        }
+        if (depth !== 0) {
+          complex = true;
+          return [];
+        }
+        let inner = str.slice(i + 1, j - 1);
+        if (inner.startsWith('?:')) inner = inner.slice(2);
+        else if (inner.startsWith('?')) {
+          complex = true;
+          return [];
+        }
+        const sub = expandSimpleExpr(inner, maxItems);
+        if (sub.complex || sub.items.length === 0) {
+          complex = true;
+          return [];
+        }
+        units = sub.items;
+        i = j - 1;
+      } else if (/[*+{}.^$]/.test(ch)) {
+        complex = true;
+        return [];
+      } else {
+        units = [ch];
+      }
+
+      const optional = i + 1 < str.length && str[i + 1] === '?';
+      if (optional) i++;
+
+      const nextAcc = [];
+      for (const prefix of acc) {
+        if (optional) nextAcc.push(prefix);
+        for (const u of units) {
+          nextAcc.push(prefix + u);
+          if (nextAcc.length > maxItems) {
+            complex = true;
+            return [];
+          }
+        }
+      }
+      acc = nextAcc;
+    }
+    return acc;
+  };
+
+  for (const br of branches) {
+    const expanded = expandSeq(br);
+    if (complex) return { items: [], complex: true };
+    for (const item of expanded) {
+      if (item && !out.includes(item)) out.push(item);
+      if (out.length > maxItems) return { items: out.slice(0, maxItems), complex: true };
+    }
+  }
+  return { items: out, complex };
+}
+
+function parseHumanRuleInfo(findRaw, replaceRaw = '', isRegex = true) {
+  const replaceStr = typeof replaceRaw === 'string' ? replaceRaw : '';
+  if (!isRegex) {
+    const literal = String(findRaw || '');
+    return {
+      cores: literal ? [literal] : [],
+      exemptions: [],
+      negBehind: [],
+      negAhead: [],
+      replaceString: replaceStr,
+      complex: false
+    };
+  }
+
+  let source = String(findRaw || '').trim();
+  if (source.startsWith('/') && source.lastIndexOf('/') > 0) {
+    source = source.slice(1, source.lastIndexOf('/'));
+  }
+
+  const branches = splitTopLevelPipe(source);
+  const allCores = [];
+  const allExemptions = [];
+  const allNegBehind = [];
+  const allNegAhead = [];
+  let hasComplex = false;
+
+  const pushUnique = (arr, vals) => {
+    for (const v of vals) {
+      if (v && !arr.includes(v)) arr.push(v);
+    }
+  };
+
+  for (const br of branches) {
+    const negBehind = [];
+    const negAhead = [];
+    const posBehind = [];
+    const posAhead = [];
+    let coreBuf = '';
+    let i = 0;
+
+    while (i < br.length) {
+      if (br[i] === '\\' && i + 1 < br.length) {
+        coreBuf += br[i] + br[i + 1];
+        i += 2;
+        continue;
+      }
+      if (br[i] === '(' && br[i + 1] === '?') {
+        const tag = br.slice(i, i + 4);
+        const tag3 = br.slice(i, i + 3);
+        let kind = '';
+        let offset = 0;
+        if (tag === '(?<!') {
+          kind = 'negBehind';
+          offset = 4;
+        } else if (tag === '(?<=') {
+          kind = 'posBehind';
+          offset = 4;
+        } else if (tag3 === '(?!') {
+          kind = 'negAhead';
+          offset = 3;
+        } else if (tag3 === '(?=') {
+          kind = 'posAhead';
+          offset = 3;
+        }
+        if (kind) {
+          let depth = 1;
+          let j = i + offset;
+          let inCls = false;
+          while (j < br.length && depth > 0) {
+            if (br[j] === '\\') {
+              j += 2;
+              continue;
+            }
+            if (br[j] === '[' && !inCls) inCls = true;
+            else if (br[j] === ']' && inCls) inCls = false;
+            else if (!inCls) {
+              if (br[j] === '(') depth++;
+              else if (br[j] === ')') depth--;
+            }
+            j++;
+          }
+          if (depth === 0) {
+            const inner = br.slice(i + offset, j - 1);
+            const exp = expandSimpleExpr(inner, 10);
+            if (exp.complex || exp.items.length === 0) {
+              hasComplex = true;
+            } else {
+              if (kind === 'negBehind') pushUnique(negBehind, exp.items);
+              else if (kind === 'negAhead') pushUnique(negAhead, exp.items);
+              else if (kind === 'posBehind') pushUnique(posBehind, exp.items);
+              else if (kind === 'posAhead') pushUnique(posAhead, exp.items);
+            }
+            i = j;
+            continue;
+          }
+        }
+      }
+      coreBuf += br[i];
+      i++;
+    }
+
+    const coreExp = expandSimpleExpr(coreBuf, 10);
+    if (coreExp.complex) hasComplex = true;
+
+    const effectiveCores = [];
+    if (coreExp.items.length > 0) {
+      if (posBehind.length > 0 || posAhead.length > 0) {
+        const preList = posBehind.length > 0 ? posBehind : [''];
+        const sufList = posAhead.length > 0 ? posAhead : [''];
+        for (const p of preList) {
+          for (const c of coreExp.items) {
+            for (const s of sufList) {
+              pushUnique(effectiveCores, [p + c + s]);
+            }
+          }
+        }
+      } else {
+        pushUnique(effectiveCores, coreExp.items);
+      }
+    }
+
+    pushUnique(allCores, effectiveCores);
+    pushUnique(allNegBehind, negBehind);
+    pushUnique(allNegAhead, negAhead);
+
+    // 组合生成普通人一眼看懂的完整放行词示例（如 (?<!即)便是 -> 即便是，(?<!午后)茶(?=会) -> 午后茶会）
+    if (effectiveCores.length > 0 && effectiveCores.length <= 4) {
+      for (const nb of negBehind) {
+        for (const c of effectiveCores) pushUnique(allExemptions, [nb + c]);
+      }
+      for (const na of negAhead) {
+        for (const c of effectiveCores) pushUnique(allExemptions, [c + na]);
+      }
+    }
+  }
+
+  return {
+    cores: allCores,
+    exemptions: allExemptions,
+    negBehind: allNegBehind,
+    negAhead: allNegAhead,
+    replaceString: replaceStr,
+    complex: hasComplex
+  };
+}
+
+function formatQuotedList(items, maxShow = 6) {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const shown = items.slice(0, maxShow).map(x => `「${x}」`).join('、');
+  return items.length > maxShow ? `${shown} 等 ${items.length} 项` : shown;
+}
+
+/**
+ * 将单条规则（内置或自定义）翻译为普通玩家一眼能看懂的自然语言摘要。
+ */
+export function describeRuleHuman(rule) {
+  if (!rule || typeof rule !== 'object') return { headline: '自定义规则', notes: [] };
+  const findRaw = rule.findRegex ?? rule.find ?? '';
+  const replaceRaw = rule.replaceString ?? rule.replace ?? '';
+  const isRegex = rule.isRegex !== undefined ? Boolean(rule.isRegex) : String(findRaw).startsWith('/');
+  const info = parseHumanRuleInfo(findRaw, replaceRaw, isRegex);
+
+  let headline = '';
+  if (info.cores.length > 0 && info.cores.length <= 6 && !info.complex) {
+    const targetText = formatQuotedList(info.cores, 4);
+    headline = info.replaceString === '' ? `自动删去 ${targetText}` : `把 ${targetText} 替换为「${info.replaceString}」`;
+  } else {
+    headline =
+      info.replaceString === ''
+        ? '按匹配条件自动删去命中的片段'
+        : `按匹配条件将命中片段替换为「${info.replaceString}」`;
+  }
+
+  const notes = [];
+  if (info.exemptions.length > 0) {
+    notes.push(`自动放行 ${formatQuotedList(info.exemptions, 6)}（命中时原样保留，不误杀）`);
+  } else {
+    if (info.negBehind.length > 0) notes.push(`前面紧邻 ${formatQuotedList(info.negBehind, 6)} 时不替换`);
+    if (info.negAhead.length > 0) notes.push(`后面紧邻 ${formatQuotedList(info.negAhead, 6)} 时不替换`);
+  }
+
+  return { headline, notes };
+}
+
+/**
+ * 将「旧规则 → 新规则」的技术正则差异翻译成大白话变更清单（如：新增放行「即便是」、替换结果改为「老板」）。
+ */
+export function describeRuleDiffHuman(oldRule, newRule) {
+  const newInfo = parseHumanRuleInfo(
+    newRule?.findRegex ?? newRule?.find ?? '',
+    newRule?.replaceString ?? newRule?.replace ?? '',
+    true
+  );
+  if (!oldRule) {
+    const desc = describeRuleHuman(newRule);
+    return [desc.headline, ...desc.notes];
+  }
+  const oldInfo = parseHumanRuleInfo(
+    oldRule?.findRegex ?? oldRule?.find ?? '',
+    oldRule?.replaceString ?? oldRule?.replace ?? '',
+    true
+  );
+
+  const changes = [];
+
+  // 1. 放行词（环视排除）增减 —— 误杀修复最常见场景
+  const addedEx = newInfo.exemptions.filter(x => !oldInfo.exemptions.includes(x));
+  const removedEx = oldInfo.exemptions.filter(x => !newInfo.exemptions.includes(x));
+  if (addedEx.length > 0) {
+    changes.push(`新增放行 ${formatQuotedList(addedEx, 6)}（遇到这些词原样保留，不再误杀）`);
+  }
+  if (removedEx.length > 0) {
+    changes.push(`取消放行 ${formatQuotedList(removedEx, 6)}（之后会重新参与替换）`);
+  }
+
+  if (addedEx.length === 0 && removedEx.length === 0) {
+    const addedNB = newInfo.negBehind.filter(x => !oldInfo.negBehind.includes(x));
+    const removedNB = oldInfo.negBehind.filter(x => !newInfo.negBehind.includes(x));
+    const addedNA = newInfo.negAhead.filter(x => !oldInfo.negAhead.includes(x));
+    const removedNA = oldInfo.negAhead.filter(x => !newInfo.negAhead.includes(x));
+    if (addedNB.length > 0) changes.push(`新增前置保护：前面带 ${formatQuotedList(addedNB, 6)} 时不再误杀`);
+    if (removedNB.length > 0) changes.push(`移除前置保护：${formatQuotedList(removedNB, 6)}`);
+    if (addedNA.length > 0) changes.push(`新增后置保护：后面跟 ${formatQuotedList(addedNA, 6)} 时不再误杀`);
+    if (removedNA.length > 0) changes.push(`移除后置保护：${formatQuotedList(removedNA, 6)}`);
+  }
+
+  // 2. 替换目标词变更
+  if (oldInfo.replaceString !== newInfo.replaceString) {
+    const fromLabel = oldInfo.replaceString === '' ? '直接删除' : `「${oldInfo.replaceString}」`;
+    const toLabel = newInfo.replaceString === '' ? '直接删除' : `「${newInfo.replaceString}」`;
+    changes.push(`替换结果改为：${fromLabel} → ${toLabel}`);
+  }
+
+  // 3. 拦截核心词增减
+  if (!oldInfo.complex && !newInfo.complex) {
+    const addedCores = newInfo.cores.filter(x => !oldInfo.cores.includes(x));
+    const removedCores = oldInfo.cores.filter(x => !newInfo.cores.includes(x));
+    if (addedCores.length > 0) changes.push(`新增拦截词：${formatQuotedList(addedCores, 6)}`);
+    if (removedCores.length > 0) changes.push(`不再拦截：${formatQuotedList(removedCores, 6)}`);
+  }
+
+  if (changes.length === 0) {
+    changes.push('调整了规则的匹配条件（点击下方「查看正则细节」可核对具体表达式）');
+  }
+  return changes;
+}
+
 export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge';
   const { sourceKind, incomingPartial } = parseIncomingPayload(rawInput);
@@ -2773,6 +3166,29 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-diff-del { background:rgba(248,113,113,0.2); color:#fca5a5; text-decoration:line-through; padding:1px 5px; border-radius:4px; border:1px solid rgba(248,113,113,0.38); }
         #${PANEL_ID} .aa-diff-ins { background:rgba(52,211,153,0.2); color:#6ee7b7; text-decoration:none; padding:1px 5px; border-radius:4px; border:1px solid rgba(52,211,153,0.38); margin-left:2px; }
         #${PANEL_ID} .aa-subbox { margin-top:8px; padding:10px 12px; background:rgba(7,10,16,0.65); border:1px solid var(--aa-border); border-radius:10px; }
+        #${PANEL_ID} .aa-pv-header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid var(--aa-border); }
+        #${PANEL_ID} .aa-pv-pills { display:flex; flex-wrap:wrap; gap:6px; }
+        #${PANEL_ID} .aa-pv-pill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px; font-size:11.5px; font-weight:600; background:rgba(255,255,255,0.06); color:#dbe5f5; border:1px solid var(--aa-border); }
+        #${PANEL_ID} .aa-pv-pill.add { background:rgba(52,211,153,0.14); color:#6ee7b7; border-color:rgba(52,211,153,0.34); }
+        #${PANEL_ID} .aa-pv-pill.warn { background:rgba(251,191,36,0.14); color:#fde68a; border-color:rgba(251,191,36,0.34); }
+        #${PANEL_ID} .aa-pv-pill.del { background:rgba(248,113,113,0.14); color:#fca5a5; border-color:rgba(248,113,113,0.34); }
+        #${PANEL_ID} .aa-pv-sec { margin-top:12px; }
+        #${PANEL_ID} .aa-pv-sec:first-of-type { margin-top:4px; }
+        #${PANEL_ID} .aa-pv-sec-title { font-size:12.5px; font-weight:700; color:#e6eef9; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+        #${PANEL_ID} .aa-pv-card { background:rgba(255,255,255,0.03); border:1px solid var(--aa-border); border-radius:10px; padding:10px 12px; margin-bottom:7px; }
+        #${PANEL_ID} .aa-pv-card.add { border-left:3px solid #34d399; }
+        #${PANEL_ID} .aa-pv-card.warn { border-left:3px solid #fbbf24; }
+        #${PANEL_ID} .aa-pv-card.del { border-left:3px solid #f87171; }
+        #${PANEL_ID} .aa-pv-line { font-size:13px; color:#f1f5f9; line-height:1.55; margin-top:4px; }
+        #${PANEL_ID} .aa-pv-note { font-size:12px; color:#a5b4cb; line-height:1.5; margin-top:3px; }
+        #${PANEL_ID} .aa-tech-details { margin-top:6px; }
+        #${PANEL_ID} .aa-tech-details summary { cursor:pointer; font-size:11.5px; color:#8b9bb4; user-select:none; list-style:none; display:inline-flex; align-items:center; gap:4px; }
+        #${PANEL_ID} .aa-tech-details summary::-webkit-details-marker { display:none; }
+        #${PANEL_ID} .aa-tech-details summary::before { content:'▸'; font-size:10px; transition:transform 0.15s; }
+        #${PANEL_ID} .aa-tech-details[open] summary::before { transform:rotate(90deg); }
+        #${PANEL_ID} .aa-tech-details summary:hover { color:#cbd5e1; }
+        #${PANEL_ID} .aa-tech-body { margin-top:6px; padding:7px 9px; border-radius:7px; background:rgba(0,0,0,0.32); border:1px solid rgba(255,255,255,0.06); font-size:11.5px; line-height:1.6; word-break:break-all; }
+        #${PANEL_ID} .aa-file-tag { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:12px; background:rgba(91,140,255,0.14); color:#bfdbfe; border:1px solid rgba(91,140,255,0.3); }
         #${PANEL_ID} .aa-empty { padding:16px 12px; text-align:center; color:var(--aa-muted); font-size:12.5px; border:1px dashed rgba(255,255,255,0.1); border-radius:10px; background:rgba(255,255,255,0.015); }
       </style>
       <div class="aa-box">
@@ -2966,22 +3382,29 @@ export function initTavernHelper(customEnv = null) {
             </div>
 
             <div class="aa-item">
-              <div class="aa-sec-title" style="margin-bottom:8px;">导入配置 <span class="aa-muted" style="font-weight:400;">（先逐条预览差异，再二次确认）</span></div>
+              <div class="aa-sec-title" style="margin-bottom:8px;">导入配置 <span class="aa-muted" style="font-weight:400;">（选文件自动生成白话变更清单，确认后再写入）</span></div>
               <div class="aa-row" style="margin-bottom:8px;">
                 <input type="file" id="aa-import-file" accept=".json" style="display:none;" />
-                <button type="button" class="aa-btn" data-aa-action="pick-import-file">选择 .json 文件</button>
+                <button type="button" class="aa-btn primary" data-aa-action="pick-import-file">选择 .json 文件并预览</button>
                 <select id="aa-import-mode" class="aa-select" style="width:auto;">
                   <option value="merge">合并导入（保留现有白名单与自定义规则）</option>
                   <option value="replace">覆盖导入（完全替换为导入配置）</option>
                 </select>
+                <button type="button" class="aa-btn sm" data-aa-action="toggle-import-raw" id="aa-toggle-import-raw">粘贴 / 查看源码</button>
+                <span id="aa-import-file-tag" class="aa-file-tag" style="display:none;"></span>
               </div>
-              <textarea id="aa-import-text" class="aa-textarea mono" rows="4" placeholder="粘贴配置 JSON（同时兼容本地工作台分享补丁），或点上方按钮选择文件..."></textarea>
-              <div class="aa-row" style="margin-top:8px;">
-                <button type="button" class="aa-btn" data-aa-action="import-preview">1. 预览导入差异</button>
-                <button type="button" class="aa-btn primary" data-aa-action="import-confirm" id="aa-import-confirm-btn" disabled>2. 二次确认并应用导入</button>
-                <span id="aa-import-msg" class="aa-muted"></span>
+              <div id="aa-import-raw-wrap" style="display:none;margin-bottom:8px;">
+                <textarea id="aa-import-text" class="aa-textarea mono" rows="4" placeholder="在此粘贴配置 JSON（同时兼容本地工作台分享补丁），粘贴后点击下方「解析并预览差异」..."></textarea>
+                <div class="aa-row" style="margin-top:6px;">
+                  <button type="button" class="aa-btn sm" data-aa-action="import-preview">解析并预览差异</button>
+                  <span class="aa-muted">原始 JSON 源码仅供粘贴或排查，解析后会自动收起。</span>
+                </div>
               </div>
               <div id="aa-import-preview-box" class="aa-subbox" style="display:none;"></div>
+              <div class="aa-row" style="margin-top:10px;">
+                <button type="button" class="aa-btn primary" data-aa-action="import-confirm" id="aa-import-confirm-btn" style="display:none;" disabled>确认并应用以上导入变更</button>
+                <span id="aa-import-msg" class="aa-muted">选择导出文件或分享补丁后，将用清晰的白话展示每项改动，确认无误再应用。</span>
+              </div>
             </div>
 
             <div class="aa-item" style="border-color:rgba(248,113,113,0.28);">
@@ -3531,25 +3954,318 @@ export function initTavernHelper(customEnv = null) {
       const val = overlay.querySelector('#aa-mk-mistaken')?.value || '';
       if (loadedDiffBase && loadedDiffBase.replacedText !== val) loadedDiffBase = null;
     });
+    let loadedImportFileName = '';
+
+    const setImportRawVisible = visible => {
+      const wrap = overlay.querySelector('#aa-import-raw-wrap');
+      const toggleBtn = overlay.querySelector('#aa-toggle-import-raw');
+      if (wrap) wrap.style.display = visible ? 'block' : 'none';
+      if (toggleBtn) toggleBtn.textContent = visible ? '收起源码' : '粘贴 / 查看源码';
+    };
+
+    const runImportPreview = ({ collapseRaw = true, scrollIntoView = true } = {}) => {
+      const rawText = String(overlay.querySelector('#aa-import-text')?.value || '');
+      const mode = overlay.querySelector('#aa-import-mode')?.value === 'replace' ? 'replace' : 'merge';
+      const msgBox = overlay.querySelector('#aa-import-msg');
+      const pvBox = overlay.querySelector('#aa-import-preview-box');
+      const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
+      if (!rawText.trim()) {
+        pendingImportPreview = null;
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.style.display = 'none';
+        }
+        if (pvBox) pvBox.style.display = 'none';
+        if (msgBox) {
+          msgBox.style.color = '#fbbf24';
+          msgBox.textContent = '请先选择 .json 文件，或点击「粘贴 / 查看源码」贴入配置内容。';
+        }
+        return false;
+      }
+
+      try {
+        const pv = previewImportConfigData(rawText, readGeneralDraft(), { mode });
+        pendingImportPreview = pv;
+        if (collapseRaw) setImportRawVisible(false);
+
+        const totalChanges =
+          pv.flagChanges.length +
+          pv.addedWhitelist.length +
+          pv.removedWhitelist.length +
+          pv.addedDisabled.length +
+          pv.removedDisabled.length +
+          pv.overrideChanges.length +
+          pv.removedOverrides.length +
+          pv.addedCustom.length +
+          pv.updatedCustom.length +
+          pv.removedCustom.length;
+
+        const pills = [];
+        if (pv.addedWhitelist.length) pills.push(`<span class="aa-pv-pill add">+ 白名单 ${pv.addedWhitelist.length} 个</span>`);
+        if (pv.removedWhitelist.length) pills.push(`<span class="aa-pv-pill del">- 移除白名单 ${pv.removedWhitelist.length} 个</span>`);
+        if (pv.overrideChanges.length) pills.push(`<span class="aa-pv-pill ${pv.conflicts.length ? 'warn' : 'add'}">调整内置规则 ${pv.overrideChanges.length} 条</span>`);
+        if (pv.removedOverrides.length) pills.push(`<span class="aa-pv-pill del">清空内置改写 ${pv.removedOverrides.length} 条</span>`);
+        if (pv.addedDisabled.length) pills.push(`<span class="aa-pv-pill warn">停用内置规则 ${pv.addedDisabled.length} 条</span>`);
+        if (pv.removedDisabled.length) pills.push(`<span class="aa-pv-pill add">恢复内置规则 ${pv.removedDisabled.length} 条</span>`);
+        if (pv.addedCustom.length) pills.push(`<span class="aa-pv-pill add">+ 自定义规则 ${pv.addedCustom.length} 条</span>`);
+        if (pv.updatedCustom.length) pills.push(`<span class="aa-pv-pill warn">更新自定义 ${pv.updatedCustom.length} 条</span>`);
+        if (pv.removedCustom.length) pills.push(`<span class="aa-pv-pill del">- 移除自定义 ${pv.removedCustom.length} 条</span>`);
+        if (pv.flagChanges.length) pills.push(`<span class="aa-pv-pill">常规开关变动 ${pv.flagChanges.length} 项</span>`);
+
+        const headerHtml = `
+          <div class="aa-pv-header">
+            <div style="font-size:13px;">
+              <b>${pv.sourceKind === 'studio-patch' ? '工作台分享补丁' : '配置文件'}</b>
+              <span class="aa-muted"> · ${mode === 'replace' ? '覆盖模式（以导入为准）' : '合并模式（保留你现有配置）'}</span>
+            </div>
+            <div class="aa-pv-pills">
+              ${pills.length > 0 ? pills.join('') : '<span class="aa-pv-pill add">✓ 与当前配置完全一致</span>'}
+            </div>
+          </div>
+        `;
+
+        const sections = [];
+
+        if (pv.addedWhitelist.length > 0 || pv.removedWhitelist.length > 0) {
+          const chips = [
+            ...pv.addedWhitelist.map(
+              w => `<span class="aa-pv-pill add" style="font-size:12px;">+ ${escHtml(w)}</span>`
+            ),
+            ...pv.removedWhitelist.map(
+              w => `<span class="aa-pv-pill del" style="font-size:12px;text-decoration:line-through;">- ${escHtml(w)}</span>`
+            )
+          ];
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">白名单保护词</div>
+              <div class="aa-pv-card add" style="margin-bottom:0;">
+                <div class="aa-pv-note" style="margin-top:0;margin-bottom:6px;">绿色为新增保护词（命中时原样保留不被替换），红色删除线为覆盖模式将移除的词：</div>
+                <div class="aa-chip-box">${chips.join('')}</div>
+              </div>
+            </div>
+          `);
+        }
+
+        if (pv.overrideChanges.length > 0 || pv.removedOverrides.length > 0) {
+          const cards = [];
+          for (const o of pv.overrideChanges) {
+            const prevObj = o.kind === 'overwrite' ? o.local : o.base;
+            const humanLines = describeRuleDiffHuman(prevObj, o.incoming);
+            const isConflict = o.kind === 'overwrite';
+            const badge = isConflict
+              ? '<span class="aa-badge warn">将覆盖你本地的修改（旧版会自动存入历史栈）</span>'
+              : '<span class="aa-badge ok">改写内置规则</span>';
+            const techLines = [];
+            if (prevObj) {
+              techLines.push(
+                `<div>原规则：<del class="aa-diff-del">${escHtml(prevObj.findRegex)} → ${escHtml(prevObj.replaceString === '' ? '（删除）' : prevObj.replaceString)}</del></div>`
+              );
+            }
+            techLines.push(
+              `<div style="margin-top:3px;">新规则：<ins class="aa-diff-ins">${escHtml(o.incoming.findRegex)} → ${escHtml(o.incoming.replaceString === '' ? '（删除）' : o.incoming.replaceString)}</ins></div>`
+            );
+            cards.push(`
+              <div class="aa-pv-card ${isConflict ? 'warn' : 'add'}">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(o.name)}</b>
+                  ${badge}
+                </div>
+                ${humanLines.map(t => `<div class="aa-pv-line">· ${escHtml(t)}</div>`).join('')}
+                <details class="aa-tech-details">
+                  <summary>查看正则细节</summary>
+                  <div class="aa-tech-body">${techLines.join('')}</div>
+                </details>
+              </div>
+            `);
+          }
+          for (const o of pv.removedOverrides) {
+            cards.push(`
+              <div class="aa-pv-card del">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(o.name)}</b>
+                  <span class="aa-badge off">覆盖模式将恢复为官方默认</span>
+                </div>
+                <div class="aa-pv-line">· 你之前对这条内置规则的本地修改将被清空，恢复出厂默认行为</div>
+                <details class="aa-tech-details">
+                  <summary>查看被清空的本地正则</summary>
+                  <div class="aa-tech-body"><del class="aa-diff-del">${escHtml(o.local.findRegex)} → ${escHtml(o.local.replaceString === '' ? '（删除）' : o.local.replaceString)}</del></div>
+                </details>
+              </div>
+            `);
+          }
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">内置规则调整（${cards.length} 条）</div>
+              ${cards.join('')}
+            </div>
+          `);
+        }
+
+        if (pv.addedCustom.length > 0 || pv.updatedCustom.length > 0 || pv.removedCustom.length > 0) {
+          const cards = [];
+          for (const r of pv.addedCustom) {
+            const desc = describeRuleHuman(r);
+            cards.push(`
+              <div class="aa-pv-card add">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(r.name)}</b>
+                  <div class="aa-row" style="gap:5px;">
+                    <span class="aa-badge ok">新增自定义规则</span>
+                    ${r.enabled ? '' : '<span class="aa-badge off">默认禁用</span>'}
+                  </div>
+                </div>
+                <div class="aa-pv-line">· ${escHtml(desc.headline)}</div>
+                ${desc.notes.map(n => `<div class="aa-pv-note">· ${escHtml(n)}</div>`).join('')}
+                <details class="aa-tech-details">
+                  <summary>查看规则表达式</summary>
+                  <div class="aa-tech-body"><code>${escHtml(r.find)}</code> → <b>${escHtml(r.replace === '' ? '（删除）' : r.replace)}</b></div>
+                </details>
+              </div>
+            `);
+          }
+          for (const u of pv.updatedCustom) {
+            const desc = describeRuleHuman(u.incoming);
+            cards.push(`
+              <div class="aa-pv-card warn">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(u.incoming.name)}</b>
+                  <span class="aa-badge warn">更新已有自定义规则</span>
+                </div>
+                <div class="aa-pv-line">· 名称/状态：<del class="aa-diff-del">${escHtml(u.local.name)}（${u.local.enabled ? '启用' : '停用'}）</del> → <ins class="aa-diff-ins">${escHtml(u.incoming.name)}（${u.incoming.enabled ? '启用' : '停用'}）</ins></div>
+                <div class="aa-pv-note">· 效果：${escHtml(desc.headline)}</div>
+              </div>
+            `);
+          }
+          for (const r of pv.removedCustom) {
+            const desc = describeRuleHuman(r);
+            cards.push(`
+              <div class="aa-pv-card del">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(r.name)}</b>
+                  <span class="aa-badge off">覆盖模式将被移除</span>
+                </div>
+                <div class="aa-pv-line">· ${escHtml(desc.headline)}</div>
+              </div>
+            `);
+          }
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">自定义规则变更（${cards.length} 条）</div>
+              ${cards.join('')}
+            </div>
+          `);
+        }
+
+        if (pv.addedDisabled.length > 0 || pv.removedDisabled.length > 0) {
+          const rows = [
+            ...pv.addedDisabled.map(
+              d => `<div class="aa-pv-line">· <span class="aa-badge warn">停用</span> <b>${escHtml(d)}</b>（导入后这条内置规则不再自动替换）</div>`
+            ),
+            ...pv.removedDisabled.map(
+              d => `<div class="aa-pv-line">· <span class="aa-badge ok">重新启用</span> <b>${escHtml(d)}</b></div>`
+            )
+          ];
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">内置规则开关（${rows.length} 条）</div>
+              <div class="aa-pv-card warn">${rows.join('')}</div>
+            </div>
+          `);
+        }
+
+        if (pv.flagChanges.length > 0) {
+          const rows = pv.flagChanges.map(
+            f =>
+              `<div class="aa-pv-line">· ${escHtml(f.label)}：<del class="aa-diff-del">${f.from ? '开启' : '关闭'}</del> → <ins class="aa-diff-ins">${f.to ? '开启' : '关闭'}</ins></div>`
+          );
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">常规功能开关（${pv.flagChanges.length} 项）</div>
+              <div class="aa-pv-card">${rows.join('')}</div>
+            </div>
+          `);
+        }
+
+        if (sections.length === 0) {
+          sections.push(
+            '<div class="aa-empty" style="margin-top:6px;">这份配置与你当前的本地设置完全一致，没有任何新增、修改或移除项。</div>'
+          );
+        }
+
+        pvBox.style.maxHeight = 'min(46vh, 420px)';
+        pvBox.style.overflowY = 'auto';
+        pvBox.innerHTML = headerHtml + sections.join('');
+        pvBox.style.display = 'block';
+
+        if (confirmBtn) {
+          confirmBtn.style.display = '';
+          confirmBtn.disabled = totalChanges === 0;
+          confirmBtn.textContent =
+            totalChanges > 0 ? `确认并应用以上 ${totalChanges} 项变更` : '配置已完全一致，无需重复导入';
+        }
+        if (msgBox) {
+          msgBox.style.color = totalChanges > 0 ? '#6ee7b7' : '#94a3b8';
+          msgBox.textContent =
+            totalChanges > 0
+              ? '请核对上方清单，确认没问题后点击左侧蓝色按钮生效。'
+              : '没有检测到任何需要更新的内容。';
+        }
+        if (scrollIntoView && typeof pvBox.scrollIntoView === 'function') {
+          pvBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+        return true;
+      } catch (e) {
+        pendingImportPreview = null;
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.style.display = 'none';
+        }
+        if (pvBox) pvBox.style.display = 'none';
+        if (msgBox) {
+          msgBox.style.color = '#ff8b84';
+          msgBox.textContent = e.message;
+        }
+        return false;
+      }
+    };
+
     overlay.querySelector('#aa-import-text').addEventListener('input', () => {
       pendingImportPreview = null;
+      loadedImportFileName = '';
+      const ftag = overlay.querySelector('#aa-import-file-tag');
+      if (ftag) ftag.style.display = 'none';
       const btn = overlay.querySelector('#aa-import-confirm-btn');
-      if (btn) btn.disabled = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.style.display = 'none';
+      }
     });
     overlay.querySelector('#aa-import-mode').addEventListener('change', () => {
-      pendingImportPreview = null;
-      const btn = overlay.querySelector('#aa-import-confirm-btn');
-      if (btn) btn.disabled = true;
+      const hasRaw = String(overlay.querySelector('#aa-import-text')?.value || '').trim().length > 0;
+      if (hasRaw && pendingImportPreview) {
+        runImportPreview({ collapseRaw: false, scrollIntoView: false });
+      } else {
+        pendingImportPreview = null;
+        const btn = overlay.querySelector('#aa-import-confirm-btn');
+        if (btn) {
+          btn.disabled = true;
+          btn.style.display = 'none';
+        }
+      }
     });
     overlay.querySelector('#aa-import-file').addEventListener('change', ev => {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        loadedImportFileName = file.name;
         overlay.querySelector('#aa-import-text').value = String(reader.result || '');
-        pendingImportPreview = null;
-        overlay.querySelector('#aa-import-confirm-btn').disabled = true;
-        overlay.querySelector('#aa-import-msg').textContent = `已加载文件：${file.name}，请先点击「1. 预览导入差异」`;
+        const ftag = overlay.querySelector('#aa-import-file-tag');
+        if (ftag) {
+          ftag.textContent = `已载入：${file.name}`;
+          ftag.style.display = 'inline-flex';
+        }
+        runImportPreview({ collapseRaw: true, scrollIntoView: true });
       };
       reader.readAsText(file, 'utf-8');
       ev.target.value = '';
@@ -4179,10 +4895,12 @@ export function initTavernHelper(customEnv = null) {
             await clip.writeText(snippet);
             notify('success', `已复制最新 import 代码`);
           } else {
+            setImportRawVisible(true);
             overlay.querySelector('#aa-import-text').value = snippet;
             notify('info', '已将新版 import 代码填入下方文本框，可手动复制');
           }
         } catch {
+          setImportRawVisible(true);
           overlay.querySelector('#aa-import-text').value = snippet;
           notify('info', '剪贴板不可用，已将新版 import 代码填入下方文本框');
         }
@@ -4282,10 +5000,12 @@ export function initTavernHelper(customEnv = null) {
             await clip.writeText(text);
             notify('success', '已复制配置 JSON 到剪贴板');
           } else {
+            setImportRawVisible(true);
             overlay.querySelector('#aa-import-text').value = text;
             notify('info', '已将导出 JSON 填入下方文本框，可手动复制');
           }
         } catch {
+          setImportRawVisible(true);
           overlay.querySelector('#aa-import-text').value = text;
           notify('info', '剪贴板不可用，已将导出 JSON 填入下方文本框');
         }
@@ -4297,148 +5017,16 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'toggle-import-raw') {
+        const wrap = overlay.querySelector('#aa-import-raw-wrap');
+        const nextVis = !wrap || wrap.style.display === 'none';
+        setImportRawVisible(nextVis);
+        if (nextVis) overlay.querySelector('#aa-import-text')?.focus?.();
+        return;
+      }
+
       if (action === 'import-preview') {
-        const rawText = String(overlay.querySelector('#aa-import-text')?.value || '');
-        const mode = overlay.querySelector('#aa-import-mode')?.value === 'replace' ? 'replace' : 'merge';
-        const msgBox = overlay.querySelector('#aa-import-msg');
-        const pvBox = overlay.querySelector('#aa-import-preview-box');
-        const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
-        try {
-          const pv = previewImportConfigData(rawText, readGeneralDraft(), { mode });
-          pendingImportPreview = pv;
-          confirmBtn.disabled = false;
-          msgBox.style.color = '#7ee787';
-          msgBox.textContent = '预检通过，请核对下方逐条差异后点击「2. 二次确认并应用导入」';
-
-          const lines = [
-            `<div><b>来源类型：</b>${pv.sourceKind === 'studio-patch' ? '工作台分享补丁 (anti-archaic-patch-v1)' : '酒馆助手配置'} ｜ <b>模式：</b>${mode === 'replace' ? '覆盖导入' : '合并导入'}</div>`,
-            `<div class="aa-muted" style="margin-top:4px;">白名单 +${pv.addedWhitelist.length}${pv.removedWhitelist.length ? ` / -${pv.removedWhitelist.length}` : ''} ｜ 禁用 +${pv.addedDisabled.length}${pv.removedDisabled.length ? ` / -${pv.removedDisabled.length}` : ''} ｜ 内置改写 ${pv.overrideChanges.length}${pv.removedOverrides.length ? ` / -${pv.removedOverrides.length}` : ''} ｜ 自定义 +${pv.addedCustom.length}${pv.updatedCustom.length ? ` / ~${pv.updatedCustom.length}` : ''}${pv.removedCustom.length ? ` / -${pv.removedCustom.length}` : ''}</div>`
-          ];
-
-          const detailBlocks = [];
-
-          if (pv.flagChanges.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;"><b>开关变更（${pv.flagChanges.length}）：</b></div>` +
-                pv.flagChanges
-                  .map(
-                    f =>
-                      `<div class="aa-detail-row" style="padding:4px 0;"><div>${escHtml(f.label)}：<del class="aa-diff-del">${f.from ? '开' : '关'}</del> → <ins class="aa-diff-ins">${f.to ? '开' : '关'}</ins></div></div>`
-                  )
-                  .join('')
-            );
-          }
-
-          if (pv.addedCustom.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#7ee787;"><b>+ 新增自定义规则（${pv.addedCustom.length}）：</b></div>` +
-                pv.addedCustom
-                  .map(
-                    r =>
-                      `<div class="aa-detail-row" style="padding:4px 0;"><div><ins class="aa-diff-ins">+ ${escHtml(r.name)}</ins> <span class="aa-badge">${r.isRegex ? '正则' : '字面量'}</span> <span class="aa-badge ${r.enabled ? 'ok' : 'off'}">${r.enabled ? '启用' : '禁用'}</span><div style="margin-top:2px;"><code>${escHtml(r.find)}</code> → <b>${escHtml(r.replace === '' ? '（删除）' : r.replace)}</b></div></div></div>`
-                  )
-                  .join('')
-            );
-          }
-
-          if (pv.updatedCustom.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#f2cc60;"><b>~ 更新已有自定义规则（${pv.updatedCustom.length}）：</b></div>` +
-                pv.updatedCustom
-                  .map(
-                    u =>
-                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">${escHtml(u.local.name)} (${u.local.enabled ? '启' : '禁'})</del> → <ins class="aa-diff-ins">${escHtml(u.incoming.name)} (${u.incoming.enabled ? '启' : '禁'})</ins> <code>${escHtml(u.incoming.find)}</code></div></div>`
-                  )
-                  .join('')
-            );
-          }
-
-          if (pv.removedCustom.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将移除的本地自定义规则（${pv.removedCustom.length}）：</b></div>` +
-                pv.removedCustom
-                  .map(
-                    r =>
-                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">- ${escHtml(r.name)}</del> <code>${escHtml(r.find)}</code> → <b>${escHtml(r.replace === '' ? '（删除）' : r.replace)}</b></div></div>`
-                  )
-                  .join('')
-            );
-          }
-
-          if (pv.addedWhitelist.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#7ee787;"><b>+ 新增白名单（${pv.addedWhitelist.length}）：</b></div>` +
-                `<div class="aa-row" style="margin-top:4px;">${pv.addedWhitelist.map(w => `<ins class="aa-diff-ins">+ ${escHtml(w)}</ins>`).join('')}</div>`
-            );
-          }
-
-          if (pv.removedWhitelist.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将移除的白名单（${pv.removedWhitelist.length}）：</b></div>` +
-                `<div class="aa-row" style="margin-top:4px;">${pv.removedWhitelist.map(w => `<del class="aa-diff-del">- ${escHtml(w)}</del>`).join('')}</div>`
-            );
-          }
-
-          if (pv.addedDisabled.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#f2cc60;"><b>+ 新增禁用内置规则（${pv.addedDisabled.length}）：</b></div>` +
-                pv.addedDisabled.map(d => `<div class="aa-muted">· 禁用 <b>${escHtml(d)}</b></div>`).join('')
-            );
-          }
-
-          if (pv.removedDisabled.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#7ee787;"><b>↺ 覆盖模式将恢复启用的内置规则（${pv.removedDisabled.length}）：</b></div>` +
-                pv.removedDisabled.map(d => `<div class="aa-muted">· 恢复启用 <b>${escHtml(d)}</b></div>`).join('')
-            );
-          }
-
-          if (pv.overrideChanges.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;"><b>内置规则修改（${pv.overrideChanges.length}${pv.conflicts.length > 0 ? `，含 ${pv.conflicts.length} 条本地冲突，覆盖前自动留存历史` : ''}）：</b></div>` +
-                pv.overrideChanges
-                  .map(o => {
-                    const prevObj = o.kind === 'overwrite' ? o.local : o.base;
-                    const badge = o.kind === 'overwrite' ? '<span class="aa-badge warn">与本地冲突</span>' : '<span class="aa-badge ok">新增改写</span>';
-                    const prevHtml = prevObj
-                      ? `<div class="aa-muted" style="margin-top:2px;">原：<del class="aa-diff-del">${escHtml(prevObj.findRegex)} → ${escHtml(prevObj.replaceString === '' ? '（空）' : prevObj.replaceString)}</del></div>`
-                      : '';
-                    return `<div class="aa-detail-row" style="padding:4px 0;"><div style="width:100%;"><b>${escHtml(o.name)}</b> ${badge}${prevHtml}<div style="margin-top:2px;">新：<ins class="aa-diff-ins">${escHtml(o.incoming.findRegex)} → ${escHtml(o.incoming.replaceString === '' ? '（空）' : o.incoming.replaceString)}</ins></div></div></div>`;
-                  })
-                  .join('')
-            );
-          }
-
-          if (pv.removedOverrides.length > 0) {
-            detailBlocks.push(
-              `<div style="margin-top:8px;color:#ffa198;"><b>- 覆盖模式将清空的本地内置改写（${pv.removedOverrides.length}）：</b></div>` +
-                pv.removedOverrides
-                  .map(
-                    o =>
-                      `<div class="aa-detail-row" style="padding:4px 0;"><div><del class="aa-diff-del">${escHtml(o.name)}：${escHtml(o.local.findRegex)} → ${escHtml(o.local.replaceString === '' ? '（空）' : o.local.replaceString)}</del></div></div>`
-                  )
-                  .join('')
-            );
-          }
-
-          if (detailBlocks.length === 0) {
-            detailBlocks.push('<div class="aa-muted" style="margin-top:8px;">导入配置与你当前本地配置完全一致，无新增、修改或移除项。</div>');
-          }
-
-          pvBox.style.maxHeight = '260px';
-          pvBox.style.overflowY = 'auto';
-          pvBox.innerHTML = lines.join('') + detailBlocks.join('');
-          pvBox.style.display = 'block';
-          if (typeof pvBox.scrollIntoView === 'function') {
-            pvBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          }
-        } catch (e) {
-          pendingImportPreview = null;
-          confirmBtn.disabled = true;
-          pvBox.style.display = 'none';
-          msgBox.style.color = '#ff8b84';
-          msgBox.textContent = e.message;
-        }
+        runImportPreview({ collapseRaw: true, scrollIntoView: true });
         return;
       }
 
@@ -4447,15 +5035,23 @@ export function initTavernHelper(customEnv = null) {
         config = saveConfig(pendingImportPreview.nextConfig);
         const s = pendingImportPreview.summary;
         pendingImportPreview = null;
-        overlay.querySelector('#aa-import-confirm-btn').disabled = true;
+        loadedImportFileName = '';
+        const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.style.display = 'none';
+        }
+        const ftag = overlay.querySelector('#aa-import-file-tag');
+        if (ftag) ftag.style.display = 'none';
+        overlay.querySelector('#aa-import-text').value = '';
         overlay.querySelector('#aa-import-preview-box').style.display = 'none';
         syncGeneralInputs();
         resetCustomForm();
         editingBuiltinName = null;
         renderAll();
         const msgBox = overlay.querySelector('#aa-import-msg');
-        msgBox.style.color = '#7ee787';
-        msgBox.textContent = `导入已生效（白名单 ${s.whitelistCount} ｜ 禁用 ${s.disabledCount} ｜ 改写 ${s.overrideCount} ｜ 自定义 ${s.customRuleCount}）`;
+        msgBox.style.color = '#6ee7b7';
+        msgBox.textContent = `导入已生效（白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
         notify('success', '配置导入成功');
         return;
       }

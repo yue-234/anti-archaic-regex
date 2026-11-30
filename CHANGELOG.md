@@ -14,6 +14,9 @@
 ## [Unreleased]
 
 ### 修复与优化
+- **白话化导入差异预览与零代码交互**：
+  - 导入配置默认收起原始 JSON 源码文本框（提供「粘贴 / 查看源码」按需展开），选择 `.json` 文件后自动触发预览、切换合并/覆盖模式实时刷新，腾出完整空间展示分组卡片式差异清单。
+  - 新增自然语言规则翻译引擎（`describeRuleHuman` / `describeRuleDiffHuman`），自动把晦涩正则翻译为普通玩家一眼看懂的白话变更（如把 `/(?<!即)(?<!方|随)便是/g` 翻译为「新增放行『即便是』（遇到这些词原样保留，不再误杀）」、白名单改用红绿胶囊、常规开关显示「关闭 → 开启」），原始正则默认折叠进「查看正则细节」中按需展开。
 - **修复热更新版本倒退与精准替换记录丢失**：
   - **彻底根治 CDN `@main` 陈年脏缓存与热加载穿越回旧版**：更新检查在无更高正式 Tag 时优先解析 GitHub `commits/main` 最新不可变 Commit SHA（`gcore` 仅用于不可变 Tag/SHA，回退 `@main` 时强制改走 `cdn.jsdelivr.net` + GitHub Raw）；热加载前新增源码预检验身（`validateHotReloadSource`），先校验 `SCRIPT_VERSION` 存在且不低于当前版本并通过 `Blob` 模块执行，从物理上拦截任何返回史前无版本缓存或旧版代码的 CDN 节点。
   - [build-tavern-helper.js](build-tavern-helper.js) 版本识别在领先于最近正式 Tag 的日常提交中自动标记为 `vX.Y.Z+dev`（正式 Tag 提交保留精确版本号，一键导入壳保持稳定指向正式 Tag）；[tavern-helper/runtime.js](tavern-helper/runtime.js) 的 `parseSemver`/`compareSemver` 与更新检测仅在远端存在严格高于当前版本的正式 Tag 时才指向该 Tag，否则以 `@main` 比对与热加载，并增加热加载前防降级拦截与新版面板自动重开，彻底避免开发版热更新被拉回旧 `v1.0.0`。
