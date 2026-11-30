@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T06:49:12.737Z",
+  "generatedAt": "2026-11-30T11:43:12.413Z",
   "count": 293,
   "rules": {
     "regex-0个人想看演武.json": {
@@ -2132,7 +2132,7 @@
       "scriptName": "杀掌柜的|掌柜",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/掌柜的|掌柜/g",
+      "findRegex": "/老?掌柜的|老?掌柜/g",
       "trimStrings": [],
       "replaceString": "老板",
       "placement": [

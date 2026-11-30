@@ -3,7 +3,7 @@
     "scriptName": "杀掌柜的|掌柜",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/掌柜的|掌柜/g",
+    "findRegex": "/老?掌柜的|老?掌柜/g",
     "trimStrings": [],
     "replaceString": "老板",
     "placement": [

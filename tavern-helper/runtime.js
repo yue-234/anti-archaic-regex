@@ -1030,8 +1030,192 @@ function buildExclusionPatchOptions(rule, matchedText, ctxBefore, ctxAfter) {
   return options;
 }
 
+function insertPrefixIntoBranch(branch, prefixPattern) {
+  // 若分支以负向/正向后顾开头，将可选前缀放在后顾断言之后，避免破坏语法
+  const lb = /^((?:\(\?<[=!][^)]*\))+)/.exec(branch);
+  if (lb) {
+    return `${lb[1]}${prefixPattern}${branch.slice(lb[1].length)}`;
+  }
+  return `${prefixPattern}${branch}`;
+}
+
+function insertSuffixIntoBranch(branch, suffixPattern) {
+  const la = /((?:\(\?[=!][^)]*\))+)$/.exec(branch);
+  if (la) {
+    return `${branch.slice(0, branch.length - la[1].length)}${suffixPattern}${la[1]}`;
+  }
+  return `${branch}${suffixPattern}`;
+}
+
+function buildAdjacentSourceSuggestions(oldPart, newPart, ctxBefore, ctxAfter, rules) {
+  if (!oldPart || newPart !== '' || oldPart.length > 2 || !/^[\u4e00-\u9fa5A-Za-z0-9]+$/.test(oldPart)) {
+    return [];
+  }
+  const esc = escapeRegExp(oldPart);
+  const optPat = oldPart.length === 1 ? `${esc}?` : `(?:${esc})?`;
+  const results = [];
+  const seen = new Set();
+
+  for (const r of rules) {
+    if (!r.replaceString) continue;
+    let side = null;
+    if (ctxAfter.startsWith(r.replaceString)) side = 'before';
+    else if (ctxBefore.endsWith(r.replaceString)) side = 'after';
+    if (!side) continue;
+
+    const parsed = parseRulePattern(r.findRegex, true);
+    if (!parsed.ok) continue;
+    const inner = stripBalancedOuterGroup(parsed.source);
+    const branches = splitTopLevelBranches(inner);
+    if (branches.length === 0 || branches.length > 20) continue;
+
+    const nextBranches = branches.map(br => {
+      const trimmed = br.trim();
+      if (side === 'before') {
+        if (trimmed.startsWith(optPat) || trimmed.startsWith(esc)) return trimmed;
+        return insertPrefixIntoBranch(trimmed, optPat);
+      }
+      if (trimmed.endsWith(optPat) || trimmed.endsWith(esc)) return trimmed;
+      return insertSuffixIntoBranch(trimmed, optPat);
+    });
+
+    const nextFindRegex = `/${nextBranches.join('|')}/${parsed.flags}`;
+    if (nextFindRegex === r.findRegex || seen.has(`${r.name}\0${nextFindRegex}`)) continue;
+    const check = parseRulePattern(nextFindRegex, true);
+    if (!check.ok) continue;
+
+    seen.add(`${r.name}\0${nextFindRegex}`);
+    const combinedDisplay = side === 'before' ? `${oldPart}${r.replaceString}` : `${r.replaceString}${oldPart}`;
+    results.push({
+      ruleName: r.name,
+      side,
+      replaceString: r.replaceString,
+      combinedDisplay,
+      label:
+        side === 'before'
+          ? `源头治本：升级「${r.name}」吸收前缀「${oldPart}」（防拼出“${combinedDisplay}”）`
+          : `源头治本：升级「${r.name}」吸收后缀「${oldPart}」（防拼出“${combinedDisplay}”）`,
+      nextFindRegex
+    });
+  }
+  return results;
+}
+
 /**
- * 对比“误杀后的正文”与“用户修正后的期望正文”，定位命中规则并产出排除环视补丁与白名单建议。
+ * 针对未命中现有内置规则的差异，自动结合上下文生成带防误杀约束的自定义规则候选。
+ * 铁律：当 oldPart 为单字或 newPart 为空（删字）时，绝不生成裸单字/裸删空规则。
+ */
+export function buildContextualNewRuleSuggestions(oldPart, newPart, ctxBefore, ctxAfter, rules = []) {
+  if (!oldPart || oldPart === newPart) return [];
+
+  const mistWindow = ctxBefore + oldPart + ctxAfter;
+  const expWindow = ctxBefore + newPart + ctxAfter;
+  const requiresContext = oldPart.length <= 1 || newPart === '';
+
+  const nearPrev2 = (/[\u4e00-\u9fa5A-Za-z0-9]{1,2}$/.exec(ctxBefore) || [''])[0];
+  const nearPrev1 = nearPrev2.slice(-1);
+  let nearNext2 = (/^[\u4e00-\u9fa5A-Za-z0-9]{1,2}/.exec(ctxAfter) || [''])[0];
+  const nearNext1 = nearNext2.slice(0, 1);
+
+  // 若紧跟在后面的是某条内置规则的更长替换词，保留完整词作为后锚点
+  for (const r of rules) {
+    if (r.replaceString && r.replaceString.length > nearNext2.length && r.replaceString.length <= 4 && ctxAfter.startsWith(r.replaceString)) {
+      nearNext2 = r.replaceString;
+    }
+  }
+
+  const suggestions = [];
+  const seen = new Set();
+
+  const addCand = ({ id, label, name, find, replace, isRegex }) => {
+    const key = `${isRegex ? 'R' : 'T'}\0${find}\0${replace}`;
+    if (seen.has(key)) return;
+    const parsed = parseRulePattern(find, isRegex);
+    if (!parsed.ok) return;
+    parsed.re.lastIndex = 0;
+    const out = mistWindow.replace(parsed.re, replace);
+    if (out !== expWindow) return;
+    seen.add(key);
+    suggestions.push({ id, label, name, find, replace, isRegex });
+  };
+
+  const escOld = escapeRegExp(oldPart);
+  const weakParticles = new Set(['的', '了', '着', '在', '是', '也', '就', '都', '还', '很', '把', '被']);
+
+  // 1. 优先后向整词绑定（如 老 + 老板 -> 老老板 → 老板，叠字/修饰词场景零误杀）
+  if (nearNext2) {
+    const wholeFind = `${oldPart}${nearNext2}`;
+    const wholeRep = `${newPart}${nearNext2}`;
+    addCand({
+      id: 'whole-after',
+      label: `推荐 · 整词定向替换（防误杀其他「${oldPart}」）：${wholeFind} → ${wholeRep || '空'}`,
+      name: `${wholeFind}→${wholeRep || '空'}`,
+      find: wholeFind,
+      replace: wholeRep,
+      isRegex: false
+    });
+    addCand({
+      id: 'lookahead',
+      label: `环视限定（仅当紧接「${nearNext2}」时生效）`,
+      name: `仅「${nearNext2}」前：${oldPart}→${newPart || '空'}`,
+      find: `/${escOld}(?=${escapeRegExp(nearNext2)})/g`,
+      replace: newPart,
+      isRegex: true
+    });
+  }
+
+  // 2. 前向整词绑定与正向后顾（避开纯虚词结尾，或在无后向锚点时兜底）
+  if (nearPrev2 && (!weakParticles.has(nearPrev1) || !nearNext2)) {
+    const wholeFind = `${nearPrev2}${oldPart}`;
+    const wholeRep = `${nearPrev2}${newPart}`;
+    addCand({
+      id: 'whole-before',
+      label: `前向整词绑定：${wholeFind} → ${wholeRep || '空'}`,
+      name: `${wholeFind}→${wholeRep || '空'}`,
+      find: wholeFind,
+      replace: wholeRep,
+      isRegex: false
+    });
+    addCand({
+      id: 'lookbehind',
+      label: `环视限定（仅当紧跟「${nearPrev2}」后生效）`,
+      name: `仅「${nearPrev2}」后：${oldPart}→${newPart || '空'}`,
+      find: `/(?<=${escapeRegExp(nearPrev2)})${escOld}/g`,
+      replace: newPart,
+      isRegex: true
+    });
+  }
+
+  // 3. 双边最窄约束（前后各 1 字）
+  if (nearPrev1 && nearNext1) {
+    addCand({
+      id: 'both-lookaround',
+      label: `最窄双边环视（仅「${nearPrev1}…${nearNext1}」之间生效）`,
+      name: `「${nearPrev1}${oldPart}${nearNext1}」局部修正`,
+      find: `/(?<=${escapeRegExp(nearPrev1)})${escOld}(?=${escapeRegExp(nearNext1)})/g`,
+      replace: newPart,
+      isRegex: true
+    });
+  }
+
+  // 4. 仅当非单字且非删空时，才允许直接整词替换（例如新发现的双字古风词）
+  if (!requiresContext) {
+    addCand({
+      id: 'direct-word',
+      label: `全局替换整词：${oldPart} → ${newPart}`,
+      name: `${oldPart}→${newPart}`,
+      find: oldPart,
+      replace: newPart,
+      isRegex: false
+    });
+  }
+
+  return suggestions;
+}
+
+/**
+ * 对比“误杀后的正文”与“用户修正后的期望正文”，定位命中规则并产出排除环视补丁、
+ * 源头拼接治本建议及带安全上下文约束的新规则建议。
  */
 export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFAULT_CONFIG) {
   if (!mistakenText || !expectedText || mistakenText === expectedText) {
@@ -1049,8 +1233,16 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
     suffix++;
   }
 
-  const oldPart = mistakenText.slice(prefix, mistakenText.length - suffix);
+  let oldPart = mistakenText.slice(prefix, mistakenText.length - suffix);
   const newPart = expectedText.slice(prefix, expectedText.length - suffix);
+  // 若用户删除了叠字中的一个（如“老老板→老板”），公共前缀会贪心吃掉前一个相同字导致错位，向左对齐到叠字首位
+  if (newPart === '' && oldPart.length > 0) {
+    while (prefix >= oldPart.length && mistakenText.slice(prefix - oldPart.length, prefix) === oldPart) {
+      prefix -= oldPart.length;
+      suffix += oldPart.length;
+    }
+    oldPart = mistakenText.slice(prefix, mistakenText.length - suffix);
+  }
   const ctxBefore = expectedText.slice(Math.max(0, prefix - 10), prefix);
   const ctxAfter = expectedText.slice(expectedText.length - suffix, Math.min(expectedText.length, expectedText.length - suffix + 10));
   const fullWindow = ctxBefore + newPart + ctxAfter;
@@ -1059,33 +1251,38 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
 
   const rules = getEffectiveBuiltinList(userConfig);
   const hitRules = [];
-  for (const r of rules) {
-    r.re.lastIndex = 0;
-    let m;
-    while ((m = r.re.exec(fullWindow)) !== null) {
-      if (m[0] === '') {
-        r.re.lastIndex++;
-        continue;
-      }
-      const mStart = m.index;
-      const mEnd = m.index + m[0].length;
-      if (mEnd > partStart && mStart < partEnd) {
-        const beforeSlice = fullWindow.slice(0, mStart);
-        const afterSlice = fullWindow.slice(mEnd);
-        const suggestions = buildExclusionPatchOptions(r, m[0], beforeSlice, afterSlice);
-        hitRules.push({
-          ruleName: r.name,
-          file: r.file,
-          findRegex: r.findRegex,
-          replaceString: r.replaceString,
-          matchedText: m[0],
-          whitelistCandidate: `${beforeSlice.slice(-1)}${m[0]}${afterSlice.slice(0, 1)}`.trim() || m[0],
-          suggestions
-        });
-        break;
+  if (newPart) {
+    for (const r of rules) {
+      r.re.lastIndex = 0;
+      let m;
+      while ((m = r.re.exec(fullWindow)) !== null) {
+        if (m[0] === '') {
+          r.re.lastIndex++;
+          continue;
+        }
+        const mStart = m.index;
+        const mEnd = m.index + m[0].length;
+        if (mEnd > partStart && mStart < partEnd) {
+          const beforeSlice = fullWindow.slice(0, mStart);
+          const afterSlice = fullWindow.slice(mEnd);
+          const suggestions = buildExclusionPatchOptions(r, m[0], beforeSlice, afterSlice);
+          hitRules.push({
+            ruleName: r.name,
+            file: r.file,
+            findRegex: r.findRegex,
+            replaceString: r.replaceString,
+            matchedText: m[0],
+            whitelistCandidate: `${beforeSlice.slice(-1)}${m[0]}${afterSlice.slice(0, 1)}`.trim() || m[0],
+            suggestions
+          });
+          break;
+        }
       }
     }
   }
+
+  const adjacentSourceRules = buildAdjacentSourceSuggestions(oldPart, newPart, ctxBefore, ctxAfter, rules);
+  const newRuleSuggestions = buildContextualNewRuleSuggestions(oldPart, newPart, ctxBefore, ctxAfter, rules);
 
   return {
     hunks: [
@@ -1094,7 +1291,9 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
         newPart,
         ctxBefore,
         ctxAfter,
-        hitRules
+        hitRules,
+        adjacentSourceRules,
+        newRuleSuggestions
       }
     ]
   };
@@ -2672,37 +2871,104 @@ export function initTavernHelper(customEnv = null) {
           return;
         }
         const hunk = lastAnalysis.hunks[0];
-        if (!hunk.hitRules.length) {
-          outBox.innerHTML = `<div class="aa-muted">差异：<code>${escHtml(hunk.oldPart)}</code> → <code>${escHtml(hunk.newPart)}</code>，未定位到当前启用的内置规则（可能是自定义规则或此前已被禁用）。</div>`;
-          return;
-        }
-        outBox.innerHTML = hunk.hitRules
-          .map(
-            (hr, rIdx) => `
-          <div class="aa-subbox">
-            <div style="margin-bottom:6px;">
-              命中规则：<b>${escHtml(hr.ruleName)}</b>
-              <span class="aa-from">${escHtml(hr.matchedText)}</span> → <span class="aa-to">${escHtml(hr.replaceString || '空')}</span>
-            </div>
-            <div class="aa-row" style="margin-bottom:6px;">
-              <button type="button" class="aa-btn sm" data-aa-action="quick-whitelist" data-aa-word="${escHtml(hr.whitelistCandidate)}">直接加白名单「${escHtml(hr.whitelistCandidate)}」</button>
-              <button type="button" class="aa-btn sm" data-aa-action="jump-builtin" data-aa-name="${escHtml(hr.ruleName)}">跳去手动编辑规则</button>
-            </div>
-            ${hr.suggestions
+        const blocks = [];
+
+        if (hunk.hitRules.length > 0) {
+          blocks.push(
+            hunk.hitRules
               .map(
-                (s, sIdx) => `
-              <div class="aa-row" style="justify-content:space-between;padding:4px 0;border-top:1px solid #1e2833;">
-                <div style="flex:1;min-width:220px;">
-                  <div>${escHtml(s.label)}</div>
-                  <code>${escHtml(s.nextFindRegex)}</code>
+                (hr, rIdx) => `
+              <div class="aa-subbox">
+                <div style="margin-bottom:6px;">
+                  命中规则：<b>${escHtml(hr.ruleName)}</b>
+                  <span class="aa-from">${escHtml(hr.matchedText)}</span> → <span class="aa-to">${escHtml(hr.replaceString || '空')}</span>
                 </div>
-                <button type="button" class="aa-btn primary sm" data-aa-action="apply-mistake-patch" data-aa-ridx="${rIdx}" data-aa-sidx="${sIdx}">应用此补丁</button>
+                <div class="aa-row" style="margin-bottom:6px;">
+                  <button type="button" class="aa-btn sm" data-aa-action="quick-whitelist" data-aa-word="${escHtml(hr.whitelistCandidate)}">直接加白名单「${escHtml(hr.whitelistCandidate)}」</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="jump-builtin" data-aa-name="${escHtml(hr.ruleName)}">跳去手动编辑规则</button>
+                </div>
+                ${hr.suggestions
+                  .map(
+                    (s, sIdx) => `
+                  <div class="aa-row" style="justify-content:space-between;padding:4px 0;border-top:1px solid #1e2833;">
+                    <div style="flex:1;min-width:220px;">
+                      <div>${escHtml(s.label)}</div>
+                      <code>${escHtml(s.nextFindRegex)}</code>
+                    </div>
+                    <button type="button" class="aa-btn primary sm" data-aa-action="apply-mistake-patch" data-aa-ridx="${rIdx}" data-aa-sidx="${sIdx}">应用此补丁</button>
+                  </div>`
+                  )
+                  .join('')}
               </div>`
               )
-              .join('')}
-          </div>`
-          )
-          .join('');
+              .join('')
+          );
+        }
+
+        if (hunk.adjacentSourceRules && hunk.adjacentSourceRules.length > 0) {
+          blocks.push(`
+            <div class="aa-subbox" style="border-color:#6c511d;">
+              <div style="margin-bottom:6px;color:#f2cc60;"><b>检测到源头规则拼接叠字 / 畸变：</b></div>
+              ${hunk.adjacentSourceRules
+                .map(
+                  (sr, srIdx) => `
+                <div class="aa-row" style="justify-content:space-between;padding:4px 0;border-top:1px solid #1e2833;">
+                  <div style="flex:1;min-width:220px;">
+                    <div>${escHtml(sr.label)}</div>
+                    <code>${escHtml(sr.nextFindRegex)}</code> → <b>${escHtml(sr.replaceString)}</b>
+                  </div>
+                  <button type="button" class="aa-btn primary sm" data-aa-action="apply-source-patch" data-aa-sridx="${srIdx}">一键升级源头规则</button>
+                </div>`
+                )
+                .join('')}
+            </div>
+          `);
+        }
+
+        if (!hunk.hitRules.length) {
+          const sugList = hunk.newRuleSuggestions || [];
+          const firstSug = sugList[0] || null;
+          blocks.push(`
+            <div class="aa-subbox">
+              <div style="margin-bottom:6px;">
+                差异：<span class="aa-from">${escHtml(hunk.oldPart || '(空)')}</span> → <span class="aa-to">${escHtml(hunk.newPart || '（删除）')}</span>
+                <span class="aa-muted" style="margin-left:6px;">未直接命中现有内置规则，已自动补全防误杀上下文生成新规则方案：</span>
+              </div>
+              ${
+                sugList.length > 0
+                  ? sugList
+                      .map(
+                        (s, idx) => `
+                    <div class="aa-row" style="justify-content:space-between;padding:5px 0;border-top:1px solid #1e2833;">
+                      <div style="flex:1;min-width:220px;">
+                        <div>${escHtml(s.label)} <span class="aa-badge">${s.isRegex ? '正则' : '整词'}</span></div>
+                        <code>${escHtml(s.find)}</code> → <b>${escHtml(s.replace === '' ? '（删除）' : s.replace)}</b>
+                      </div>
+                      <button type="button" class="aa-btn primary sm" data-aa-action="add-suggested-custom" data-aa-nidx="${idx}">添加为自定义规则</button>
+                    </div>`
+                      )
+                      .join('')
+                  : '<div class="aa-muted">缺少足够上下文字符以安全自动生成规则，请在下方手动微调（建议至少绑定 2 个上下文字符防止误杀）。</div>'
+              }
+              <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e2833;">
+                <div class="aa-muted" style="margin-bottom:4px;">或微调后手动添加为自定义规则：</div>
+                <div class="aa-grid-2" style="margin-bottom:6px;">
+                  <input id="aa-mk-custom-find" class="aa-input" type="text" value="${escHtml(firstSug ? firstSug.find : '')}" placeholder="匹配词或 /正则/g" />
+                  <input id="aa-mk-custom-rep" class="aa-input" type="text" value="${escHtml(firstSug ? firstSug.replace : hunk.newPart)}" placeholder="替换词（留空为删除）" />
+                </div>
+                <div class="aa-row">
+                  <label style="display:flex;gap:5px;align-items:center;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="aa-mk-custom-regex" ${firstSug && firstSug.isRegex ? 'checked' : ''} /> 正则模式
+                  </label>
+                  <button type="button" class="aa-btn sm primary" data-aa-action="add-manual-mistake-custom">确认添加到自定义规则</button>
+                  <span id="aa-mk-custom-err" class="aa-muted" style="color:#ff8b84;"></span>
+                </div>
+              </div>
+            </div>
+          `);
+        }
+
+        outBox.innerHTML = blocks.join('');
         return;
       }
 
@@ -2721,6 +2987,80 @@ export function initTavernHelper(customEnv = null) {
         } catch (e) {
           notify('warning', e.message);
         }
+        return;
+      }
+
+      if (action === 'apply-source-patch') {
+        const srIdx = Number(btn.getAttribute('data-aa-sridx'));
+        const sr = lastAnalysis?.hunks?.[0]?.adjacentSourceRules?.[srIdx];
+        if (!sr) return;
+        try {
+          config = saveConfig(
+            applyBuiltinOverrideWithHistory(config, sr.ruleName, sr.nextFindRegex, sr.replaceString, `防拼接叠字:${sr.combinedDisplay}`)
+          );
+          renderAll();
+          notify('success', `已升级源头规则「${sr.ruleName}」并留存历史（点重配最新 AI 楼层立即生效）`);
+        } catch (e) {
+          notify('warning', e.message);
+        }
+        return;
+      }
+
+      if (action === 'add-suggested-custom') {
+        const nIdx = Number(btn.getAttribute('data-aa-nidx'));
+        const sug = lastAnalysis?.hunks?.[0]?.newRuleSuggestions?.[nIdx];
+        if (!sug) return;
+        const dup = config.customRules.some(
+          r => r.find === sug.find && r.replace === sug.replace && Boolean(r.isRegex) === Boolean(sug.isRegex)
+        );
+        if (dup) {
+          notify('info', `自定义规则「${sug.name}」已存在`);
+          return;
+        }
+        const nextList = [
+          {
+            id: makeRuleId(config.customRules.length),
+            name: sug.name,
+            find: sug.find,
+            replace: sug.replace,
+            isRegex: Boolean(sug.isRegex),
+            enabled: true
+          },
+          ...config.customRules
+        ];
+        config = saveConfig({ ...config, customRules: nextList });
+        renderAll();
+        notify('success', `已添加防误杀自定义规则「${sug.name}」（点重配最新 AI 楼层立即生效）`);
+        return;
+      }
+
+      if (action === 'add-manual-mistake-custom') {
+        const find = String(overlay.querySelector('#aa-mk-custom-find')?.value || '').trim();
+        const replace = String(overlay.querySelector('#aa-mk-custom-rep')?.value ?? '');
+        const looksLikeLiteral = find.startsWith('/') && find.lastIndexOf('/') > 0;
+        const isRegex = Boolean(overlay.querySelector('#aa-mk-custom-regex')?.checked) || looksLikeLiteral;
+        const errBox = overlay.querySelector('#aa-mk-custom-err');
+        const parsed = parseRulePattern(find, isRegex);
+        if (!parsed.ok) {
+          if (errBox) errBox.textContent = parsed.error;
+          return;
+        }
+        if (errBox) errBox.textContent = '';
+        const name = `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`;
+        const nextList = [
+          {
+            id: makeRuleId(config.customRules.length),
+            name,
+            find,
+            replace,
+            isRegex,
+            enabled: true
+          },
+          ...config.customRules
+        ];
+        config = saveConfig({ ...config, customRules: nextList });
+        renderAll();
+        notify('success', `已添加自定义规则「${name}」`);
         return;
       }
 

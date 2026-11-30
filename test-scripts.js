@@ -945,6 +945,38 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(diffAna.hunks.length, 1);
   assert.ok(diffAna.hunks[0].hitRules.some(h => h.ruleName === '杀玉佩→吊坠' && h.suggestions.length > 0));
 
+  // 未命中内置规则时的“老老板→老板”防误杀语境新规则生成 + 源头拼接规则联动
+  const overlapAna = mod.analyzeMistakeDiff(
+    '一个戴着厚圆框眼镜的老老板正趴在账簿上',
+    '一个戴着厚圆框眼镜的老板正趴在账簿上',
+    { ruleOverrides: { '杀掌柜的|掌柜': { findRegex: '/掌柜的|掌柜/g', replaceString: '老板' } } }
+  );
+  const ovHunk = overlapAna.hunks[0];
+  assert.strictEqual(ovHunk.oldPart, '老');
+  assert.strictEqual(ovHunk.newPart, '');
+  assert.strictEqual(ovHunk.hitRules.length, 0);
+  // 绝不能生成裸单字删空规则
+  assert.strictEqual(ovHunk.newRuleSuggestions.some(s => s.find === '老' || s.find === '/老/g'), false);
+  // 应自动生成整词“老老板→老板”与前瞻“/老(?=老板)/g→空”
+  const wholeSug = ovHunk.newRuleSuggestions.find(s => s.find === '老老板' && s.replace === '老板');
+  const laSug = ovHunk.newRuleSuggestions.find(s => s.find === '/老(?=老板)/g' && s.replace === '');
+  assert.ok(wholeSug, '应自动生成整词定向规则 老老板→老板');
+  assert.ok(laSug, '应自动生成前瞻限定正则 /老(?=老板)/g→空');
+  // 验证生成的安全规则不会误杀其他含“老”词
+  const safeCheck = mod.applyAntiArchaic('老先生和老师正在找老老板谈事', {
+    customRules: [{ id: 't-safe', name: laSug.name, find: laSug.find, replace: laSug.replace, isRegex: true, enabled: true }]
+  });
+  assert.strictEqual(safeCheck.text, '老先生和老师正在找老板谈事');
+  // 应检测到源头拼接规则并建议升级为 /老?掌柜的|老?掌柜/g
+  assert.ok(
+    ovHunk.adjacentSourceRules.some(sr => sr.ruleName === '杀掌柜的|掌柜' && sr.nextFindRegex === '/老?掌柜的|老?掌柜/g'),
+    `应建议源头治本补丁，实际: ${JSON.stringify(ovHunk.adjacentSourceRules)}`
+  );
+
+  // 官方新版规则本身应直接把“老掌柜”替换为“老板”，不再拼出“老老板”
+  const noOverlap = mod.applyAntiArchaic('戴着厚圆框眼镜的老掌柜正趴在账簿上');
+  assert.strictEqual(noOverlap.text, '戴着厚圆框眼镜的老板正趴在账簿上');
+
   // 一键导入壳校验
   const wrapperPath = path.join(REPO_ROOT, '⭐导入这个-古法杀古风酒馆助手脚本.json');
   assert.ok(fs.existsSync(wrapperPath), '应存在酒馆助手一键导入壳 JSON');
