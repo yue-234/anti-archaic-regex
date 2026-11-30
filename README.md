@@ -12,9 +12,10 @@
 |---|---|
 | `regex-*.json` | 265 条 SillyTavern 正则规则（仅作用于 AI 输出 `placement: [2]`，直接导入使用） |
 | [rules-common.js](rules-common.js) | 公共规则加载、13 字段静态审计、去重/冲突检测与单轮正逆序执行库 |
-| [card-lib.js](card-lib.js) | PNG (V2 `chara`/V3 `ccv3`) 与 JSON 角色卡读写、部署/剔除、Diff 误杀溯源与自动修补库 |
+| [card-lib.js](card-lib.js) | PNG (V2 `chara`/V3 `ccv3`) 与 JSON 角色卡读写、部署/剔除、正文原句反推、Diff 溯源与自动修补库 |
+| [local-store.js](local-store.js) | 本地覆盖存档（`local-overrides.json`）、历史栈回退、三方冲突裁决、分享补丁导入导出与官方更新检查 |
 | [card-tool.js](card-tool.js) | 角色卡一键部署、剔除与状态检查 CLI |
-| [card-studio.js](card-studio.js) | 零依赖本地 Web 工作台（拖拽改卡 + 长文本复制与直接修改自动修复正则） |
+| [card-studio.js](card-studio.js) | 零依赖本地 Web 工作台（拖卡部署/两步剔除、正文原句提示、历史还原、冲突列表、官方更新与分享导入导出） |
 | [check-new-rules.js](check-new-rules.js) | 对比 `审核基线.json` 与当前规则，拦截不合规新增/修改 |
 | [test-regex.js](test-regex.js) & [test-cases.json](test-cases.json) | 全量回归测试与规则覆盖率检查（1000 条用例，265/265 全覆盖） |
 | [snapshot-rules.js](snapshot-rules.js) | 通过静态校验与回归测试门禁后，生成 `审核基线.json` 与 `已审核规则清单.md` |

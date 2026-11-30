@@ -2,10 +2,15 @@ const fs = require('fs');
 const path = require('path');
 const {
   loadRuleFiles,
-  parseRegexLiteral,
   validateRules,
   applyPassOnce
 } = require('./rules-common');
+const {
+  getEffectiveState,
+  loadLocalStore,
+  saveLocalStore,
+  saveLocalOverride
+} = require('./local-store');
 
 // ---------------------------------------------------------------------------
 // PNG CRC32 与 Chunk 读写工具（不破坏图像数据，支持 V2 chara 与 V3 ccv3）
@@ -195,14 +200,19 @@ function setRegexScripts(card, nextScripts) {
 }
 
 function loadRepoRuleBundle(repoDir) {
-  const { parsed, jsonErrors } = loadRuleFiles(repoDir);
-  if (jsonErrors.length > 0) {
-    throw new Error(`仓库存在无效规则 JSON: ${jsonErrors.map(e => e.file).join(', ')}`);
-  }
-  const rules = parsed.map(p => p.obj);
-  const idSet = new Set(rules.map(r => r.id));
-  const fingerprintSet = new Set(rules.map(r => `${r.findRegex}\0${r.replaceString}`));
-  return { parsed, rules, idSet, fingerprintSet };
+  const { parsed: rawUpstream } = loadRuleFiles(repoDir);
+  const { effectiveParsed } = getEffectiveState(repoDir);
+  const rules = effectiveParsed.map(p => p.obj);
+
+  const idSet = new Set([
+    ...rawUpstream.map(p => p.obj.id),
+    ...rules.map(r => r.id)
+  ]);
+  const fingerprintSet = new Set([
+    ...rawUpstream.map(p => `${p.obj.findRegex}\0${p.obj.replaceString}`),
+    ...rules.map(r => `${r.findRegex}\0${r.replaceString}`)
+  ]);
+  return { parsed: effectiveParsed, rules, idSet, fingerprintSet };
 }
 
 function isAntiArchaicEntry(entry, idSet, fingerprintSet, includeFingerprint = true) {
@@ -304,9 +314,158 @@ function backupFile(filePath) {
 // ---------------------------------------------------------------------------
 
 function compileRepoRules(repoDir) {
-  const { parsed } = loadRuleFiles(repoDir);
-  const { compiled } = validateRules(parsed);
-  return compiled;
+  return getEffectiveState(repoDir).compiled;
+}
+
+/**
+ * 剥离环视断言后展开正则中的顶层分支，生成用于反推原句的原词样本集合。
+ */
+function expandPatternToSamples(findRegex, limit = 60) {
+  const m = /^\/([\s\S]*)\/([a-z]*)$/.exec(findRegex || '');
+  if (!m) return [];
+  const pat = m[1];
+  let stripped = '';
+  for (let i = 0; i < pat.length; i++) {
+    if (
+      pat.slice(i, i + 3) === '(?!' ||
+      pat.slice(i, i + 3) === '(?=' ||
+      pat.slice(i, i + 4) === '(?<!' ||
+      pat.slice(i, i + 4) === '(?<='
+    ) {
+      let depth = 1;
+      i += 2;
+      while (i < pat.length && depth > 0) {
+        i++;
+        if (pat[i] === '\\') { i++; continue; }
+        if (pat[i] === '(') depth++;
+        else if (pat[i] === ')') depth--;
+      }
+      stripped += ' ';
+    } else {
+      stripped += pat[i];
+    }
+  }
+
+  const out = new Set();
+  for (const branch of splitTopLevelAlternatives(stripped)) {
+    if (out.size >= limit) break;
+    let variants = [branch.trim()];
+    const cls = /\[([^\]]+)\]/.exec(variants[0]);
+    if (cls && !cls[1].startsWith('^')) {
+      variants = [...cls[1]].slice(0, 6).map(
+        c => variants[0].slice(0, cls.index) + c + variants[0].slice(cls.index + cls[0].length)
+      );
+    }
+    const nextVariants = [];
+    for (const v of variants) {
+      const grp = /\(\?:([^()]+)\)|\(([^()]+)\)/.exec(v);
+      if (grp) {
+        for (const alt of (grp[1] || grp[2]).split('|').slice(0, 20)) {
+          nextVariants.push(v.slice(0, grp.index) + alt + v.slice(grp.index + grp[0].length));
+        }
+      } else {
+        nextVariants.push(v);
+      }
+    }
+    for (const nv of nextVariants) {
+      const clean = nv.replace(/[\\^$*+?(){}[\]|]/g, '').trim();
+      if (clean) out.add(clean);
+      if (out.size >= limit) break;
+    }
+  }
+  return [...out];
+}
+
+/**
+ * 直接从正文中抓取所有疑似替换点，并结合前后文验证给出“可能的原词 / 原句”提示。
+ */
+function scanAndSuggestOriginals(text, repoDir) {
+  if (!text) return [];
+  const compiled = compileRepoRules(repoDir);
+  const hits = highlightSuspects(text, repoDir);
+
+  // 合并重叠位置但保留所属全部可能规则
+  const merged = [];
+  for (const h of hits) {
+    const last = merged[merged.length - 1];
+    if (last && h.start === last.start && h.end === last.end) {
+      last.rules.push(...h.rules);
+    } else if (last && h.start < last.end) {
+      // 同起点或有重叠时，较长的替换词优先保留为独立区段，也可以保留不合并完全不同的
+      if (h.end - h.start > last.end - last.start && h.start === last.start) {
+        merged[merged.length - 1] = { ...h, rules: [...h.rules] };
+      }
+    } else {
+      merged.push({ ...h, rules: [...h.rules] });
+    }
+  }
+
+  const compiledByFile = new Map(compiled.map(r => [r.file, r]));
+  const sampleCache = new Map();
+  const getSamples = (r) => {
+    if (!sampleCache.has(r.file)) sampleCache.set(r.file, expandPatternToSamples(r.obj.findRegex, 60));
+    return sampleCache.get(r.file);
+  };
+
+  const results = [];
+  for (const seg of merged) {
+    const rep = seg.replaceString;
+    const ctxBefore = text.slice(Math.max(0, seg.start - 8), seg.start);
+    const ctxAfter = text.slice(seg.end, seg.end + 8);
+    const prevChar = seg.start > 0 ? text[seg.start - 1] : '';
+    const nextChar = seg.end < text.length ? text[seg.end] : '';
+    const isCjk = c => /[\u4e00-\u9fa5]/.test(c);
+
+    // 单个常用日常单字如“我/手/石/茶/风/神/气”若孤立或普通搭配降为 normal，紧贴汉字产生怪词或特定替换词标为 high
+    const commonSingle = new Set(['我', '手', '石', '茶', '风', '神', '气', '床', '笔', '酒', '乐', '餐']);
+    const isHigh = !commonSingle.has(rep) || (isCjk(prevChar) || isCjk(nextChar));
+
+    const candidates = [];
+    const seenCand = new Set();
+    const uniqueRuleFiles = [...new Set(seg.rules.map(x => x.file))];
+
+    for (const f of uniqueRuleFiles) {
+      const r = compiledByFile.get(f);
+      if (!r) continue;
+      for (const sample of getSamples(r)) {
+        const testWindow = `${ctxBefore}${sample}${ctxAfter}`;
+        r.re.lastIndex = 0;
+        const m = r.re.exec(testWindow);
+        if (!m) continue;
+        // 确认这条规则正是在这个替换位置触发，且替换为当前的 rep
+        if (m.index <= ctxBefore.length && (m.index + m[0].length) >= ctxBefore.length + sample.length) {
+          r.re.lastIndex = 0;
+          const afterReplace = testWindow.replace(r.re, r.obj.replaceString);
+          if (afterReplace === `${ctxBefore}${rep}${ctxAfter}`) {
+            const key = `${f}\0${sample}`;
+            if (!seenCand.has(key)) {
+              seenCand.add(key);
+              candidates.push({
+                ruleFile: f,
+                scriptName: r.obj.scriptName,
+                originalWord: sample,
+                previewWindow: testWindow,
+                replaceStart: seg.start,
+                replaceEnd: seg.end
+              });
+            }
+          }
+        }
+      }
+    }
+
+    results.push({
+      start: seg.start,
+      end: seg.end,
+      replaceString: rep,
+      ctxBefore,
+      ctxAfter,
+      suspicion: isHigh ? 'high' : 'normal',
+      candidates: candidates.slice(0, 24)
+    });
+  }
+
+  return results;
 }
 
 /**
@@ -673,8 +832,8 @@ function buildBranchPatchOptions(ruleObj, matched, beforeCtx, afterCtx) {
  * 用模拟修改后的规则集运行 test-cases.json 全量回归及用户长文本回归。
  */
 function simulatePatchVerification(repoDir, overridesMap, mistakenText, expectedFullText) {
-  const { parsed } = loadRuleFiles(repoDir);
-  const patchedParsed = parsed.map(item => {
+  const { effectiveParsed, store } = getEffectiveState(repoDir);
+  const patchedParsed = effectiveParsed.map(item => {
     const ov = overridesMap.get(item.file);
     if (!ov) return item;
     return {
@@ -695,7 +854,8 @@ function simulatePatchVerification(repoDir, overridesMap, mistakenText, expected
 
   const ruleMap = new Map(compiled.map(r => [r.file, r]));
   const casesPath = path.join(repoDir, 'test-cases.json');
-  const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  const baseCases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
+  const cases = [...baseCases, ...(store.customCases || [])];
 
   let pass = 0;
   let fail = 0;
@@ -716,6 +876,7 @@ function simulatePatchVerification(repoDir, overridesMap, mistakenText, expected
     } else {
       const runSingle = (f, s) => {
         const r = ruleMap.get(f);
+        if (!r) return s;
         r.re.lastIndex = 0;
         return s.replace(r.re, r.obj.replaceString);
       };
@@ -763,8 +924,9 @@ function simulatePatchVerification(repoDir, overridesMap, mistakenText, expected
 function analyzeMistakes(mistakenText, correctedText, repoDir) {
   const compiled = compileRepoRules(repoDir);
   const suspects = highlightSuspects(mistakenText, repoDir);
+  const originalPrompts = scanAndSuggestOriginals(mistakenText, repoDir);
 
-  // 情况 1：用户只填了误杀文本，尚未修改 correctedText，或两者完全相同 -> 进入纯反查搜索
+  // 情况 1：用户只填了误杀文本，尚未修改 correctedText，或两者完全相同 -> 进入正文抓取与原句反推
   if (!correctedText || correctedText === mistakenText) {
     const reverseMatches = [];
     for (const r of compiled) {
@@ -782,6 +944,7 @@ function analyzeMistakes(mistakenText, correctedText, repoDir) {
     return {
       mode: 'search-only',
       suspects,
+      originalPrompts,
       hunks: [],
       reverseMatches
     };
@@ -824,39 +987,35 @@ function analyzeMistakes(mistakenText, correctedText, repoDir) {
         continue;
       }
 
-      {
-        const suggestions = buildBranchPatchOptions(r.obj, m[0], beforeCtx, afterCtx);
-        // 附带每个候选策略在 1000 条回归中的预检结果
-        const verifiedSuggestions = suggestions.map(sug => {
-          const ov = new Map([[r.file, { findRegex: sug.nextFindRegex }]]);
-          const sim = simulatePatchVerification(repoDir, ov, windowExpectedOld, windowInput);
-          return {
-            ...sug,
-            regressionOk: sim.staticOk && sim.fail === 0 && (!sim.userTextCheck || sim.userTextCheck.exactMatch),
-            pass: sim.pass,
-            fail: sim.fail,
-            staticErrors: sim.staticErrors,
-            failedCases: sim.failedCases,
-            windowCheck: sim.userTextCheck
-          };
-        });
+      const suggestions = buildBranchPatchOptions(r.obj, m[0], beforeCtx, afterCtx);
+      const verifiedSuggestions = suggestions.map(sug => {
+        const ov = new Map([[r.file, { findRegex: sug.nextFindRegex }]]);
+        const sim = simulatePatchVerification(repoDir, ov, windowExpectedOld, windowInput);
+        return {
+          ...sug,
+          regressionOk: sim.staticOk && sim.fail === 0 && (!sim.userTextCheck || sim.userTextCheck.exactMatch),
+          pass: sim.pass,
+          fail: sim.fail,
+          staticErrors: sim.staticErrors,
+          failedCases: sim.failedCases,
+          windowCheck: sim.userTextCheck
+        };
+      });
 
-        hitRules.push({
-          file: r.file,
-          scriptName: r.obj.scriptName,
-          findRegex: r.obj.findRegex,
-          replaceString: r.obj.replaceString,
-          matchedText: m[0],
-          beforeCtx,
-          afterCtx,
-          suggestions: verifiedSuggestions
-        });
-        affectEnd += delta;
-        cur = next;
-      }
+      hitRules.push({
+        file: r.file,
+        scriptName: r.obj.scriptName,
+        findRegex: r.obj.findRegex,
+        replaceString: r.obj.replaceString,
+        matchedText: m[0],
+        beforeCtx,
+        afterCtx,
+        suggestions: verifiedSuggestions
+      });
+      affectEnd += delta;
+      cur = next;
     }
 
-    // 若未正向触发任何规则（例如用户把“我”改成了“本人”而不是“老子”），做反向模糊检索
     let fallbackCandidates = [];
     if (hitRules.length === 0) {
       for (const r of compiled) {
@@ -883,26 +1042,26 @@ function analyzeMistakes(mistakenText, correctedText, repoDir) {
   return {
     mode: 'diff-repair',
     suspects,
+    originalPrompts,
     hunks: analyzedHunks
   };
 }
 
 /**
- * 应用经过校验的正则修改到磁盘，可选追加测试集并重建基线。
+ * 应用经过校验的正则修改：默认保存到本地覆盖存档 local-overrides.json（更新不丢失），
+ * 也可传 mode='repo' 直接写回仓库文件并同步基线。
  */
 function applyRuleFixes(repoDir, patches, options = {}) {
-  const { addTestCases = [], runSnapshot = true } = options;
+  const { addTestCases = [], mode = 'local', runSnapshot = true } = options;
+  const { effectiveParsed } = getEffectiveState(repoDir);
+  const effectiveMap = new Map(effectiveParsed.map(p => [p.file, p.obj]));
   const overridesMap = new Map();
-  const backups = new Map();
 
   for (const p of patches) {
-    const filePath = path.join(repoDir, p.file);
-    if (!fs.existsSync(filePath)) {
-      throw new Error(`找不到规则文件: ${p.file}`);
+    const obj = effectiveMap.get(p.file);
+    if (!obj) {
+      throw new Error(`找不到有效规则: ${p.file}`);
     }
-    const raw = fs.readFileSync(filePath, 'utf8');
-    backups.set(filePath, raw);
-    const obj = JSON.parse(raw.replace(/^\uFEFF/, ''));
     overridesMap.set(p.file, {
       findRegex: p.findRegex ?? obj.findRegex,
       replaceString: p.replaceString ?? obj.replaceString
@@ -922,18 +1081,50 @@ function applyRuleFixes(repoDir, patches, options = {}) {
     };
   }
 
-  // 写入规则文件
-  for (const [filePath, raw] of backups.entries()) {
-    const file = path.basename(filePath);
-    const obj = JSON.parse(raw.replace(/^\uFEFF/, ''));
-    const ov = overridesMap.get(file);
+  let addedCaseCount = 0;
+
+  if (mode === 'local') {
+    for (const p of patches) {
+      const ov = overridesMap.get(p.file);
+      saveLocalOverride(repoDir, p.file, {
+        findRegex: ov.findRegex,
+        replaceString: ov.replaceString,
+        note: p.note || '工作台误杀修复'
+      });
+    }
+    if (addTestCases.length > 0) {
+      const store = loadLocalStore(repoDir);
+      const keys = new Set(store.customCases.map(c => JSON.stringify([c[1], c[2], c[3]])));
+      for (const tc of addTestCases) {
+        const k = JSON.stringify([tc[1], tc[2], tc[3]]);
+        if (!keys.has(k)) {
+          store.customCases.push(tc);
+          keys.add(k);
+          addedCaseCount++;
+        }
+      }
+      saveLocalStore(repoDir, store);
+    }
+    return {
+      ok: true,
+      mode: 'local',
+      updatedFiles: patches.map(p => p.file),
+      addedCaseCount,
+      pass: sim.pass + addedCaseCount,
+      fail: 0
+    };
+  }
+
+  // mode === 'repo'：作者维护模式，写回仓库文件并更新基线
+  for (const p of patches) {
+    const filePath = path.join(repoDir, p.file);
+    const obj = JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+    const ov = overridesMap.get(p.file);
     obj.findRegex = ov.findRegex;
     obj.replaceString = ov.replaceString;
     fs.writeFileSync(filePath, JSON.stringify(obj, null, 4) + '\n', 'utf8');
   }
 
-  // 可选追加新测试用例
-  let addedCaseCount = 0;
   if (addTestCases.length > 0) {
     const casesPath = path.join(repoDir, 'test-cases.json');
     const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8').replace(/^\uFEFF/, ''));
@@ -951,7 +1142,6 @@ function applyRuleFixes(repoDir, patches, options = {}) {
     }
   }
 
-  // 同步基线与已审核规则清单
   if (runSnapshot) {
     const { execFileSync } = require('child_process');
     execFileSync(process.execPath, [path.join(repoDir, 'snapshot-rules.js')], {
@@ -962,6 +1152,7 @@ function applyRuleFixes(repoDir, patches, options = {}) {
 
   return {
     ok: true,
+    mode: 'repo',
     updatedFiles: patches.map(p => p.file),
     addedCaseCount,
     pass: sim.pass + addedCaseCount,
@@ -977,6 +1168,8 @@ module.exports = {
   removeFromCardBuffer,
   backupFile,
   highlightSuspects,
+  expandPatternToSamples,
+  scanAndSuggestOriginals,
   computeCharHunks,
   splitTopLevelAlternatives,
   buildBranchPatchOptions,

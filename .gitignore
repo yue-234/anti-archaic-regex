@@ -4,3 +4,7 @@ Thumbs.db
 *.log
 *.zip
 .env
+local-overrides.json
+*.local.json
+*.bak
+

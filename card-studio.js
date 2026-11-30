@@ -9,13 +9,27 @@ const {
   applyRuleFixes,
   backupFile
 } = require('./card-lib');
+const {
+  getEffectiveState,
+  saveLocalOverride,
+  restoreSingleRule,
+  revertRuleToHistory,
+  toggleRuleRemoved,
+  resolveRuleConflict,
+  exportSharePatch,
+  exportFullBundle,
+  previewImportPatch,
+  applyImportPatch,
+  checkUpstreamUpdates,
+  pullUpstreamUpdates
+} = require('./local-store');
 
 const HTML_PAGE = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>古法杀古风 · 角色卡部署与误杀修复工作台</title>
+<title>古法杀古风 · 角色卡部署、误杀原句反推与本地工作台</title>
 <style>
   :root {
     --bg: #0f1419;
@@ -38,7 +52,7 @@ const HTML_PAGE = `<!doctype html>
     line-height: 1.55;
   }
   header {
-    padding: 16px 24px;
+    padding: 14px 24px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     display: flex;
@@ -47,19 +61,19 @@ const HTML_PAGE = `<!doctype html>
     flex-wrap: wrap;
     gap: 12px;
   }
-  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
-  .tabs { display: flex; gap: 8px; }
+  header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
   .tab-btn {
     background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--border);
-    padding: 7px 14px;
+    padding: 7px 13px;
     border-radius: 8px;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 13px;
   }
   .tab-btn.active { background: var(--accent); color: #081018; border-color: var(--accent); font-weight: 600; }
-  main { max-width: 1120px; margin: 20px auto; padding: 0 20px 48px; }
+  main { max-width: 1160px; margin: 18px auto; padding: 0 20px 56px; }
   .section { display: none; }
   .section.active { display: block; }
   .card {
@@ -70,40 +84,41 @@ const HTML_PAGE = `<!doctype html>
     margin-bottom: 16px;
   }
   .card h2 { margin: 0 0 12px; font-size: 16px; }
-  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .col { flex: 1; min-width: 280px; }
   .dropzone {
     border: 2px dashed var(--border);
     border-radius: 10px;
-    padding: 26px;
+    padding: 24px;
     text-align: center;
     cursor: pointer;
     background: var(--panel-2);
-    transition: border-color .15s;
   }
   .dropzone.drag { border-color: var(--accent); }
-  textarea, input[type="text"] {
+  textarea, input[type="text"], select {
     width: 100%;
     background: #0b1015;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 10px 12px;
+    padding: 9px 11px;
     font-family: Consolas, "Cascadia Code", "Microsoft YaHei", monospace;
     font-size: 13px;
   }
-  textarea { min-height: 130px; resize: vertical; }
+  textarea { min-height: 120px; resize: vertical; }
   button.btn {
     background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--border);
-    padding: 8px 14px;
+    padding: 7px 13px;
     border-radius: 8px;
     cursor: pointer;
     font-size: 13px;
   }
+  button.btn.sm { padding: 4px 9px; font-size: 12px; }
   button.btn.primary { background: var(--accent); color: #081018; border-color: var(--accent); font-weight: 600; }
   button.btn.danger { background: #3b1818; color: #ff9492; border-color: #6e2b2b; }
+  button.btn.danger.arming { background: #9e2222; color: #fff; border-color: #ff6b6b; font-weight: 600; }
   button.btn.success { background: #163322; color: #7ee787; border-color: #26593a; }
   button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .badge {
@@ -121,19 +136,30 @@ const HTML_PAGE = `<!doctype html>
     background: #0b1015;
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 10px 12px;
+    padding: 12px;
     min-height: 70px;
     white-space: pre-wrap;
     word-break: break-all;
-    font-size: 13px;
+    font-size: 14px;
+    line-height: 1.75;
   }
   mark.suspect {
-    background: rgba(210, 153, 34, 0.25);
-    color: #ffd369;
-    border-bottom: 1px dashed var(--amber);
-    padding: 0 2px;
-    border-radius: 3px;
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: 4px;
+    transition: transform .1s;
   }
+  mark.suspect.high {
+    background: rgba(210, 153, 34, 0.28);
+    color: #ffd369;
+    border-bottom: 2px solid var(--amber);
+  }
+  mark.suspect.normal {
+    background: rgba(139, 148, 158, 0.18);
+    color: var(--text);
+    border-bottom: 1px dashed var(--muted);
+  }
+  mark.suspect:hover { outline: 1px solid var(--accent); }
   .hunk-card {
     background: var(--panel-2);
     border: 1px solid var(--border);
@@ -148,25 +174,51 @@ const HTML_PAGE = `<!doctype html>
     margin-top: 8px;
     background: #10161d;
   }
-  .sug-item.selected { border-color: var(--accent); }
+  .cand-btn {
+    margin: 4px 6px 4px 0;
+    background: #101923;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .cand-btn:hover { border-color: var(--accent); }
   code { font-family: Consolas, "Cascadia Code", monospace; font-size: 12px; word-break: break-all; }
   .muted { color: var(--muted); font-size: 13px; }
   .status-line { margin-top: 10px; font-size: 13px; }
+  .rule-row {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .history-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #0b1015;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>古法杀古风 · 角色卡部署与误杀修复工作台</h1>
+  <h1>古法杀古风 · 角色卡与本地覆盖工作台 <span id="headerSummary" class="badge">加载中...</span></h1>
   <div class="tabs">
-    <button class="tab-btn active" data-tab="card-tab">角色卡部署 / 剔除</button>
-    <button class="tab-btn" data-tab="fix-tab">误杀反查 &amp; 一键修正则</button>
+    <button class="tab-btn active" data-tab="card-tab">1. 角色卡部署 / 剔除</button>
+    <button class="tab-btn" data-tab="fix-tab">2. 误杀抓取 &amp; 原句反推</button>
+    <button class="tab-btn" data-tab="rules-tab">3. 本地规则 &amp; 历史还原</button>
+    <button class="tab-btn" data-tab="sync-tab">4. 冲突列表 / 更新 / 分享 <span id="conflictBadge" class="badge warn" style="display:none;">0</span></button>
   </div>
 </header>
 
 <main>
   <section id="card-tab" class="section active">
     <div class="card">
-      <h2>方式 A：拖入或选择角色卡（处理后直接下载）</h2>
+      <h2>方式 A：拖入或选择角色卡（自动按“官方 + 本地覆盖优先”合并后部署或剔除）</h2>
       <div id="dropzone" class="dropzone">
         <div>点击选择或拖入 SillyTavern 角色卡（<code>.png</code> / <code>.json</code>）</div>
         <div class="muted" style="margin-top:6px;">同步兼容 PNG V2 (chara) 与 V3 (ccv3)，绝不损伤原卡自带正则</div>
@@ -175,7 +227,7 @@ const HTML_PAGE = `<!doctype html>
       <div id="cardInfoBox" class="status-line"></div>
       <div class="row" style="margin-top:12px;">
         <button id="btnDeployBlob" class="btn primary" disabled>一键部署 / 同步最新杀古风并下载</button>
-        <button id="btnRemoveBlob" class="btn danger" disabled>一键彻底剔除杀古风并下载</button>
+        <button id="btnRemoveBlob" class="btn danger" disabled>一键剔除杀古风</button>
       </div>
     </div>
 
@@ -193,35 +245,86 @@ const HTML_PAGE = `<!doctype html>
 
   <section id="fix-tab" class="section">
     <div class="card">
-      <h2>1. 贴入含误杀的长文本（可混有正常词、正常杀及双误杀）</h2>
+      <h2>1. 复制长正文（自动抓取可疑替换词，点击可疑词直接看“可能的原句”）</h2>
       <div class="row">
         <div class="col">
-          <div class="muted" style="margin-bottom:6px;">误杀文本（从酒馆直接复制的一整段）：</div>
-          <textarea id="mistakenText" placeholder="例：他站在翠水晶之塔下，说道：我今天我面钓了一条鱼，老夫我拉不起来。"></textarea>
+          <div class="muted" style="margin-bottom:6px;">贴入酒馆正文（含正常词、正常杀及多处误杀）：</div>
+          <textarea id="mistakenText" placeholder="例：我今天我面钓了一条鱼，但是鱼很大，我我，拉不起来。"></textarea>
         </div>
         <div class="col">
-          <div class="muted" style="margin-bottom:6px;">右侧把需要保留的误杀词直接改对（正常杀不用动）：</div>
-          <textarea id="correctedText" placeholder="先点“复制到右框并标亮”，然后在里面把翠水晶之塔改成翠玉之塔、我面改成在下面..."></textarea>
+          <div class="muted" style="margin-bottom:6px;">右侧为修正后期望正文（可点下方高亮词直接点选原句，也可手动修改）：</div>
+          <textarea id="correctedText" placeholder="点下方“扫描正文”后点击高亮词选原句，或直接在此框把误杀改对..."></textarea>
         </div>
       </div>
       <div class="row" style="margin-top:10px;">
-        <button id="btnCopyAndHighlight" class="btn">复制到右框并标亮疑似替换词</button>
-        <button id="btnAnalyze" class="btn primary">分析改动并生成正则补丁</button>
+        <button id="btnScanText" class="btn">扫描正文并提示可能原句</button>
+        <button id="btnAnalyze" class="btn primary">分析差异并生成正则补丁</button>
       </div>
       <div style="margin-top:12px;">
-        <div class="muted" style="margin-bottom:4px;">疑似被规则替换的位置高亮（橙色仅作辅助提示）：</div>
-        <div id="suspectPreview" class="suspect-box">等待输入文本...</div>
+        <div class="muted" style="margin-bottom:4px;">可交互正文预览（<b>橙色=高可疑搭配，点击即看“可能原句”</b>；灰底=常见单字）：</div>
+        <div id="suspectPreview" class="suspect-box">等待输入正文并点击“扫描正文”...</div>
       </div>
+      <div id="originalPromptPanel" class="hunk-card" style="display:none;"></div>
     </div>
 
     <div class="card">
-      <h2>2. 自动溯源结果与修复方案</h2>
-      <div id="analysisResult" class="muted">修改右侧期望文本后点击“分析改动并生成正则补丁”。（若未改右框，也会自动按替换词反向检索疑似规则。）</div>
+      <h2>2. 溯源结果与修复应用</h2>
+      <div id="analysisResult" class="muted">先扫描正文点选原句或修改右侧期望文本，再点击“分析差异并生成正则补丁”。</div>
       <div class="row" style="margin-top:14px;">
-        <label class="muted"><input id="chkAddCases" type="checkbox" checked /> 同时把本次修正作为回归用例加入 test-cases.json</label>
-        <button id="btnApplyFixes" class="btn success" disabled>应用选中修复并更新基线</button>
+        <select id="saveModeSelect" style="width:auto;">
+          <option value="local">保存到本地存档（推荐：更新上游时不丢失，优先本地）</option>
+          <option value="repo">直接写回仓库规则并更新基线（作者维护模式）</option>
+        </select>
+        <label class="muted"><input id="chkAddCases" type="checkbox" checked /> 加入回归测试用例</label>
+        <button id="btnApplyFixes" class="btn success" disabled>应用选中修复</button>
       </div>
       <div id="applyStatus" class="status-line"></div>
+    </div>
+  </section>
+
+  <section id="rules-tab" class="section">
+    <div class="card">
+      <h2>本地规则管理（单条一键还原 / 查看与回退历史 / 两步点击屏蔽剔除）</h2>
+      <div class="row" style="margin-bottom:10px;">
+        <input id="ruleSearch" type="text" placeholder="搜索文件名、scriptName、正则或替换词..." style="flex:1;" />
+        <select id="ruleFilter" style="width:auto;">
+          <option value="modified">仅看本地改过 / 冲突 / 已屏蔽</option>
+          <option value="all">显示全部规则</option>
+        </select>
+        <button id="btnRefreshRules" class="btn">刷新</button>
+      </div>
+      <div id="rulesListBox" class="muted">加载中...</div>
+    </div>
+  </section>
+
+  <section id="sync-tab" class="section">
+    <div class="card">
+      <h2>冲突列表（本地优先生效，需人工裁决的三方/跨规则冲突）</h2>
+      <div id="conflictsBox" class="muted">暂无冲突。</div>
+    </div>
+
+    <div class="card">
+      <h2>官方更新预览 &amp; 重新拉取官方包（拉取后仍优先保留本地存档并标出冲突）</h2>
+      <div class="row">
+        <button id="btnCheckUpdates" class="btn primary">检查官方更新预览</button>
+        <button id="btnPullUpdates" class="btn danger" style="display:none;">拉取官方最新规则</button>
+      </div>
+      <div id="updatesPreviewBox" class="status-line muted">点击“检查官方更新预览”查看官方仓库最新变动。</div>
+    </div>
+
+    <div class="card">
+      <h2>导入 / 导出（分享补丁包与全量合集，导入含预览 + 二次确认）</h2>
+      <div class="row">
+        <input id="exportAuthorNote" type="text" placeholder="导出分享备注（如：修正西方奇幻常见误杀）" style="flex:1;" />
+        <label class="muted"><input id="chkExportHistory" type="checkbox" /> 含历史记录</label>
+        <button id="btnExportPatch" class="btn primary">导出分享补丁 (.json)</button>
+        <button id="btnExportFull" class="btn">导出全量合并规则 (.json)</button>
+      </div>
+      <div class="row" style="margin-top:14px;">
+        <input id="importPatchInput" type="file" accept=".json" style="display:none" />
+        <button id="btnPickImport" class="btn">选择别人分享的补丁包 (.json) 并预览</button>
+      </div>
+      <div id="importPreviewBox" class="status-line"></div>
     </div>
   </section>
 </main>
@@ -232,6 +335,32 @@ let currentCardBase64 = null;
 let currentCardName = '';
 let selectedPatches = new Map();
 let pendingNewCases = [];
+let cachedState = null;
+let lastOriginalPrompts = [];
+let pendingImportObj = null;
+
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function twoStepConfirm(btn, defaultLabel, armedLabel, onConfirmed) {
+  if (btn.dataset.armed === '1') {
+    clearTimeout(Number(btn.dataset.timer || 0));
+    btn.dataset.armed = '0';
+    btn.classList.remove('arming');
+    btn.textContent = defaultLabel;
+    onConfirmed();
+    return;
+  }
+  btn.dataset.armed = '1';
+  btn.classList.add('arming');
+  btn.textContent = armedLabel;
+  btn.dataset.timer = String(setTimeout(() => {
+    btn.dataset.armed = '0';
+    btn.classList.remove('arming');
+    btn.textContent = defaultLabel;
+  }, 3500));
+}
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.onclick = () => {
@@ -239,20 +368,38 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
     btn.classList.add('active');
     $(btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'rules-tab' || btn.dataset.tab === 'sync-tab') refreshState();
   };
 });
 
-function escHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function api(url, body = null) {
+  const opts = body === null
+    ? { method: 'GET' }
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(data.error || '请求失败');
+    err.detail = data.detail;
+    throw err;
+  }
+  return data;
+}
+
+function downloadJson(obj, filename) {
+  const blob = new Blob([JSON.stringify(obj, null, 2) + '\\n'], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 
 function arrayBufferToBase64(buf) {
   const bytes = new Uint8Array(buf);
   let bin = '';
   const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(bin);
 }
 
@@ -268,30 +415,15 @@ function downloadBase64(b64, fileName) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 
-async function api(url, body) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    const err = new Error(data.error || '请求失败');
-    err.detail = data.detail;
-    throw err;
-  }
-  return data;
-}
-
+// ---------------- 角色卡部署 / 剔除 ----------------
 function renderCardInfo(info) {
   return \`<span class="badge ok">\${escHtml(info.format.toUpperCase())} (\${escHtml(info.chunkKeys.join('+'))})</span>
-    角色：<b>\${escHtml(info.cardName)}</b> ｜ 原生正则：<b>\${info.nativeRegexCount}</b> ｜ 杀古风(UUID)：<b>\${info.antiArchaicByIdCount}/\${info.repoTotalCount}</b> ｜ 旧版残留(指纹)：<b>\${info.antiArchaicLegacyCount}</b>\`;
+    角色：<b>\${escHtml(info.cardName)}</b> ｜ 原生正则：<b>\${info.nativeRegexCount}</b> ｜ 杀古风：<b>\${info.antiArchaicByIdCount}/\${info.repoTotalCount}</b> ｜ 旧残留：<b>\${info.antiArchaicLegacyCount}</b>\`;
 }
 
 async function handleSelectedFile(file) {
   currentCardName = file.name;
-  const buf = await file.arrayBuffer();
-  currentCardBase64 = arrayBufferToBase64(buf);
+  currentCardBase64 = arrayBufferToBase64(await file.arrayBuffer());
   $('cardInfoBox').innerHTML = '<span class="muted">解析中...</span>';
   try {
     const info = await api('/api/card/inspect', { base64: currentCardBase64, fileName: currentCardName });
@@ -325,14 +457,16 @@ $('btnDeployBlob').onclick = async () => {
   }
 };
 
-$('btnRemoveBlob').onclick = async () => {
-  try {
-    const data = await api('/api/card/remove', { base64: currentCardBase64, fileName: currentCardName });
-    downloadBase64(data.base64, 'cleaned-' + currentCardName);
-    $('cardInfoBox').innerHTML = renderCardInfo(data.summary) + ' <span class="badge ok">已剔除 ' + data.removedCount + ' 条并下载</span>';
-  } catch (e) {
-    $('cardInfoBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
-  }
+$('btnRemoveBlob').onclick = () => {
+  twoStepConfirm($('btnRemoveBlob'), '一键剔除杀古风', '确认彻底剔除？(再点执行)', async () => {
+    try {
+      const data = await api('/api/card/remove', { base64: currentCardBase64, fileName: currentCardName });
+      downloadBase64(data.base64, 'cleaned-' + currentCardName);
+      $('cardInfoBox').innerHTML = renderCardInfo(data.summary) + ' <span class="badge ok">已剔除 ' + data.removedCount + ' 条并下载</span>';
+    } catch (e) {
+      $('cardInfoBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
+    }
+  });
 };
 
 async function runPathOp(endpoint) {
@@ -352,41 +486,77 @@ async function runPathOp(endpoint) {
 
 $('btnInspectPath').onclick = () => runPathOp('/api/card/inspect');
 $('btnDeployPath').onclick = () => runPathOp('/api/card/deploy');
-$('btnRemovePath').onclick = () => runPathOp('/api/card/remove');
+$('btnRemovePath').onclick = () => {
+  twoStepConfirm($('btnRemovePath'), '原地剔除', '确认删除卡内正则？', () => runPathOp('/api/card/remove'));
+};
 
-function renderSuspects(text, hits) {
-  if (!text) return '<span class="muted">等待输入文本...</span>';
-  if (!hits || hits.length === 0) return escHtml(text);
-  // 合并重叠区段避免渲染错位
-  const merged = [];
-  for (const h of hits) {
-    const last = merged[merged.length - 1];
-    if (last && h.start < last.end) {
-      if (h.end > last.end) last.end = h.end;
-      last.tips.push(...h.rules.map(r => r.file));
-    } else {
-      merged.push({ start: h.start, end: h.end, tips: h.rules.map(r => r.file) });
-    }
-  }
+// ---------------- 误杀抓取 & 原句反推 ----------------
+function renderInteractivePreview(text, prompts) {
+  if (!text) return '<span class="muted">等待输入正文...</span>';
+  if (!prompts || !prompts.length) return escHtml(text);
   let html = '';
   let pos = 0;
-  for (const seg of merged) {
-    if (seg.start > pos) html += escHtml(text.slice(pos, seg.start));
-    const tip = [...new Set(seg.tips)].slice(0, 4).join(', ');
-    html += \`<mark class="suspect" title="\${escHtml(tip)}">\${escHtml(text.slice(seg.start, seg.end))}</mark>\`;
-    pos = seg.end;
-  }
+  prompts.forEach((p, idx) => {
+    if (p.start < pos) return;
+    if (p.start > pos) html += escHtml(text.slice(pos, p.start));
+    html += \`<mark class="suspect \${p.suspicion}" data-pidx="\${idx}" title="点击查看可能的原句 (\${p.candidates.length} 个候选)">\${escHtml(text.slice(p.start, p.end))}</mark>\`;
+    pos = p.end;
+  });
   if (pos < text.length) html += escHtml(text.slice(pos));
   return html;
 }
 
-$('btnCopyAndHighlight').onclick = async () => {
+function showOriginalCandidates(idx) {
+  const item = lastOriginalPrompts[idx];
+  const panel = $('originalPromptPanel');
+  if (!item) return;
+  panel.style.display = 'block';
+  if (!item.candidates.length) {
+    panel.innerHTML = \`<div>已选中 <code>\${escHtml(item.replaceString)}</code>：暂无可直接反推的原词（可直接在右框手工改写）。</div>\`;
+    return;
+  }
+  panel.innerHTML = \`<div><b>疑似替换点：</b><code>\${escHtml(item.ctxBefore)}</code><b>[\${escHtml(item.replaceString)}]</b><code>\${escHtml(item.ctxAfter)}</code>
+    <span class="muted">（点选下方任一可能的原句，自动填入右框并分析修复）</span></div>
+    <div style="margin-top:8px;">\` +
+    item.candidates.map((c, cIdx) =>
+      \`<button class="cand-btn" data-pidx="\${idx}" data-cidx="\${cIdx}">
+        \${escHtml(item.ctxBefore)}<b style="color:#7ee787;">\${escHtml(c.originalWord)}</b>\${escHtml(item.ctxAfter)}
+        <span class="muted">(\${escHtml(c.ruleFile.replace(/^regex-|\\.json$/g, ''))})</span>
+      </button>\`
+    ).join('') + '</div>';
+
+  panel.querySelectorAll('.cand-btn').forEach(btn => {
+    btn.onclick = () => {
+      const p = lastOriginalPrompts[Number(btn.dataset.pidx)];
+      const cand = p.candidates[Number(btn.dataset.cidx)];
+      const baseText = $('correctedText').value || $('mistakenText').value;
+      // 尽量按原文位置或前后文上下文精确替换到右框
+      const targetSlice = p.ctxBefore + p.replaceString + p.ctxAfter;
+      const replaceSlice = p.ctxBefore + cand.originalWord + p.ctxAfter;
+      if (baseText.includes(targetSlice)) {
+        $('correctedText').value = baseText.replace(targetSlice, replaceSlice);
+      } else {
+        const orig = $('mistakenText').value;
+        $('correctedText').value = orig.slice(0, p.start) + cand.originalWord + orig.slice(p.end);
+      }
+      $('btnAnalyze').click();
+    };
+  });
+}
+
+$('btnScanText').onclick = async () => {
   const txt = $('mistakenText').value;
-  if (!$('correctedText').value) $('correctedText').value = txt;
-  else $('correctedText').value = txt;
+  if (!$('correctedText').value.trim()) $('correctedText').value = txt;
+  $('originalPromptPanel').style.display = 'none';
   try {
     const data = await api('/api/analyze', { mistakenText: txt, correctedText: txt });
-    $('suspectPreview').innerHTML = renderSuspects(txt, data.suspects);
+    lastOriginalPrompts = data.originalPrompts || [];
+    $('suspectPreview').innerHTML = renderInteractivePreview(txt, lastOriginalPrompts);
+    $('suspectPreview').querySelectorAll('mark.suspect').forEach(mk => {
+      mk.onclick = () => showOriginalCandidates(Number(mk.dataset.pidx));
+    });
+    const firstHigh = lastOriginalPrompts.findIndex(x => x.suspicion === 'high' && x.candidates.length > 0);
+    if (firstHigh >= 0) showOriginalCandidates(firstHigh);
   } catch (e) {
     $('suspectPreview').textContent = e.message;
   }
@@ -402,23 +572,22 @@ $('btnAnalyze').onclick = async () => {
 
   try {
     const data = await api('/api/analyze', { mistakenText, correctedText });
-    $('suspectPreview').innerHTML = renderSuspects(mistakenText, data.suspects);
+    lastOriginalPrompts = data.originalPrompts || [];
+    $('suspectPreview').innerHTML = renderInteractivePreview(mistakenText, lastOriginalPrompts);
+    $('suspectPreview').querySelectorAll('mark.suspect').forEach(mk => {
+      mk.onclick = () => showOriginalCandidates(Number(mk.dataset.pidx));
+    });
 
     if (data.mode === 'search-only') {
-      if (!data.reverseMatches.length) {
-        $('analysisResult').innerHTML = '<span class="badge warn">未找到包含此替换词的规则。若属于删空型规则，请直接在右框补回被误删的字后再分析。</span>';
-        return;
-      }
-      $('analysisResult').innerHTML = '<div class="muted">当前左右文本一致，列出可能是替换产物的规则（推荐在右框直接改回期望文本以自动生成补丁）：</div>' +
-        data.reverseMatches.map(r => \`<div class="hunk-card">
-          <div><b>\${escHtml(r.file)}</b> <span class="badge">替词: \${escHtml(r.replaceString)}</span></div>
-          <div style="margin-top:6px;"><code>\${escHtml(r.findRegex)}</code></div>
-        </div>\`).join('');
+      $('analysisResult').innerHTML = data.reverseMatches.length
+        ? '<div class="muted">左右文本相同。你可以直接点击上方正文中的橙色词挑选原句，或直接修改右框后再点分析。</div>' +
+          data.reverseMatches.map(r => \`<div class="hunk-card"><b>\${escHtml(r.file)}</b> <code>\${escHtml(r.findRegex)}</code></div>\`).join('')
+        : '<span class="badge warn">左右文本相同且未命中非空替换词；如属删空型误杀请在右框补上被删掉的字再分析。</span>';
       return;
     }
 
     if (!data.hunks.length) {
-      $('analysisResult').innerHTML = '<span class="badge warn">两段文本完全一致。</span>';
+      $('analysisResult').innerHTML = '<span class="badge warn">两段文本一致。</span>';
       return;
     }
 
@@ -429,12 +598,7 @@ $('btnAnalyze').onclick = async () => {
           <span class="muted">（上下文：...\${escHtml(h.ctxBefore)}[ ]\${escHtml(h.ctxAfter)}...）</span></div>\`;
 
       if (h.hitRules.length === 0) {
-        html += '<div class="status-line"><span class="badge warn">修改后文本未命中任何现有规则（可能是手动改写为新词，而非保留原词）。</span></div>';
-        if (h.fallbackCandidates.length) {
-          html += '<div class="muted" style="margin-top:6px;">反向匹配到可能来源：' +
-            h.fallbackCandidates.map(c => \`<code>\${escHtml(c.file)}</code>(\${escHtml(c.replaceString)})\`).join('、') + '</div>';
-        }
-        html += '</div>';
+        html += '<div class="status-line"><span class="badge warn">修改后未命中现有规则（可能是手动改写成了另一个新词）。</span></div></div>';
         return;
       }
 
@@ -444,32 +608,28 @@ $('btnAnalyze').onclick = async () => {
       h.hitRules.forEach((hr, rIdx) => {
         const key = hIdx + ':' + rIdx;
         html += \`<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
-          <div>命中规则：<b>\${escHtml(hr.file)}</b> <span class="badge">匹配到: \${escHtml(hr.matchedText)}</span> <span class="badge">替换为: \${escHtml(hr.replaceString || '空')}</span></div>
+          <div>命中规则：<b>\${escHtml(hr.file)}</b> <span class="badge">匹配: \${escHtml(hr.matchedText)}</span> <span class="badge">替换为: \${escHtml(hr.replaceString || '空')}</span></div>
           <div class="muted" style="margin:4px 0;">当前正则：<code>\${escHtml(hr.findRegex)}</code></div>\`;
 
-        if (hr.suggestions.length === 0) {
-          html += '<div class="muted">该分支结构较复杂，可在下方手动调整正则：</div>';
-        } else {
-          hr.suggestions.forEach((sug, sIdx) => {
-            const checked = sIdx === 0 ? 'checked' : '';
-            if (sIdx === 0) {
-              selectedPatches.set(key, { file: hr.file, findRegex: sug.nextFindRegex, replaceString: hr.replaceString });
-              $('btnApplyFixes').disabled = false;
-            }
-            const statusBadge = sug.regressionOk
-              ? \`<span class="badge ok">回归 \${sug.pass}/\${sug.pass + sug.fail} 全过</span>\`
-              : \`<span class="badge err">回归冲突 fail=\${sug.fail}</span>\`;
-            html += \`<label class="sug-item" style="display:block;cursor:pointer;">
-              <div><input type="radio" name="pick-\${key}" value="\${sIdx}" \${checked} data-key="\${key}" data-file="\${escHtml(hr.file)}" data-regex="\${escHtml(sug.nextFindRegex)}" data-rep="\${escHtml(hr.replaceString)}" />
-                <b>\${escHtml(sug.label)}</b> \${statusBadge}</div>
-              <div class="muted" style="margin-top:4px;">\${escHtml(sug.desc)}</div>
-              <div style="margin-top:4px;"><code>\${escHtml(sug.nextFindRegex)}</code></div>
-            </label>\`;
-          });
-        }
+        hr.suggestions.forEach((sug, sIdx) => {
+          const checked = sIdx === 0 ? 'checked' : '';
+          if (sIdx === 0) {
+            selectedPatches.set(key, { file: hr.file, findRegex: sug.nextFindRegex, replaceString: hr.replaceString, note: sug.label });
+            $('btnApplyFixes').disabled = false;
+          }
+          const badge = sug.regressionOk
+            ? \`<span class="badge ok">回归 \${sug.pass}/\${sug.pass + sug.fail} 全过</span>\`
+            : \`<span class="badge err">回归冲突 fail=\${sug.fail}</span>\`;
+          html += \`<label class="sug-item" style="display:block;cursor:pointer;">
+            <div><input type="radio" name="pick-\${key}" value="\${sIdx}" \${checked} data-key="\${key}" data-file="\${escHtml(hr.file)}" data-regex="\${escHtml(sug.nextFindRegex)}" data-rep="\${escHtml(hr.replaceString)}" data-note="\${escHtml(sug.label)}" />
+              <b>\${escHtml(sug.label)}</b> \${badge}</div>
+            <div class="muted" style="margin-top:4px;">\${escHtml(sug.desc)}</div>
+            <div style="margin-top:4px;"><code>\${escHtml(sug.nextFindRegex)}</code></div>
+          </label>\`;
+        });
 
         html += \`<div style="margin-top:8px;">
-          <div class="muted">或手动微调此条规则的 findRegex：</div>
+          <div class="muted">或手动微调 findRegex：</div>
           <input type="text" class="manual-regex" data-key="\${key}" data-file="\${escHtml(hr.file)}" data-rep="\${escHtml(hr.replaceString)}" value="\${escHtml(hr.suggestions[0]?.nextFindRegex || hr.findRegex)}" />
         </div></div>\`;
       });
@@ -482,18 +642,16 @@ $('btnAnalyze').onclick = async () => {
     document.querySelectorAll('input[type="radio"][data-key]').forEach(radio => {
       radio.onchange = () => {
         const key = radio.dataset.key;
-        selectedPatches.set(key, { file: radio.dataset.file, findRegex: radio.dataset.regex, replaceString: radio.dataset.rep });
+        selectedPatches.set(key, { file: radio.dataset.file, findRegex: radio.dataset.regex, replaceString: radio.dataset.rep, note: radio.dataset.note });
         const manual = document.querySelector(\`.manual-regex[data-key="\${key}"]\`);
         if (manual) manual.value = radio.dataset.regex;
-        $('btnApplyFixes').disabled = selectedPatches.size === 0;
       };
     });
 
     document.querySelectorAll('.manual-regex').forEach(inp => {
       inp.oninput = () => {
         const key = inp.dataset.key;
-        selectedPatches.set(key, { file: inp.dataset.file, findRegex: inp.value.trim(), replaceString: inp.dataset.rep });
-        $('btnApplyFixes').disabled = selectedPatches.size === 0;
+        selectedPatches.set(key, { file: inp.dataset.file, findRegex: inp.value.trim(), replaceString: inp.dataset.rep, note: '手动微调' });
       };
     });
   } catch (e) {
@@ -505,29 +663,256 @@ $('btnApplyFixes').onclick = async () => {
   const byFile = new Map();
   for (const p of selectedPatches.values()) {
     if (byFile.has(p.file) && byFile.get(p.file).findRegex !== p.findRegex) {
-      $('applyStatus').innerHTML = \`<span class="badge err">文件 \${escHtml(p.file)} 同时命中了多处不同修改，请将多个排除项合并到该文件最后一条正则输入框后再点应用。</span>\`;
+      $('applyStatus').innerHTML = \`<span class="badge err">同一文件 \${escHtml(p.file)} 命中了多处修改，请把多个排除合到一条输入框再应用。</span>\`;
       return;
     }
     byFile.set(p.file, p);
   }
-  const patches = [...byFile.values()];
   try {
-    $('applyStatus').innerHTML = '<span class="muted">正在跑全量回归校验并更新基线...</span>';
+    $('applyStatus').innerHTML = '<span class="muted">正在跑全量回归校验并保存...</span>';
     const res = await api('/api/apply-fixes', {
-      patches,
+      patches: [...byFile.values()],
+      mode: $('saveModeSelect').value,
       addTestCases: $('chkAddCases').checked ? pendingNewCases : []
     });
-    $('applyStatus').innerHTML = \`<span class="badge ok">已保存 \${res.updatedFiles.join(', ')}｜新增用例 \${res.addedCaseCount}｜回归 \${res.pass} 全过并已同步基线</span>\`;
+    $('applyStatus').innerHTML = \`<span class="badge ok">已保存到 \${res.mode === 'local' ? '本地存档' : '仓库'}：\${escHtml(res.updatedFiles.join(', '))}｜新增用例 \${res.addedCaseCount}｜回归 \${res.pass} 全过</span>\`;
+    refreshState();
   } catch (e) {
     let extra = '';
-    if (e.detail && e.detail.failedCases && e.detail.failedCases.length) {
-      extra = '（冲突用例：' + e.detail.failedCases.map(c => c.name).slice(0, 5).join(', ') + '）';
-    } else if (e.detail && e.detail.staticErrors && e.detail.staticErrors.length) {
-      extra = '（校验失败：' + e.detail.staticErrors.map(s => s.file + ':' + s.errs.join(';')).join(' | ') + '）';
-    }
+    if (e.detail?.failedCases?.length) extra = '（冲突用例：' + e.detail.failedCases.map(c => c.name).slice(0, 5).join(', ') + '）';
     $('applyStatus').innerHTML = '<span class="badge err">' + escHtml(e.message + extra) + '</span>';
   }
 };
+
+// ---------------- 本地规则管理 & 冲突列表 ----------------
+async function refreshState() {
+  try {
+    cachedState = await api('/api/state');
+    const cCount = cachedState.conflicts.length;
+    const customCount = cachedState.ruleEntries.filter(r => r.status !== 'upstream').length;
+    $('headerSummary').textContent = \`生效 \${cachedState.effectiveCount} 条 ｜ 本地定制/屏蔽 \${customCount} 条\`;
+    const badge = $('conflictBadge');
+    if (cCount > 0) {
+      badge.style.display = 'inline-block';
+      badge.textContent = String(cCount);
+    } else {
+      badge.style.display = 'none';
+    }
+    renderRulesList();
+    renderConflicts();
+  } catch (e) {
+    $('headerSummary').textContent = '状态加载失败';
+  }
+}
+
+function renderRulesList() {
+  if (!cachedState) return;
+  const kw = $('ruleSearch').value.trim().toLowerCase();
+  const filter = $('ruleFilter').value;
+  let list = cachedState.ruleEntries;
+  if (filter === 'modified') {
+    list = list.filter(r => r.status !== 'upstream' || r.history.length > 0);
+  }
+  if (kw) {
+    list = list.filter(r =>
+      r.file.toLowerCase().includes(kw) ||
+      (r.obj.scriptName || '').toLowerCase().includes(kw) ||
+      (r.obj.findRegex || '').toLowerCase().includes(kw) ||
+      (r.obj.replaceString || '').toLowerCase().includes(kw)
+    );
+  }
+  if (!list.length) {
+    $('rulesListBox').innerHTML = '<div class="muted">当前筛选下没有匹配的规则（本地还没有自定义改动的规则时可切换到“显示全部规则”）。</div>';
+    return;
+  }
+
+  $('rulesListBox').innerHTML = list.slice(0, 120).map(r => {
+    const statusMap = {
+      upstream: '<span class="badge">官方原版</span>',
+      customized: '<span class="badge ok">本地优先覆盖</span>',
+      conflict: '<span class="badge err">三方冲突(本地生效)</span>',
+      disabled: '<span class="badge warn">本地已屏蔽删除</span>',
+      'conflict-disabled': '<span class="badge err">已屏蔽但官方有更新</span>',
+      custom: '<span class="badge ok">本地新增</span>'
+    };
+    const isDisabled = r.status === 'disabled' || r.status === 'conflict-disabled';
+    const histHtml = r.history.length
+      ? \`<div class="history-box" id="hist-\${escHtml(r.file)}" style="display:none;">
+          <div class="muted">单条修改历史（点击即可一键切回该版本）：</div>
+          \${r.history.map((h, idx) => \`<div class="row" style="margin-top:6px;">
+            <span class="muted">\${escHtml(h.at.slice(0, 19).replace('T', ' '))} [\${escHtml(h.note || '')}]</span>
+            <code style="flex:1;">\${escHtml(h.findRegex)} → \${escHtml(h.replaceString)}</code>
+            <button class="btn sm" onclick="doRevertHistory('\${escHtml(r.file)}', \${idx})">切回此版本</button>
+          </div>\`).join('')}
+        </div>\`
+      : '';
+
+    return \`<div class="rule-row">
+      <div class="row" style="justify-content:space-between;">
+        <div><b>\${escHtml(r.file)}</b> \${statusMap[r.status] || ''} <span class="muted">\${escHtml(r.obj.scriptName)}</span></div>
+        <div class="row">
+          \${r.history.length ? \`<button class="btn sm" onclick="toggleHist('\${escHtml(r.file)}')">历史 (\${r.history.length})</button>\` : ''}
+          \${r.status !== 'upstream' ? \`<button class="btn sm" onclick="doRestore('\${escHtml(r.file)}')">一键还原默认</button>\` : ''}
+          \${isDisabled
+            ? \`<button class="btn sm success" onclick="doToggleDisable('\${escHtml(r.file)}', false)">从官方恢复</button>\`
+            : \`<button class="btn sm danger" id="del-\${escHtml(r.file)}" onclick="armDeleteRule(this, '\${escHtml(r.file)}')">✕</button>\`}
+        </div>
+      </div>
+      <div style="margin-top:6px;"><code>\${escHtml(r.obj.findRegex)}</code> → <b>\${escHtml(r.obj.replaceString || '(空)')}</b></div>
+      \${histHtml}
+    </div>\`;
+  }).join('');
+}
+
+window.toggleHist = file => {
+  const el = document.getElementById('hist-' + file);
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+};
+window.doRestore = async file => {
+  await api('/api/rule/restore', { file });
+  refreshState();
+};
+window.doRevertHistory = async (file, idx) => {
+  await api('/api/rule/revert', { file, historyIndex: idx });
+  refreshState();
+};
+window.doToggleDisable = async (file, removeFlag) => {
+  await api('/api/rule/toggle-remove', { file, removeFlag });
+  refreshState();
+};
+window.armDeleteRule = (btn, file) => {
+  twoStepConfirm(btn, '✕', '确认删除', async () => {
+    await api('/api/rule/toggle-remove', { file, removeFlag: true });
+    refreshState();
+  });
+};
+
+$('ruleSearch').oninput = renderRulesList;
+$('ruleFilter').onchange = renderRulesList;
+$('btnRefreshRules').onclick = refreshState;
+
+function renderConflicts() {
+  if (!cachedState || !cachedState.conflicts.length) {
+    $('conflictsBox').innerHTML = '<span class="badge ok">当前无三方冲突或跨规则碰撞</span>';
+    return;
+  }
+  $('conflictsBox').innerHTML = cachedState.conflicts.map(c => {
+    if (c.type === 'cross-rule') {
+      return \`<div class="rule-row">
+        <div><span class="badge err">跨规则冲突</span> <b>\${escHtml(c.file)}</b></div>
+        <div class="status-line">\${escHtml(c.reason)}</div>
+      </div>\`;
+    }
+    return \`<div class="rule-row">
+      <div><span class="badge err">三方更新冲突</span> <b>\${escHtml(c.file)}</b> <span class="muted">\${escHtml(c.reason)}</span></div>
+      <div class="status-line">
+        <div>基准(旧)：<code>\${escHtml(c.base?.findRegex || '')}</code></div>
+        <div>本地(优先)：<code style="color:#7ee787;">\${c.local?.disabledLocally ? '[本地已屏蔽]' : escHtml(c.local?.findRegex || '')}</code></div>
+        <div>官方(新版)：<code style="color:#ffd369;">\${escHtml(c.upstream?.findRegex || '')}</code></div>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button class="btn sm primary" onclick="doResolveConflict('\${escHtml(c.file)}', 'keep-local')">继续保留本地（消除提示）</button>
+        <button class="btn sm" onclick="doResolveConflict('\${escHtml(c.file)}', 'use-upstream')">放弃本地改用官方新版</button>
+      </div>
+    </div>\`;
+  }).join('');
+}
+
+window.doResolveConflict = async (file, choice) => {
+  await api('/api/conflict/resolve', { file, choice });
+  refreshState();
+};
+
+// ---------------- 官方更新预览 & 拉取 ----------------
+$('btnCheckUpdates').onclick = async () => {
+  $('updatesPreviewBox').innerHTML = '<span class="muted">正在检查官方更新...</span>';
+  try {
+    const res = await api('/api/upstream/check', {});
+    if (res.upToDate) {
+      $('updatesPreviewBox').innerHTML = '<span class="badge ok">本地官方基础库已是最新！</span>';
+      $('btnPullUpdates').style.display = 'none';
+      return;
+    }
+    $('btnPullUpdates').style.display = 'inline-block';
+    $('updatesPreviewBox').innerHTML = \`<div>发现 <b>\${res.changes.length}</b> 项官方变更（来源: \${escHtml(res.source)}）：</div>\` +
+      res.changes.map(ch => \`<div class="rule-row">
+        <span class="badge \${ch.status === 'removed' ? 'err' : 'warn'}">\${escHtml(ch.status)}</span>
+        <b>\${escHtml(ch.file)}</b>
+        \${ch.willConflictWithLocal ? '<span class="badge err">与本地定制冲突(拉取后仍优先本地)</span>' : '<span class="badge ok">可安全合并</span>'}
+      </div>\`).join('');
+  } catch (e) {
+    $('updatesPreviewBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
+  }
+};
+
+$('btnPullUpdates').onclick = () => {
+  twoStepConfirm($('btnPullUpdates'), '拉取官方最新规则', '确认拉取并合并？', async () => {
+    $('updatesPreviewBox').innerHTML = '<span class="muted">正在拉取官方规则并保留本地覆盖...</span>';
+    try {
+      await api('/api/upstream/pull', {});
+      $('updatesPreviewBox').innerHTML = '<span class="badge ok">已拉取最新官方包，本地定制继续优先保留！请查看上方冲突列表。</span>';
+      $('btnPullUpdates').style.display = 'none';
+      refreshState();
+    } catch (e) {
+      $('updatesPreviewBox').innerHTML = '<span class="badge err">' + escHtml(e.message) + '</span>';
+    }
+  });
+};
+
+// ---------------- 导入导出（带预览 + 二次确认） ----------------
+$('btnExportPatch').onclick = async () => {
+  const patch = await api('/api/export/patch', {
+    includeHistory: $('chkExportHistory').checked,
+    authorNote: $('exportAuthorNote').value.trim()
+  });
+  downloadJson(patch, 'anti-archaic-patch.json');
+};
+
+$('btnExportFull').onclick = async () => {
+  const full = await api('/api/export/full', {});
+  downloadJson(full, 'anti-archaic-merged-rules.json');
+};
+
+$('btnPickImport').onclick = () => $('importPatchInput').click();
+$('importPatchInput').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    pendingImportObj = JSON.parse(await f.text());
+    const prev = await api('/api/import/preview', { patch: pendingImportObj });
+    const regOk = prev.validation.regressionFail === 0 && prev.validation.conflicts.length === 0;
+    $('importPreviewBox').innerHTML = \`<div class="hunk-card">
+      <div><b>导入预览：</b>安全可导入 <b>\${prev.summary.safeCount}</b> ｜ 与本地冲突 <b>\${prev.summary.conflictCount}</b> ｜ 相同跳过 <b>\${prev.summary.identicalCount}</b> ｜ 附带用例 <b>\${prev.customCaseCount}</b></div>
+      <div class="status-line">\${regOk ? \`<span class="badge ok">安全校验与回归 \${prev.validation.regressionPass} 条全过</span>\` : \`<span class="badge err">回归失败 \${prev.validation.regressionFail} 条 / 跨规则冲突 \${prev.validation.conflicts.length} 个</span>\`}</div>
+      <div class="muted" style="margin-top:6px;">\${prev.authorNote ? '分享备注：' + escHtml(prev.authorNote) : ''}</div>
+      \${prev.items.map(it => \`<div style="margin-top:6px;">
+        <span class="badge \${it.kind === 'conflict' ? 'err' : 'ok'}">\${escHtml(it.kind)}</span>
+        <b>\${escHtml(it.file)}</b> → <code>\${escHtml(it.incoming.current?.findRegex || '')}</code>
+      </div>\`).join('')}
+      <div class="row" style="margin-top:12px;">
+        <select id="importConflictStrategy" style="width:auto;">
+          <option value="keep-local">冲突项保留我自己的本地版本</option>
+          <option value="overwrite-local">冲突项用导入补丁覆盖本地（原版进历史）</option>
+        </select>
+        <button id="btnConfirmImport" class="btn primary">确认导入到本地存档</button>
+      </div>
+    </div>\`;
+
+    $('btnConfirmImport').onclick = async () => {
+      const res = await api('/api/import/apply', {
+        patch: pendingImportObj,
+        conflictStrategy: $('importConflictStrategy').value
+      });
+      $('importPreviewBox').innerHTML = \`<span class="badge ok">导入完成：生效 \${res.applied} 项，跳过冲突 \${res.skippedConflicts} 项。</span>\`;
+      refreshState();
+    };
+  } catch (err) {
+    $('importPreviewBox').innerHTML = '<span class="badge err">' + escHtml(err.message) + '</span>';
+  }
+  e.target.value = '';
+};
+
+refreshState();
 </script>
 </body>
 </html>
@@ -572,6 +957,16 @@ function createServer(repoDir = __dirname) {
         return;
       }
 
+      if (req.method === 'GET' && req.url === '/api/state') {
+        const st = getEffectiveState(repoDir);
+        sendJson(res, 200, {
+          effectiveCount: st.effectiveParsed.length,
+          ruleEntries: st.ruleEntries,
+          conflicts: st.conflicts
+        });
+        return;
+      }
+
       if (req.method !== 'POST') {
         sendJson(res, 405, { error: 'Method Not Allowed' });
         return;
@@ -580,9 +975,7 @@ function createServer(repoDir = __dirname) {
       const body = await readJsonBody(req);
 
       if (req.url === '/api/card/inspect') {
-        const buf = body.filePath
-          ? fs.readFileSync(path.resolve(body.filePath))
-          : Buffer.from(body.base64, 'base64');
+        const buf = body.filePath ? fs.readFileSync(path.resolve(body.filePath)) : Buffer.from(body.base64, 'base64');
         const name = body.filePath ? path.basename(body.filePath) : (body.fileName || 'card');
         sendJson(res, 200, inspectCardBuffer(buf, name, repoDir));
         return;
@@ -617,21 +1010,79 @@ function createServer(repoDir = __dirname) {
       }
 
       if (req.url === '/api/analyze') {
-        const result = analyzeMistakes(body.mistakenText || '', body.correctedText || '', repoDir);
-        sendJson(res, 200, result);
+        sendJson(res, 200, analyzeMistakes(body.mistakenText || '', body.correctedText || '', repoDir));
         return;
       }
 
       if (req.url === '/api/apply-fixes') {
         const result = applyRuleFixes(repoDir, body.patches || [], {
+          mode: body.mode || 'local',
           addTestCases: body.addTestCases || [],
-          runSnapshot: true
+          runSnapshot: body.mode === 'repo'
         });
         if (!result.ok) {
           sendJson(res, 400, { error: result.reason, detail: result });
           return;
         }
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.url === '/api/rule/restore') {
+        const st = restoreSingleRule(repoDir, body.file);
+        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/rule/revert') {
+        const st = revertRuleToHistory(repoDir, body.file, body.historyIndex);
+        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/rule/toggle-remove') {
+        const st = toggleRuleRemoved(repoDir, body.file, body.removeFlag !== false);
+        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/conflict/resolve') {
+        const st = resolveRuleConflict(repoDir, body.file, body.choice, body.findRegex, body.replaceString);
+        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/upstream/check') {
+        sendJson(res, 200, await checkUpstreamUpdates(repoDir));
+        return;
+      }
+
+      if (req.url === '/api/upstream/pull') {
+        const st = await pullUpstreamUpdates(repoDir);
+        sendJson(res, 200, { effectiveCount: st.effectiveParsed.length, conflicts: st.conflicts });
+        return;
+      }
+
+      if (req.url === '/api/export/patch') {
+        sendJson(res, 200, exportSharePatch(repoDir, body));
+        return;
+      }
+
+      if (req.url === '/api/export/full') {
+        sendJson(res, 200, exportFullBundle(repoDir));
+        return;
+      }
+
+      if (req.url === '/api/import/preview') {
+        sendJson(res, 200, previewImportPatch(repoDir, body.patch));
+        return;
+      }
+
+      if (req.url === '/api/import/apply') {
+        sendJson(res, 200, applyImportPatch(repoDir, body.patch, {
+          conflictStrategy: body.conflictStrategy || 'keep-local',
+          importCases: body.importCases !== false
+        }));
         return;
       }
 
@@ -646,7 +1097,7 @@ function startStudio(port = 3456, repoDir = __dirname) {
   const server = createServer(repoDir);
   server.listen(port, '127.0.0.1', () => {
     console.log(`[STUDIO] 古法杀古风工作台已启动: http://127.0.0.1:${port}`);
-    console.log('[STUDIO] 在浏览器打开上面地址即可拖入角色卡或粘贴长文本修正则，按 Ctrl+C 退出。');
+    console.log('[STUDIO] 在浏览器打开上面地址即可使用全部功能，按 Ctrl+C 退出。');
   });
   return server;
 }
