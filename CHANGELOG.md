@@ -13,7 +13,11 @@
 
 ## [Unreleased]
 
-（暂无未发布变更）
+### 酒馆助手新功能
+- **安全变量同步净化与 `<JSONPatch>` 保护（方案 A）**：
+  - 在「保护代码与标签」中新增 `<JSONPatch>...</JSONPatch>` 与 `<UpdateVariable>...</UpdateVariable>` 整块安全区保护，默认绝不误伤变量更新指令与 JSON 结构。
+  - 新增「**同步净化变量**」开关与「**净化当前变量**」按钮：开启或手动触发时，通过 `sanitizeVariableTree` / `sanitizeJsonPatchBlocksInMessage` 递归清洗当前楼层变量（优先兼容 `Mvu.getMvuData` / `replaceMvuData`）、聊天变量（`type: 'chat'`）以及消息体内 `<JSONPatch>` 操作项中的自然语言 **`value` 值**，**严格保护全部键名、`/path` 路径、数字、布尔值、URL 与 MVU 系统元数据（`initialized_lorebooks`、`schema` 等）**。
+  - 净化后自动轻量刷新当前楼层前端状态栏显示（`setChatMessages(..., { refresh: 'affected' })`），联动监听 `Mvu.events.VARIABLE_UPDATE_ENDED` 避免异步竞争漏杀，并将变量字段变更纳入「精准替换记录」与「撤回上次替换」还原栈。
 
 ---
 

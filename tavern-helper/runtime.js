@@ -21,6 +21,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   skipThinkBlock: false,
   handleSwipe: true,
   showToast: true,
+  sanitizeVariables: false,
   whitelist: [],
   disabledRules: [],
   ruleOverrides: {},
@@ -223,6 +224,7 @@ export function normalizeConfig(input) {
     skipThinkBlock: Boolean(src.skipThinkBlock),
     handleSwipe: src.handleSwipe !== false,
     showToast: src.showToast !== false,
+    sanitizeVariables: Boolean(src.sanitizeVariables),
     whitelist: toStrArray(src.whitelist),
     disabledRules,
     ruleOverrides,
@@ -385,7 +387,8 @@ function parseIncomingPayload(rawInput) {
     'disabledRules' in parsedObj ||
     'ruleOverrides' in parsedObj ||
     'customRules' in parsedObj ||
-    'enabled' in parsedObj
+    'enabled' in parsedObj ||
+    'sanitizeVariables' in parsedObj
   ) {
     return { sourceKind: 'helper-config', incomingPartial: parsedObj };
   }
@@ -861,7 +864,8 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     ['protectCodeAndTags', '保护代码块与 HTML 标签'],
     ['handleSwipe', '切换 Swipe 自动处理'],
     ['skipThinkBlock', '跳过 <think> 思维链'],
-    ['showToast', '替换后弹出轻提示']
+    ['showToast', '替换后弹出轻提示'],
+    ['sanitizeVariables', '同步净化变量文本']
   ];
   const result = importConfigData(rawInput, cur, { mode });
   const flagChanges = flagLabels
@@ -949,6 +953,7 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       skipThinkBlock: sourceKind === 'studio-patch' ? cur.skipThinkBlock : incoming.skipThinkBlock,
       handleSwipe: sourceKind === 'studio-patch' ? cur.handleSwipe : incoming.handleSwipe,
       showToast: sourceKind === 'studio-patch' ? cur.showToast : incoming.showToast,
+      sanitizeVariables: sourceKind === 'studio-patch' ? cur.sanitizeVariables : incoming.sanitizeVariables,
       whitelist: [...cur.whitelist, ...incoming.whitelist],
       disabledRules: [...cur.disabledRules, ...incoming.disabledRules],
       ruleOverrides: { ...cur.ruleOverrides, ...incoming.ruleOverrides },
@@ -999,6 +1004,7 @@ function protectSegments(text, config) {
   }
 
   if (config.protectCodeAndTags) {
+    maskPattern(/<(?:JSONPatch|UpdateVariable)\b[^>]*>[\s\S]*?<\/(?:JSONPatch|UpdateVariable)>/gi);
     maskPattern(/```[\s\S]*?```/g);
     maskPattern(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
     maskPattern(/<script\b[^>]*>[\s\S]*?<\/script>/gi);
@@ -1126,12 +1132,215 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
     }
   }
 
-  const restored = restoreSegments(cur, tokens);
+  let restored = restoreSegments(cur, tokens);
+  if (config.sanitizeVariables) {
+    const patchRes = sanitizeJsonPatchBlocksInMessage(restored, config);
+    if (patchRes.changed) {
+      restored = patchRes.text;
+      const hitMap = new Map(hits.map(h => [h.name, h.count]));
+      for (const h of patchRes.hits) {
+        hitMap.set(h.name, (hitMap.get(h.name) || 0) + h.count);
+      }
+      hits.length = 0;
+      for (const [name, count] of hitMap.entries()) {
+        hits.push({ name, count });
+      }
+      hitCount += patchRes.hitCount;
+      details.push(...patchRes.details);
+    }
+  }
   return {
     text: restored,
     changed: restored !== text,
     hitCount,
     hits,
+    details
+  };
+}
+
+const DEFAULT_PROTECTED_VAR_KEYS = new Set([
+  'initialized_lorebooks',
+  'schema',
+  '$schema',
+  '$meta',
+  '__meta',
+  '$internal'
+]);
+
+function shouldSkipVariableString(str) {
+  if (!str || !str.trim()) return true;
+  const trimmed = str.trim();
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  if (/^\/[^\s，。！？、；：“”"'（）()]+$/.test(trimmed)) return true;
+  return false;
+}
+
+function mergeRuleHitMap(targetMap, hits) {
+  for (const h of hits || []) {
+    targetMap.set(h.name, (targetMap.get(h.name) || 0) + h.count);
+  }
+}
+
+function hitMapToArray(hitMap) {
+  return [...hitMap.entries()].map(([name, count]) => ({ name, count }));
+}
+
+function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace = false, pathPrefix = '', skipKeys } = {}) {
+  const config = normalizeConfig(userConfig);
+  if (!config.enabled || input === null || input === undefined) {
+    return { data: input, changed: false, hitCount: 0, hits: [], details: [] };
+  }
+
+  const protectedKeys = skipKeys instanceof Set ? skipKeys : DEFAULT_PROTECTED_VAR_KEYS;
+  const textConfig = { ...config, enabled: true, sanitizeVariables: false };
+  const hitMap = new Map();
+  const details = [];
+  let hitCount = 0;
+  let changed = false;
+  const seen = new WeakSet();
+
+  const walk = (node, curPath, depth) => {
+    if (depth > 32) return node;
+    if (typeof node === 'string') {
+      if (shouldSkipVariableString(node)) return node;
+      const res = applyAntiArchaic(node, textConfig);
+      if (!res.changed) return node;
+      changed = true;
+      hitCount += res.hitCount;
+      mergeRuleHitMap(hitMap, res.hits);
+      for (const d of res.details) {
+        details.push(curPath ? { ...d, varPath: curPath } : d);
+      }
+      return res.text;
+    }
+    if (!node || typeof node !== 'object') return node;
+    if (node instanceof Date || node instanceof RegExp) return node;
+    if (seen.has(node)) return node;
+    seen.add(node);
+
+    if (Array.isArray(node)) {
+      if (inPlace) {
+        for (let i = 0; i < node.length; i++) {
+          const nextVal = walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1);
+          if (nextVal !== node[i]) node[i] = nextVal;
+        }
+        return node;
+      }
+      return node.map((item, i) => walk(item, curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1));
+    }
+
+    const keys = Object.keys(node);
+    const out = inPlace ? node : {};
+    for (const k of keys) {
+      if (protectedKeys.has(k) || k.startsWith('__')) {
+        if (!inPlace) out[k] = node[k];
+        continue;
+      }
+      const nextPath = curPath ? `${curPath}.${k}` : k;
+      const prevVal = node[k];
+      const nextVal = walk(prevVal, nextPath, depth + 1);
+      if (inPlace) {
+        if (nextVal !== prevVal) out[k] = nextVal;
+      } else {
+        out[k] = nextVal;
+      }
+    }
+    return out;
+  };
+
+  const data = walk(input, pathPrefix, 0);
+  return {
+    data,
+    changed,
+    hitCount,
+    hits: hitMapToArray(hitMap),
+    details
+  };
+}
+
+/**
+ * 纯函数变量树净化器（不可变拷贝）：递归清洗对象/数组中的自然语言字符串值，严格保留所有键名、路径、数字、布尔值与系统元数据。
+ */
+export function sanitizeVariableTree(input, userConfig = DEFAULT_CONFIG, options = {}) {
+  return runVariableTreeSanitizer(input, userConfig, { ...options, inPlace: false });
+}
+
+/**
+ * 原地变量树净化器（供 MVU 事件等要求直接修改传入对象的场景使用），同样严格只改值、不动键名与结构。
+ */
+export function sanitizeVariableTreeInPlace(target, userConfig = DEFAULT_CONFIG, options = {}) {
+  return runVariableTreeSanitizer(target, userConfig, { ...options, inPlace: true });
+}
+
+/**
+ * 仅对消息文本中 <JSONPatch> 块内各操作项的 value 字段执行去古风，严格保留 op/path/from 与 JSON 结构；解析失败时原样跳过。
+ */
+export function sanitizeJsonPatchBlocksInMessage(text, userConfig = DEFAULT_CONFIG) {
+  if (typeof text !== 'string' || !text || !/<JSONPatch\b/i.test(text)) {
+    return { text: text ?? '', changed: false, hitCount: 0, hits: [], details: [] };
+  }
+  const config = normalizeConfig(userConfig);
+  if (!config.enabled) {
+    return { text, changed: false, hitCount: 0, hits: [], details: [] };
+  }
+
+  const hitMap = new Map();
+  const details = [];
+  let hitCount = 0;
+  let blockChanged = false;
+
+  const nextText = text.replace(/<JSONPatch\b([^>]*)>([\s\S]*?)<\/JSONPatch>/gi, (full, attrs, inner) => {
+    const leadMatch = /^(\s*)/.exec(inner);
+    const trailMatch = /(\s*)$/.exec(inner);
+    const lead = leadMatch ? leadMatch[1] : '';
+    const trail = trailMatch ? trailMatch[1] : '';
+    const trimmed = inner.trim();
+    if (!trimmed) return full;
+
+    let fenceHead = '';
+    let fenceTail = '';
+    let jsonRaw = trimmed;
+    const fenceMatch = /^(```(?:json)?\s*\r?\n?)([\s\S]*?)(\r?\n?```)$/i.exec(trimmed);
+    if (fenceMatch) {
+      fenceHead = fenceMatch[1];
+      jsonRaw = fenceMatch[2].trim();
+      fenceTail = fenceMatch[3];
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonRaw);
+    } catch {
+      return full;
+    }
+    if (!Array.isArray(parsed)) return full;
+
+    let arrayChanged = false;
+    const nextArr = parsed.map((opItem, idx) => {
+      if (!opItem || typeof opItem !== 'object' || Array.isArray(opItem)) return opItem;
+      if (!Object.prototype.hasOwnProperty.call(opItem, 'value')) return opItem;
+      const pathLabel = typeof opItem.path === 'string' && opItem.path ? `patch:${opItem.path}` : `patch[${idx}]`;
+      const valRes = sanitizeVariableTree(opItem.value, { ...config, enabled: true }, { pathPrefix: pathLabel });
+      if (!valRes.changed) return opItem;
+      arrayChanged = true;
+      hitCount += valRes.hitCount;
+      mergeRuleHitMap(hitMap, valRes.hits);
+      details.push(...valRes.details);
+      return { ...opItem, value: valRes.data };
+    });
+
+    if (!arrayChanged) return full;
+    blockChanged = true;
+    const multiline = /\n/.test(jsonRaw);
+    const serialized = multiline ? JSON.stringify(nextArr, null, 2) : JSON.stringify(nextArr);
+    return `<JSONPatch${attrs}>${lead}${fenceHead}${serialized}${fenceTail}${trail}</JSONPatch>`;
+  });
+
+  return {
+    text: nextText,
+    changed: blockChanged,
+    hitCount,
+    hits: hitMapToArray(hitMap),
     details
   };
 }
@@ -2599,6 +2808,11 @@ function resolveTavernEnv(customEnv = null) {
   const getChatMessages = pick('getChatMessages');
   const setChatMessages = pick('setChatMessages');
   const getLastMessageId = pick('getLastMessageId');
+  const getVariables = pick('getVariables');
+  const replaceVariables = pick('replaceVariables');
+  const updateVariablesWith = pick('updateVariablesWith');
+  const Mvu = pick('Mvu');
+  const waitGlobalInitialized = pick('waitGlobalInitialized');
   const appendInexistentScriptButtons = pick('appendInexistentScriptButtons');
   const getButtonEvent = pick('getButtonEvent');
   const eventOnButton = pick('eventOnButton');
@@ -2612,6 +2826,11 @@ function resolveTavernEnv(customEnv = null) {
     getChatMessages,
     setChatMessages,
     getLastMessageId,
+    getVariables,
+    replaceVariables,
+    updateVariablesWith,
+    Mvu,
+    waitGlobalInitialized,
     appendInexistentScriptButtons,
     getButtonEvent,
     eventOnButton,
@@ -2664,15 +2883,18 @@ export function initTavernHelper(customEnv = null) {
   const buildSessionSnapshot = (limit = MAX_PERSISTED_RECORDS) => ({
     version: 1,
     savedAt: Date.now(),
-    historyList: historyList.slice(0, limit).map(h => ({
-      messageId: h.messageId,
-      rawText: h.rawText,
-      newText: h.newText,
-      hitCount: h.hitCount,
-      hits: Array.isArray(h.hits) ? h.hits : [],
-      details: Array.isArray(h.details) ? h.details : [],
-      timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
-    })),
+    historyList: historyList
+      .filter(h => typeof h.rawText === 'string' && typeof h.newText === 'string')
+      .slice(0, limit)
+      .map(h => ({
+        messageId: h.messageId,
+        rawText: h.rawText,
+        newText: h.newText,
+        hitCount: h.hitCount,
+        hits: Array.isArray(h.hits) ? h.hits : [],
+        details: Array.isArray(h.details) ? h.details : [],
+        timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
+      })),
     rawOrigins: [...rawOriginMap.entries()].slice(-limit),
     reverted: [...revertedSignatures.entries()].slice(-limit)
   });
@@ -2789,6 +3011,70 @@ export function initTavernHelper(customEnv = null) {
     }
   };
 
+  const clonePlainData = value => {
+    if (value === null || value === undefined || typeof value !== 'object') return value;
+    try {
+      if (typeof structuredClone === 'function') return structuredClone(value);
+    } catch {
+      // ignore
+    }
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch {
+      return value;
+    }
+  };
+
+  let mvuApi = env.Mvu && typeof env.Mvu === 'object' ? env.Mvu : null;
+  let mvuHooked = false;
+
+  const isVarDetail = d =>
+    Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat):/.test(d.varPath));
+
+  const mergeVariableHistory = (messageId, varRes) => {
+    if (!varRes || !varRes.changed) return;
+    const existingIdx = historyList.findIndex(x => x.messageId === messageId);
+    if (existingIdx >= 0) {
+      const prev = historyList[existingIdx];
+      const textDetails = Array.isArray(prev.details) ? prev.details.filter(d => !isVarDetail(d)) : [];
+      const mergedDetails = [...textDetails, ...varRes.details];
+      const hitMap = new Map();
+      if (typeof prev.rawText === 'string') {
+        mergeRuleHitMap(hitMap, prev.hits);
+      }
+      mergeRuleHitMap(hitMap, varRes.hits);
+      const mergedHits = hitMapToArray(hitMap);
+      const textHitCount = typeof prev.rawText === 'string'
+        ? (typeof prev.textHitCount === 'number' ? prev.textHitCount : textDetails.length)
+        : 0;
+      historyList.splice(existingIdx, 1);
+      historyList.unshift({
+        ...prev,
+        textHitCount,
+        hitCount: textHitCount + varRes.hitCount,
+        hits: mergedHits,
+        details: mergedDetails,
+        varBackups: Array.isArray(prev.varBackups) && prev.varBackups.length > 0 ? prev.varBackups : varRes.backups,
+        timestamp: Date.now()
+      });
+    } else {
+      historyList.unshift({
+        messageId,
+        entryType: 'variables',
+        rawText: null,
+        newText: null,
+        textHitCount: 0,
+        hitCount: varRes.hitCount,
+        hits: varRes.hits,
+        details: varRes.details,
+        varBackups: varRes.backups,
+        timestamp: Date.now()
+      });
+    }
+    if (historyList.length > 30) historyList.length = 30;
+    persistSessionState();
+  };
+
   const recordHistory = entry => {
     const existingIdx = historyList.findIndex(x => x.messageId === entry.messageId);
     if (existingIdx >= 0) {
@@ -2796,14 +3082,159 @@ export function initTavernHelper(customEnv = null) {
       historyList.splice(existingIdx, 1);
       historyList.unshift({
         ...entry,
-        rawText: prev.rawText
+        textHitCount: entry.hitCount,
+        rawText: typeof prev.rawText === 'string' ? prev.rawText : entry.rawText,
+        varBackups: Array.isArray(entry.varBackups) && entry.varBackups.length > 0
+          ? entry.varBackups
+          : prev.varBackups
       });
     } else {
-      historyList.unshift(entry);
+      historyList.unshift({ ...entry, textHitCount: entry.hitCount });
     }
     if (historyList.length > 30) historyList.length = 30;
     persistSessionState();
   };
+
+  async function resolveTargetMessageId(explicitId) {
+    if (typeof explicitId === 'number' && !Number.isNaN(explicitId) && explicitId >= 0) {
+      return explicitId;
+    }
+    const latest = await findLatestAssistantMessage();
+    if (latest && typeof latest.messageId === 'number' && latest.messageId >= 0) {
+      return latest.messageId;
+    }
+    if (typeof env.getLastMessageId === 'function') {
+      const lastId = await Promise.resolve(env.getLastMessageId());
+      if (typeof lastId === 'number' && !Number.isNaN(lastId) && lastId >= 0) return lastId;
+    }
+    try {
+      const tail = await Promise.resolve(env.getChatMessages(-1));
+      if (Array.isArray(tail) && tail[0] && typeof tail[0].message_id === 'number') {
+        return tail[0].message_id;
+      }
+    } catch {
+      // ignore
+    }
+    return -1;
+  }
+
+  /**
+   * 扫描并净化指定楼层与当前聊天变量中的自然语言古风词（严格只改字符串值，绝不改键名与路径），完成后轻量刷新楼层显示。
+   */
+  async function sanitizeVariablesNow({
+    messageId,
+    force = true,
+    silent = false,
+    skipRefresh = false,
+    recordUndo = true
+  } = {}) {
+    if (destroyed) return { changed: false, reason: 'destroyed', hitCount: 0, hits: [], details: [], backups: [] };
+    if (!force && !config.enabled) {
+      return { changed: false, reason: 'disabled', hitCount: 0, hits: [], details: [], backups: [] };
+    }
+
+    const hasMvu = Boolean(
+      mvuApi &&
+      typeof mvuApi.getMvuData === 'function' &&
+      typeof mvuApi.replaceMvuData === 'function'
+    );
+    const hasVars = Boolean(
+      typeof env.getVariables === 'function' &&
+      typeof env.replaceVariables === 'function'
+    );
+    if (!hasMvu && !hasVars) {
+      if (!silent) notify('warning', '当前环境未检测到酒馆助手变量接口');
+      return { changed: false, reason: 'no-variable-api', hitCount: 0, hits: [], details: [], backups: [] };
+    }
+
+    const targetId = await resolveTargetMessageId(messageId);
+    const engineCfg = { ...config, enabled: true };
+    const backups = [];
+    const details = [];
+    const hitMap = new Map();
+    let hitCount = 0;
+
+    if (targetId >= 0) {
+      if (hasMvu) {
+        try {
+          const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: targetId });
+          if (prevMvu && typeof prevMvu === 'object') {
+            const snapshot = clonePlainData(prevMvu);
+            const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: 'mvu' });
+            if (res.changed) {
+              await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: targetId }));
+              backups.push({ kind: 'mvu-message', messageId: targetId, snapshot });
+              hitCount += res.hitCount;
+              mergeRuleHitMap(hitMap, res.hits);
+              details.push(...res.details);
+            }
+          }
+        } catch {
+          // ignore if this floor has no MVU data yet
+        }
+      } else if (hasVars) {
+        try {
+          const prevMsgVars = env.getVariables({ type: 'message', message_id: targetId });
+          if (prevMsgVars && typeof prevMsgVars === 'object') {
+            const snapshot = clonePlainData(prevMsgVars);
+            const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: 'msg' });
+            if (res.changed) {
+              await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: targetId }));
+              backups.push({ kind: 'vars-message', messageId: targetId, snapshot });
+              hitCount += res.hitCount;
+              mergeRuleHitMap(hitMap, res.hits);
+              details.push(...res.details);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (hasVars) {
+      try {
+        const prevChatVars = env.getVariables({ type: 'chat' });
+        if (prevChatVars && typeof prevChatVars === 'object') {
+          const snapshot = clonePlainData(prevChatVars);
+          const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: 'chat' });
+          if (res.changed) {
+            await Promise.resolve(env.replaceVariables(res.data, { type: 'chat' }));
+            backups.push({ kind: 'vars-chat', snapshot });
+            hitCount += res.hitCount;
+            mergeRuleHitMap(hitMap, res.hits);
+            details.push(...res.details);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const changed = backups.length > 0;
+    const hits = hitMapToArray(hitMap);
+    const result = { changed, messageId: targetId, hitCount, hits, details, backups };
+
+    if (changed) {
+      if (!skipRefresh && targetId >= 0) {
+        try {
+          await Promise.resolve(env.setChatMessages([{ message_id: targetId }], { refresh: 'affected' }));
+        } catch {
+          // ignore
+        }
+      }
+      if (recordUndo) {
+        mergeVariableHistory(targetId, result);
+      }
+      if (!silent) {
+        notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
+      }
+    } else if (!silent) {
+      notify('info', '当前楼层与聊天变量中未命中古风词');
+    }
+
+    return result;
+  }
 
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed' };
@@ -2834,53 +3265,99 @@ export function initTavernHelper(customEnv = null) {
       const res = applyAntiArchaic(baseText, { ...config, enabled: true });
 
       if (canReprocessFromRaw) {
-        if (res.text === originalMessage) {
-          return { changed: false, fromRaw: true, hitCount: res.hitCount, hits: res.hits, details: res.details, messageId };
+        let textChanged = false;
+        let restoredToRaw = false;
+        if (res.text !== originalMessage) {
+          textChanged = true;
+          await Promise.resolve(
+            env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
+          );
+          trackRawOrigin(messageId, baseText, res.text);
+          if (!res.changed) {
+            restoredToRaw = true;
+            removeHistory(messageId);
+            revertedSignatures.set(messageId, baseText);
+            persistSessionState();
+          } else {
+            revertedSignatures.delete(messageId);
+            recordHistory({
+              messageId,
+              rawText: baseText,
+              newText: res.text,
+              hitCount: res.hitCount,
+              hits: res.hits,
+              details: res.details,
+              timestamp: Date.now()
+            });
+          }
         }
+
+        const varRes = config.sanitizeVariables
+          ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true })
+          : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+
+        if (restoredToRaw) {
+          notify(
+            'success',
+            varRes.changed
+              ? `已自动撤回并重配第 ${messageId} 楼（正文已恢复原文，变量净化 ${varRes.hitCount} 处）`
+              : `已自动撤回并重配第 ${messageId} 楼：当前配置下已恢复原文`
+          );
+          return { changed: true, restoredToRaw: true, fromRaw: true, hitCount: varRes.hitCount, hits: varRes.hits, details: varRes.details, varChanged: varRes.changed, messageId };
+        }
+        if (textChanged) {
+          const extraVar = varRes.changed ? `，变量 ${varRes.hitCount} 处` : '';
+          notify('success', `已自动撤回并重配第 ${messageId} 楼（正文 ${res.hitCount} 处${extraVar}：${formatPairsPreview(res.details)}）`);
+          return { changed: true, fromRaw: true, hitCount: res.hitCount + varRes.hitCount, hits: res.hits, details: [...res.details, ...varRes.details], varChanged: varRes.changed, messageId };
+        }
+        if (varRes.changed) {
+          notify('success', `第 ${messageId} 楼变量已同步净化 ${varRes.hitCount} 处：${formatPairsPreview(varRes.details)}`);
+          return { changed: true, fromRaw: true, hitCount: varRes.hitCount, hits: varRes.hits, details: varRes.details, varChanged: true, messageId };
+        }
+        return { changed: false, fromRaw: true, hitCount: res.hitCount, hits: res.hits, details: res.details, varChanged: false, messageId };
+      }
+
+      if (res.changed) {
         await Promise.resolve(
           env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
         );
-        trackRawOrigin(messageId, baseText, res.text);
-        if (!res.changed) {
-          removeHistory(messageId);
-          revertedSignatures.set(messageId, baseText);
-          persistSessionState();
-          notify('success', `已自动撤回并重配第 ${messageId} 楼：当前配置下已恢复原文`);
-          return { changed: true, restoredToRaw: true, fromRaw: true, hitCount: 0, hits: [], details: [], messageId };
-        }
         revertedSignatures.delete(messageId);
+        trackRawOrigin(messageId, originalMessage, res.text);
         recordHistory({
           messageId,
-          rawText: baseText,
+          rawText: originalMessage,
           newText: res.text,
           hitCount: res.hitCount,
           hits: res.hits,
           details: res.details,
           timestamp: Date.now()
         });
-        notify('success', `已自动撤回并重配第 ${messageId} 楼（${res.hitCount} 处：${formatPairsPreview(res.details)}）`);
-        return { changed: true, fromRaw: true, hitCount: res.hitCount, hits: res.hits, details: res.details, messageId };
       }
 
-      if (!res.changed) return { changed: false, hitCount: 0, hits: [], details: [] };
+      const varRes = config.sanitizeVariables
+        ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true })
+        : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
 
-      await Promise.resolve(
-        env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
-      );
-      revertedSignatures.delete(messageId);
-      trackRawOrigin(messageId, originalMessage, res.text);
-      recordHistory({
-        messageId,
-        rawText: originalMessage,
-        newText: res.text,
-        hitCount: res.hitCount,
+      if (!res.changed && !varRes.changed) {
+        return { changed: false, hitCount: 0, hits: [], details: [], varChanged: false };
+      }
+
+      if (res.changed && varRes.changed) {
+        notify('info', `第 ${messageId} 楼已替换正文 ${res.hitCount} 处、变量 ${varRes.hitCount} 处`);
+      } else if (res.changed) {
+        notify('info', `第 ${messageId} 楼已替换 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
+      } else {
+        notify('info', `第 ${messageId} 楼变量已净化 ${varRes.hitCount} 处：${formatPairsPreview(varRes.details)}`);
+      }
+
+      return {
+        changed: true,
+        hitCount: res.hitCount + varRes.hitCount,
         hits: res.hits,
-        details: res.details,
-        timestamp: Date.now()
-      });
-
-      notify('info', `第 ${messageId} 楼已替换 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
-      return { changed: true, hitCount: res.hitCount, hits: res.hits, details: res.details, messageId };
+        details: [...res.details, ...varRes.details],
+        varChanged: varRes.changed,
+        messageId
+      };
     } finally {
       processingIds.delete(messageId);
     }
@@ -2925,17 +3402,50 @@ export function initTavernHelper(customEnv = null) {
       return { reverted: false };
     }
     const last = historyList.shift();
-    processingIds.add(last.messageId);
+    const hasRawText = typeof last.rawText === 'string';
+    const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
+    const lockId = typeof last.messageId === 'number' && last.messageId >= 0 ? last.messageId : null;
+    if (lockId !== null) processingIds.add(lockId);
     try {
-      revertedSignatures.set(last.messageId, last.rawText);
-      trackRawOrigin(last.messageId, last.rawText, last.rawText);
-      await Promise.resolve(
-        env.setChatMessages([{ message_id: last.messageId, message: last.rawText }], { refresh: 'affected' })
-      );
-      notify('success', `已撤回第 ${last.messageId} 楼的杀古风替换`);
-      return { reverted: true, messageId: last.messageId };
+      if (hasRawText && lockId !== null) {
+        revertedSignatures.set(lockId, last.rawText);
+        trackRawOrigin(lockId, last.rawText, last.rawText);
+        await Promise.resolve(
+          env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: 'affected' })
+        );
+      }
+      if (hasVarBackups) {
+        for (let i = last.varBackups.length - 1; i >= 0; i--) {
+          const b = last.varBackups[i];
+          if (!b) continue;
+          if (b.kind === 'mvu-message' && mvuApi && typeof mvuApi.replaceMvuData === 'function') {
+            await Promise.resolve(mvuApi.replaceMvuData(clonePlainData(b.snapshot), { type: 'message', message_id: b.messageId }));
+          } else if (b.kind === 'vars-message' && typeof env.replaceVariables === 'function') {
+            await Promise.resolve(env.replaceVariables(clonePlainData(b.snapshot), { type: 'message', message_id: b.messageId }));
+          } else if (b.kind === 'vars-chat' && typeof env.replaceVariables === 'function') {
+            await Promise.resolve(env.replaceVariables(clonePlainData(b.snapshot), { type: 'chat' }));
+          }
+        }
+        if (!hasRawText && lockId !== null) {
+          try {
+            await Promise.resolve(env.setChatMessages([{ message_id: lockId }], { refresh: 'affected' }));
+          } catch {
+            // ignore
+          }
+        }
+      }
+      persistSessionState();
+      const label = lockId !== null ? `第 ${lockId} 楼` : '当前聊天';
+      if (hasRawText && hasVarBackups) {
+        notify('success', `已撤回${label}的杀古风替换与变量修改`);
+      } else if (hasVarBackups) {
+        notify('success', `已撤回${label}的变量净化`);
+      } else {
+        notify('success', `已撤回${label}的杀古风替换`);
+      }
+      return { reverted: true, messageId: last.messageId, varsReverted: hasVarBackups };
     } finally {
-      processingIds.delete(last.messageId);
+      if (lockId !== null) processingIds.delete(lockId);
     }
   }
 
@@ -2950,6 +3460,34 @@ export function initTavernHelper(customEnv = null) {
         // ignore
       }
     });
+  }
+
+  const attachMvuHooks = mvu => {
+    if (mvuHooked || destroyed || !mvu || typeof mvu !== 'object') return;
+    if (mvu.events && mvu.events.VARIABLE_UPDATE_ENDED) {
+      mvuHooked = true;
+      registerListener(mvu.events.VARIABLE_UPDATE_ENDED, variables => {
+        if (destroyed || !config.enabled || !config.sanitizeVariables) return;
+        if (!variables || typeof variables !== 'object') return;
+        const res = sanitizeVariableTreeInPlace(variables, { ...config, enabled: true }, { pathPrefix: 'mvu' });
+        if (res.changed) {
+          notify('info', `已同步净化 MVU 变量 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
+        }
+      });
+    }
+  };
+
+  if (mvuApi) {
+    attachMvuHooks(mvuApi);
+  } else if (typeof env.waitGlobalInitialized === 'function') {
+    Promise.resolve(env.waitGlobalInitialized('Mvu'))
+      .then(mod => {
+        if (!destroyed && mod && typeof mod === 'object') {
+          mvuApi = mod;
+          attachMvuHooks(mod);
+        }
+      })
+      .catch(() => {});
   }
 
   registerListener(env.tavern_events.MESSAGE_RECEIVED, async messageId => {
@@ -3115,7 +3653,7 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-switch input:checked + .aa-slider { background:linear-gradient(135deg,#34d399,#10b981); }
         #${PANEL_ID} .aa-switch input:checked + .aa-slider:before { transform:translateX(15px); }
 
-        #${PANEL_ID} .aa-switch-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+        #${PANEL_ID} .aa-switch-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(142px,1fr)); gap:8px; }
         #${PANEL_ID}.aa-mobile .aa-switch-grid { grid-template-columns:1fr 1fr; gap:6px; }
         #${PANEL_ID} .aa-switch-card { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:var(--aa-card); border:1px solid var(--aa-border); cursor:pointer; user-select:none; transition:border-color 0.15s, background 0.15s; }
         #${PANEL_ID} .aa-switch-card:hover { border-color:var(--aa-border-strong); background:rgba(255,255,255,0.05); }
@@ -3243,6 +3781,10 @@ export function initTavernHelper(customEnv = null) {
                   <span class="aa-switch-label">替换轻提示</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-toast" /><span class="aa-slider"></span></span>
                 </label>
+                <label class="aa-switch-card" title="同步净化楼层/聊天变量与 <JSONPatch> 的文本值（仅改字符串值，绝不改键名与路径）并自动刷新显示">
+                  <span class="aa-switch-label">同步净化变量</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-sanitize-vars" /><span class="aa-slider"></span></span>
+                </label>
               </div>
 
               <div class="aa-item" style="margin-bottom:0;padding:10px 12px;">
@@ -3259,6 +3801,7 @@ export function initTavernHelper(customEnv = null) {
               <div class="aa-row" style="justify-content:space-between;">
                 <div class="aa-row">
                   <button type="button" class="aa-btn primary" data-aa-action="run-latest">${ic.sync} 重配最新回复</button>
+                  <button type="button" class="aa-btn" data-aa-action="sanitize-vars" title="立刻扫描并净化当前楼层与聊天变量中的古风词（仅改文本值，不动键名与结构），并刷新状态栏显示">${ic.wand} 净化当前变量</button>
                   <button type="button" class="aa-btn danger" data-aa-action="revert">${ic.undo} 撤回上次替换</button>
                 </div>
                 <div class="aa-row" style="flex:1;min-width:240px;justify-content:flex-end;">
@@ -3456,6 +3999,7 @@ export function initTavernHelper(customEnv = null) {
       overlay.querySelector('#aa-swipe').checked = config.handleSwipe;
       overlay.querySelector('#aa-think').checked = config.skipThinkBlock;
       overlay.querySelector('#aa-toast').checked = config.showToast;
+      overlay.querySelector('#aa-sanitize-vars').checked = config.sanitizeVariables;
       renderWhitelistChips();
     };
 
@@ -3466,6 +4010,7 @@ export function initTavernHelper(customEnv = null) {
       handleSwipe: Boolean(overlay.querySelector('#aa-swipe')?.checked),
       skipThinkBlock: Boolean(overlay.querySelector('#aa-think')?.checked),
       showToast: Boolean(overlay.querySelector('#aa-toast')?.checked),
+      sanitizeVariables: Boolean(overlay.querySelector('#aa-sanitize-vars')?.checked),
       whitelist: [...config.whitelist]
     });
 
@@ -3526,6 +4071,7 @@ export function initTavernHelper(customEnv = null) {
                 <span> → </span>
                 ${toBadgeHtml}
                 <span class="aa-badge" style="margin-left:6px;">${escHtml(d.isCustom ? '自定义:' + d.rule : d.rule)}</span>
+                ${d.varPath ? `<span class="aa-badge warn" style="margin-left:4px;">变量:${escHtml(d.varPath)}</span>` : ''}
                 ${ctxHtml}
               </div>
               <div class="aa-row">
@@ -3551,11 +4097,14 @@ export function initTavernHelper(customEnv = null) {
           const details = Array.isArray(h.details) ? h.details : [];
           const timeStr = new Date(h.timestamp).toLocaleTimeString();
           const summaryPairs = formatPairsPreview(details, 6) || '无明细';
+          const floorTitle = h.entryType === 'variables'
+            ? (h.messageId >= 0 ? `#${h.messageId} 楼 · 变量` : '聊天变量')
+            : `#${h.messageId} 楼`;
           return `
             <div class="aa-item" style="padding:8px 10px;">
               <div class="aa-row" style="justify-content:space-between;cursor:pointer;" data-aa-action="toggle-log" data-aa-mid="${h.messageId}">
                 <div>
-                  <b>#${h.messageId} 楼</b>
+                  <b>${escHtml(floorTitle)}</b>
                   <span class="aa-badge ok" style="margin-left:4px;">共 ${h.hitCount} 处</span>
                   <span class="aa-muted" style="margin-left:6px;">${escHtml(timeStr)}</span>
                   ${!isOpen ? `<span class="aa-muted" style="margin-left:8px;">${escHtml(summaryPairs)}</span>` : ''}
@@ -3913,7 +4462,7 @@ export function initTavernHelper(customEnv = null) {
     renderAll();
     runUpdateCheck(false);
 
-    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast'].forEach(sel => {
+    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars'].forEach(sel => {
       const el = overlay.querySelector(sel);
       if (el) {
         el.addEventListener('change', () => {
@@ -4321,6 +4870,13 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'run-latest') {
         config = saveConfig(readGeneralDraft());
         await processLatestAssistant();
+        renderHistory();
+        return;
+      }
+
+      if (action === 'sanitize-vars') {
+        config = saveConfig(readGeneralDraft());
+        await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
         renderHistory();
         return;
       }
@@ -5142,6 +5698,7 @@ export function initTavernHelper(customEnv = null) {
     getHistory: () => historyList.map(h => ({ ...h, details: [...(h.details || [])] })),
     processMessage,
     processLatestAssistant,
+    sanitizeVariablesNow,
     revertLast,
     openPanel,
     closePanel,

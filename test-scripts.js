@@ -1178,6 +1178,165 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual((listeners.get('MESSAGE_RECEIVED') || new Set()).size, 0);
 });
 
+test('酒馆助手方案A：JSONPatch value 定向净化与变量树/MVU同步更新及撤回', async () => {
+  const { pathToFileURL } = require('url');
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+
+  // 1. 默认关闭 sanitizeVariables 时，<JSONPatch> 与 <UpdateVariable> 整块受安全区保护不被改动
+  const patchMsg =
+    '正文：掌柜递来玉佩。\n' +
+    '<UpdateVariable>\n' +
+    '<JSONPatch>\n' +
+    '[\n' +
+    '  { "op": "replace", "path": "/人物/掌柜/随身物", "value": "一块上等玉佩" },\n' +
+    '  { "op": "replace", "path": "/事件/备注", "value": "老夫与同僚离去" }\n' +
+    ']\n' +
+    '</JSONPatch>\n' +
+    '</UpdateVariable>';
+  const resProtected = mod.applyAntiArchaic(patchMsg, { protectCodeAndTags: true, sanitizeVariables: false });
+  assert.ok(resProtected.text.startsWith('正文：老板递来吊坠。'), '正文应正常杀古风');
+  assert.ok(resProtected.text.includes('"path": "/人物/掌柜/随身物"'), '默认应保护 JSONPatch 路径');
+  assert.ok(resProtected.text.includes('"value": "一块上等玉佩"'), '关闭变量净化时应保护 JSONPatch value 原文');
+
+  // 2. 开启 sanitizeVariables 时，仅净化 JSONPatch 里的 value 字段，绝不动 op/path/from 与 JSON 结构
+  const resSanitizedPatch = mod.applyAntiArchaic(patchMsg, { protectCodeAndTags: true, sanitizeVariables: true });
+  assert.ok(resSanitizedPatch.text.includes('"path": "/人物/掌柜/随身物"'), '即使开启变量净化也绝不能改 path 路径');
+  assert.ok(resSanitizedPatch.text.includes('"value": "一块上等吊坠"'), 'JSONPatch 的字符串 value 应被净化');
+  assert.ok(resSanitizedPatch.text.includes('"value": "我与同事离去"'), 'JSONPatch 里的古风描述应被净化');
+
+  // 非法 JSON 的 <JSONPatch> 不应崩溃或破坏原文
+  const badPatchMsg = '老夫看看：<JSONPatch>[{ invalid json 掌柜 }]</JSONPatch>';
+  const resBadPatch = mod.applyAntiArchaic(badPatchMsg, { protectCodeAndTags: true, sanitizeVariables: true });
+  assert.strictEqual(resBadPatch.text, '我看看：<JSONPatch>[{ invalid json 掌柜 }]</JSONPatch>');
+
+  // 3. sanitizeVariableTree 纯函数：只改自然语言值，严守键名/数字/布尔/URL/路径/系统元数据
+  const rawTree = {
+    initialized_lorebooks: { '掌柜传': ['老夫规则'] },
+    schema: { title: '老夫架构' },
+    stat_data: {
+      掌柜: {
+        好感度: 10,
+        是否营业: true,
+        头像链接: 'https://example.com/掌柜/玉佩.png',
+        内部路径: '/掌柜/玉佩',
+        描述: '掌柜正擦拭玉佩',
+        动态: ['老夫刚到', '同僚已走']
+      }
+    }
+  };
+  const treeRes = mod.sanitizeVariableTree(rawTree);
+  assert.strictEqual(treeRes.changed, true);
+  assert.deepStrictEqual(rawTree.stat_data['掌柜'].描述, '掌柜正擦拭玉佩', '不可变版本不应原地修改原对象');
+  assert.deepStrictEqual(treeRes.data.initialized_lorebooks, { '掌柜传': ['老夫规则'] }, 'MVU 系统元数据绝不能修改');
+  assert.deepStrictEqual(treeRes.data.schema, { title: '老夫架构' }, 'schema 字段绝不能修改');
+  assert.ok(Object.prototype.hasOwnProperty.call(treeRes.data.stat_data, '掌柜'), '键名中的“掌柜”绝不能被改成“老板”');
+  assert.strictEqual(treeRes.data.stat_data['掌柜'].好感度, 10);
+  assert.strictEqual(treeRes.data.stat_data['掌柜'].是否营业, true);
+  assert.strictEqual(treeRes.data.stat_data['掌柜'].头像链接, 'https://example.com/掌柜/玉佩.png');
+  assert.strictEqual(treeRes.data.stat_data['掌柜'].内部路径, '/掌柜/玉佩');
+  assert.strictEqual(treeRes.data.stat_data['掌柜'].描述, '老板正擦拭吊坠');
+  assert.deepStrictEqual(treeRes.data.stat_data['掌柜'].动态, ['我刚到', '同事已走']);
+
+  // 4. 运行时 MVU + chat 变量手动净化、刷新与撤回 + 自动联动（MESSAGE_RECEIVED & VARIABLE_UPDATE_ENDED）
+  const listeners = new Map();
+  const storageMap = new Map();
+  const messages = [{ message_id: 0, role: 'assistant', message: '普通开场白。' }];
+  const refreshCalls = [];
+  let msgVars = {
+    initialized_lorebooks: { '测试书': ['掌柜'] },
+    stat_data: { 掌柜: { 说明: '掌柜拿着玉佩' } }
+  };
+  let chatVars = {
+    当前场景: '老夫正在客栈前',
+    数值: 42
+  };
+  const mvuMock = {
+    events: { VARIABLE_UPDATE_ENDED: 'mag_variable_update_ended' },
+    getMvuData: ({ type, message_id }) => (type === 'message' && message_id === 0 ? msgVars : null),
+    replaceMvuData: async (nextData, { type, message_id }) => {
+      if (type === 'message' && message_id === 0) msgVars = nextData;
+    }
+  };
+  const rtEnv = {
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v))
+    },
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', MESSAGE_SWIPED: 'MESSAGE_SWIPED' },
+    eventOn(evt, fn) {
+      if (!listeners.has(evt)) listeners.set(evt, new Set());
+      listeners.get(evt).add(fn);
+      return { stop: () => listeners.get(evt)?.delete(fn) };
+    },
+    getChatMessages: id => {
+      const m = messages.find(x => x.message_id === id);
+      return m ? [{ ...m }] : [];
+    },
+    setChatMessages: async (updates, opts) => {
+      refreshCalls.push({ updates, opts });
+      for (const u of updates) {
+        const m = messages.find(x => x.message_id === u.message_id);
+        if (m && typeof u.message === 'string') m.message = u.message;
+      }
+    },
+    getLastMessageId: () => messages.length - 1,
+    getVariables: ({ type }) => (type === 'chat' ? chatVars : {}),
+    replaceVariables: (nextVars, { type }) => {
+      if (type === 'chat') chatVars = nextVars;
+    },
+    Mvu: mvuMock,
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const emit = async (evt, payload) => {
+    for (const fn of [...(listeners.get(evt) || [])]) {
+      await fn(payload);
+    }
+  };
+
+  const rt = mod.initTavernHelper(rtEnv);
+  // 手动点击“净化当前变量”应立即清理 MVU + chat 变量并触发 refresh: 'affected'
+  const manRes = await rt.sanitizeVariablesNow();
+  assert.strictEqual(manRes.changed, true);
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '老板拿着吊坠');
+  assert.deepStrictEqual(msgVars.initialized_lorebooks, { '测试书': ['掌柜'] });
+  assert.strictEqual(chatVars.当前场景, '我正在客栈前');
+  assert.strictEqual(chatVars.数值, 42);
+  assert.strictEqual(refreshCalls.length, 1);
+  assert.deepStrictEqual(refreshCalls[0], { updates: [{ message_id: 0 }], opts: { refresh: 'affected' } });
+
+  // 撤回上次替换应一并恢复变量到净化前原状
+  const revVar = await rt.revertLast();
+  assert.strictEqual(revVar.reverted, true);
+  assert.strictEqual(revVar.varsReverted, true);
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '掌柜拿着玉佩');
+  assert.strictEqual(chatVars.当前场景, '老夫正在客栈前');
+
+  // 开启 sanitizeVariables 后，MESSAGE_RECEIVED 与 MVU.VARIABLE_UPDATE_ENDED 自动同步净化
+  rt.setConfig({ sanitizeVariables: true });
+  await emit('MESSAGE_RECEIVED', 0);
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '老板拿着吊坠');
+
+  const asyncMvuPayload = {
+    initialized_lorebooks: { '另一本书': ['同僚'] },
+    stat_data: { 同僚: { 评价: '同僚赠予玉佩' } }
+  };
+  await emit('mag_variable_update_ended', asyncMvuPayload);
+  assert.ok(Object.prototype.hasOwnProperty.call(asyncMvuPayload.stat_data, '同僚'), 'MVU 回调中也不得改动键名');
+  assert.strictEqual(asyncMvuPayload.stat_data['同僚'].评价, '同事赠予吊坠');
+
+  // 配置导入预览应识别 sanitizeVariables 开关差异
+  const preview = mod.previewImportConfigData(
+    JSON.stringify({ schema: mod.CONFIG_SCHEMA, config: { sanitizeVariables: true } }),
+    mod.DEFAULT_CONFIG
+  );
+  assert.ok(preview.flagChanges.some(f => f.key === 'sanitizeVariables' && f.from === false && f.to === true));
+
+  rt.destroy();
+  assert.strictEqual((listeners.get('mag_variable_update_ended') || new Set()).size, 0);
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;
