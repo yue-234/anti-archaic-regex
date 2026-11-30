@@ -3,7 +3,7 @@
   "scriptName": "杀茶宴|茶席|茶会→咖啡宴等",
   "disabled": false,
   "runOnEdit": true,
-  "findRegex": "/茶(?=[宴席会])/g",
+  "findRegex": "/茶(?=[宴席])|(?<!午后|下午)茶(?=会)/g",
   "trimStrings": [],
   "replaceString": "咖啡",
   "placement": [
