@@ -1,0 +1,17 @@
+{
+    "id": "903025a6-ac38-4906-bea3-c2302dbc69f4",
+    "scriptName": "杀玉佩→吊坠",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/玉佩/g",
+    "trimStrings": [],
+    "replaceString": "吊坠",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

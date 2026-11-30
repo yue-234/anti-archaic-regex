@@ -1,0 +1,17 @@
+{
+    "id": "7a2be716-6848-4aac-b78d-87b8ab7e457d",
+    "scriptName": "杀休要→别再",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/休要/g",
+    "trimStrings": [],
+    "replaceString": "别再",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

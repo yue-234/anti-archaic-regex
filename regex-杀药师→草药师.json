@@ -3,7 +3,7 @@
   "scriptName": "杀药师→草药师",
   "disabled": false,
   "runOnEdit": true,
-  "findRegex": "/(?<![草中])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
+  "findRegex": "/(?<!执业|临床|注册|医院的|门诊的|药房的|窗口的)(?<![草中魔炼毒])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
   "trimStrings": [],
   "replaceString": "草药师",
   "placement": [

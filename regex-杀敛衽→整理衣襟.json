@@ -1,0 +1,17 @@
+{
+    "id": "133b18c5-aa4d-4dab-970f-2ce1035b4cdb",
+    "scriptName": "杀敛衽→整理衣襟",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/敛衽/g",
+    "trimStrings": [],
+    "replaceString": "整理衣襟",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

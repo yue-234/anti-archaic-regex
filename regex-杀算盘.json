@@ -1,7 +1,7 @@
 {
     "id": "435d44ab-c272-40c2-a350-27fc688c555e",
     "scriptName": "杀算盘",
-    "findRegex": "/算盘/g",
+    "findRegex": "/(?<![小打拨])算盘(?!珠|子|档)/g",
     "trimStrings": [],
     "replaceString": "账本",
     "placement": [

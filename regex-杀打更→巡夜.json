@@ -1,0 +1,17 @@
+{
+    "id": "99d508d1-b366-4799-bd19-7e07f00f9a23",
+    "scriptName": "杀打更→巡夜",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/打更/g",
+    "trimStrings": [],
+    "replaceString": "巡夜",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

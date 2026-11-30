@@ -1,0 +1,17 @@
+{
+    "id": "74149765-34e4-47a3-a696-6561385b2cd6",
+    "scriptName": "杀心念电转→念头飞转",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/心念电转/g",
+    "trimStrings": [],
+    "replaceString": "念头飞转",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

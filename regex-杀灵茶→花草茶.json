@@ -1,0 +1,17 @@
+{
+    "id": "1beafdce-8b80-41f0-910a-f73c80e59e4d",
+    "scriptName": "杀灵茶→花草茶",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/灵茶/g",
+    "trimStrings": [],
+    "replaceString": "花草茶",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

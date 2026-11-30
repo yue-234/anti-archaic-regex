@@ -1,0 +1,17 @@
+{
+    "id": "0d668b6e-d343-4683-b0c1-2998d17fe3d0",
+    "scriptName": "杀负手而立→背手站着",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/负手而立/g",
+    "trimStrings": [],
+    "replaceString": "背手站着",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

@@ -1,11 +1,11 @@
 {
-    "id": "5300540c-a92d-483a-ae99-842455f28ddc",
-    "scriptName": "杀丹药|灵丹|辟谷丹→药剂",
+    "id": "5c4c62a1-d27e-4204-99a2-92ed21bda26c",
+    "scriptName": "杀鹞子翻身→空中翻身",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/(?:丹药|灵丹|辟谷丹)/g",
+    "findRegex": "/鹞子翻身/g",
     "trimStrings": [],
-    "replaceString": "药剂",
+    "replaceString": "空中翻身",
     "placement": [
         2
     ],

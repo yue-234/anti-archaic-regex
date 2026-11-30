@@ -1,0 +1,17 @@
+{
+    "id": "4edfdd6d-4fcb-4b87-8eac-b5127fa695cf",
+    "scriptName": "杀暗自思忖→暗自琢磨",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/暗自思忖/g",
+    "trimStrings": [],
+    "replaceString": "暗自琢磨",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

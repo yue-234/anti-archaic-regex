@@ -1,0 +1,17 @@
+{
+    "id": "ddaf9af7-4cbb-4dab-833d-7c01142bb150",
+    "scriptName": "杀猎猎作响→哗啦作响",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/猎猎作响/g",
+    "trimStrings": [],
+    "replaceString": "哗啦作响",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

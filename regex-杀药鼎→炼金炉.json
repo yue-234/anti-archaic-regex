@@ -1,0 +1,17 @@
+{
+    "id": "34668f33-73d7-41ee-84df-f058489ef7f8",
+    "scriptName": "杀药鼎→炼金炉",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/药鼎/g",
+    "trimStrings": [],
+    "replaceString": "炼金炉",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

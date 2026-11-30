@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T05:12:44.997Z",
-  "count": 271,
+  "generatedAt": "2026-11-30T06:49:12.737Z",
+  "count": 293,
   "rules": {
     "regex-0个人想看演武.json": {
       "id": "785ffbe6-915d-4274-b08d-0cd958f09337",
@@ -580,6 +580,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀丹火→炉火.json": {
+      "id": "8c2905d6-471b-4376-afc5-680b5c9addd4",
+      "scriptName": "杀丹火→炉火",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/丹火/g",
+      "trimStrings": [],
+      "replaceString": "炉火",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀丹田→魔力核心.json": {
       "id": "58a87b7a-1111-40bc-823a-ff710a894972",
       "scriptName": "杀丹田|魔力核心",
@@ -597,14 +614,14 @@
       "markdownOnly": true,
       "promptOnly": true
     },
-    "regex-杀丹药_灵丹_辟谷丹→药剂.json": {
+    "regex-杀丹药_灵丹_辟谷丹→药丸.json": {
       "id": "5300540c-a92d-483a-ae99-842455f28ddc",
-      "scriptName": "杀丹药|灵丹|辟谷丹→药剂",
+      "scriptName": "杀丹药|灵丹|辟谷丹→药丸",
       "disabled": false,
       "runOnEdit": true,
       "findRegex": "/(?:丹药|灵丹|辟谷丹)/g",
       "trimStrings": [],
-      "replaceString": "药剂",
+      "replaceString": "药丸",
       "placement": [
         2
       ],
@@ -707,6 +724,23 @@
       "findRegex": "/以太|内力|灵气(?!一动)|真气(?!人|派)|(?<![跟和与生闹][我你他她]?)斗气(?!了|话|着|呢)/g",
       "trimStrings": [],
       "replaceString": "魔力",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀休要→别再.json": {
+      "id": "7a2be716-6848-4aac-b78d-87b8ab7e457d",
+      "scriptName": "杀休要→别再",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/休要/g",
+      "trimStrings": [],
+      "replaceString": "别再",
       "placement": [
         2
       ],
@@ -1821,6 +1855,40 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀心中一凛→心里一紧.json": {
+      "id": "f59ca3e6-0f87-4fe6-bffd-86216706fb10",
+      "scriptName": "杀心中一凛→心里一紧",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/心中一凛/g",
+      "trimStrings": [],
+      "replaceString": "心里一紧",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀心念电转→念头飞转.json": {
+      "id": "74149765-34e4-47a3-a696-6561385b2cd6",
+      "scriptName": "杀心念电转→念头飞转",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/心念电转/g",
+      "trimStrings": [],
+      "replaceString": "念头飞转",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀恩准_首肯.json": {
       "id": "a3e89e2d-81f3-4372-aeba-15950400b2c7",
       "scriptName": "杀恩准|首肯",
@@ -1906,6 +1974,40 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀手令→书面命令.json": {
+      "id": "6bfc90dc-0b23-4c61-a31a-b466bbb05266",
+      "scriptName": "杀手令→书面命令",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/手令/g",
+      "trimStrings": [],
+      "replaceString": "书面命令",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀打更→巡夜.json": {
+      "id": "99d508d1-b366-4799-bd19-7e07f00f9a23",
+      "scriptName": "杀打更→巡夜",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/打更/g",
+      "trimStrings": [],
+      "replaceString": "巡夜",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀护心镜.json": {
       "id": "e45619f3-3ab2-4c01-8f9e-589b95528939",
       "scriptName": "杀护心镜",
@@ -1914,6 +2016,23 @@
       "findRegex": "/护心镜/g",
       "trimStrings": [],
       "replaceString": "胸甲",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀拊掌→拍手.json": {
+      "id": "9477514d-598e-4aad-bbb6-47f88f74237c",
+      "scriptName": "杀拊掌→拍手",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/拊掌/g",
+      "trimStrings": [],
+      "replaceString": "拍手",
       "placement": [
         2
       ],
@@ -1991,6 +2110,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀捻须→捋胡子.json": {
+      "id": "1643b1bf-9ac0-43d8-b18d-a71d7f05c337",
+      "scriptName": "杀捻须→捋胡子",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/捻须/g",
+      "trimStrings": [],
+      "replaceString": "捋胡子",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀掌柜的_掌柜.json": {
       "id": "387fb700-c39f-4a4b-bb8c-c0f61496c3d5",
       "scriptName": "杀掌柜的|掌柜",
@@ -2042,6 +2178,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀撩袍→撩起长袍.json": {
+      "id": "07d5869d-9be3-4b82-b95a-a87fa16c59d4",
+      "scriptName": "杀撩袍→撩起长袍",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/撩袍/g",
+      "trimStrings": [],
+      "replaceString": "撩起长袍",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀放肆.json": {
       "id": "58202e2a-59d3-41bb-a162-50f1748297d0",
       "scriptName": "杀放肆",
@@ -2050,6 +2203,23 @@
       "findRegex": "/放肆/g",
       "trimStrings": [],
       "replaceString": "无礼",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀敛衽→整理衣襟.json": {
+      "id": "133b18c5-aa4d-4dab-970f-2ce1035b4cdb",
+      "scriptName": "杀敛衽→整理衣襟",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/敛衽/g",
+      "trimStrings": [],
+      "replaceString": "整理衣襟",
       "placement": [
         2
       ],
@@ -2203,6 +2373,40 @@
       "findRegex": "/晌午|亭午|日中(?!关|友|则|韩)|正午/g",
       "trimStrings": [],
       "replaceString": "中午",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀暗自思忖→暗自琢磨.json": {
+      "id": "4edfdd6d-4fcb-4b87-8eac-b5127fa695cf",
+      "scriptName": "杀暗自思忖→暗自琢磨",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/暗自思忖/g",
+      "trimStrings": [],
+      "replaceString": "暗自琢磨",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀更鼓→钟声.json": {
+      "id": "767fd38d-9e90-4c74-9c76-307855f1421f",
+      "scriptName": "杀更鼓→钟声",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/更鼓/g",
+      "trimStrings": [],
+      "replaceString": "钟声",
       "placement": [
         2
       ],
@@ -2472,7 +2676,7 @@
       "scriptName": "杀汉白玉|玉石|玉→水晶（身体部位保留）",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手简足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])/g",
+      "findRegex": "/汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手简佩簪足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])/g",
       "trimStrings": [],
       "replaceString": "水晶",
       "placement": [
@@ -2603,6 +2807,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀灵茶→花草茶.json": {
+      "id": "1beafdce-8b80-41f0-910a-f73c80e59e4d",
+      "scriptName": "杀灵茶→花草茶",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/灵茶/g",
+      "trimStrings": [],
+      "replaceString": "花草茶",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀炼化→转化.json": {
       "id": "a0f88279-981d-4fa4-bf6d-5c0b1cc705c6",
       "scriptName": "杀炼化→转化",
@@ -2637,6 +2858,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀猎猎作响→哗啦作响.json": {
+      "id": "ddaf9af7-4cbb-4dab-833d-7c01142bb150",
+      "scriptName": "杀猎猎作响→哗啦作响",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/猎猎作响/g",
+      "trimStrings": [],
+      "replaceString": "哗啦作响",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀玄铁.json": {
       "id": "723d7553-dda1-48a4-91c6-470223a44e01",
       "scriptName": "杀玄铁",
@@ -2645,6 +2883,23 @@
       "findRegex": "/玄铁/g",
       "trimStrings": [],
       "replaceString": "黑铁",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀玉佩→吊坠.json": {
+      "id": "903025a6-ac38-4906-bea3-c2302dbc69f4",
+      "scriptName": "杀玉佩→吊坠",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/玉佩/g",
+      "trimStrings": [],
+      "replaceString": "吊坠",
       "placement": [
         2
       ],
@@ -2671,6 +2926,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀玉簪→发饰.json": {
+      "id": "f6809af5-01b3-4f62-8d66-25d8634f1c0b",
+      "scriptName": "杀玉簪→发饰",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/玉簪/g",
+      "trimStrings": [],
+      "replaceString": "发饰",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀琼浆→酒.json": {
       "id": "f662cc70-b897-472f-8865-a13e5567c35e",
       "scriptName": "杀琼浆→酒",
@@ -2679,6 +2951,23 @@
       "findRegex": "/琼浆(?:玉液)?/g",
       "trimStrings": [],
       "replaceString": "酒",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀瓮声瓮气→声音低沉.json": {
+      "id": "a024f52d-6e59-405c-9d5f-8dafd92ef404",
+      "scriptName": "杀瓮声瓮气→声音低沉",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/瓮声瓮气/g",
+      "trimStrings": [],
+      "replaceString": "声音低沉",
       "placement": [
         2
       ],
@@ -2960,6 +3249,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀端的是→真是.json": {
+      "id": "abf18928-08cc-4973-aa04-c5468b1ecaee",
+      "scriptName": "杀端的是→真是",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/端的是/g",
+      "trimStrings": [],
+      "replaceString": "真是",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀符箓_符印_灵符→符文.json": {
       "id": "86baac2b-353d-4e34-a010-a571fb2c71c7",
       "scriptName": "杀符箓|符印|灵符→符文",
@@ -2982,7 +3288,7 @@
       "scriptName": "杀算盘",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/算盘/g",
+      "findRegex": "/(?<![小打拨])算盘(?!珠|子|档)/g",
       "trimStrings": [],
       "replaceString": "账本",
       "placement": [
@@ -3050,7 +3356,7 @@
       "scriptName": "杀经脉|经络|气脉|脉络",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/经脉|经络|气脉|(?<!历史|剧情|思想|社会|故事|情节|发展)脉络/g",
+      "findRegex": "/经脉|经络|气脉|(?<!历史|剧情|思想|社会|故事|情节|发展|城市的|山脉的|交通的|水系的|网络的|文化的|城市|交通|水系|网络|文化|山脉|几条|条)脉络/g",
       "trimStrings": [],
       "replaceString": "魔力通道",
       "placement": [
@@ -3070,6 +3376,23 @@
       "findRegex": "/绝色佳人/g",
       "trimStrings": [],
       "replaceString": "美女",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀缘何→为什么.json": {
+      "id": "9d476cf6-3938-4176-9767-dd1ac75d862e",
+      "scriptName": "杀缘何→为什么",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/缘何/g",
+      "trimStrings": [],
+      "replaceString": "为什么",
       "placement": [
         2
       ],
@@ -3322,7 +3645,7 @@
       "scriptName": "杀乌龙茶|普洱茶等→红茶",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?:乌龙茶|普洱茶|龙井茶|雨前龙井|碧螺春|大红袍|功夫茶|铁观音)/g",
+      "findRegex": "/(?:乌龙茶|普洱茶|雨前龙井|龙井茶|(?<![市村镇路街])龙井(?![市村镇路街县区站])|碧螺春|大红袍|功夫茶|铁观音)/g",
       "trimStrings": [],
       "replaceString": "红茶",
       "placement": [
@@ -3526,7 +3849,7 @@
       "scriptName": "杀药师→草药师",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?<![草中])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
+      "findRegex": "/(?<!执业|临床|注册|医院的|门诊的|药房的|窗口的)(?<![草中魔炼毒])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)/g",
       "trimStrings": [],
       "replaceString": "草药师",
       "placement": [
@@ -3546,6 +3869,23 @@
       "findRegex": "/药杵/g",
       "trimStrings": [],
       "replaceString": "研杵",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀药鼎→炼金炉.json": {
+      "id": "34668f33-73d7-41ee-84df-f058489ef7f8",
+      "scriptName": "杀药鼎→炼金炉",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/药鼎/g",
+      "trimStrings": [],
+      "replaceString": "炼金炉",
       "placement": [
         2
       ],
@@ -3742,6 +4082,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀负手而立→背手站着.json": {
+      "id": "0d668b6e-d343-4683-b0c1-2998d17fe3d0",
+      "scriptName": "杀负手而立→背手站着",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/负手而立/g",
+      "trimStrings": [],
+      "replaceString": "背手站着",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀账房→会计.json": {
       "id": "73b27008-df08-4927-b274-29d163707641",
       "scriptName": "杀账房|会计",
@@ -3798,7 +4155,7 @@
       "scriptName": "杀躬身|抱拳",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/躬身|抱拳/g",
+      "findRegex": "/躬身(?!行)|抱拳/g",
       "trimStrings": [],
       "replaceString": "行礼",
       "placement": [
@@ -4141,6 +4498,23 @@
       "findRegex": "/魂火/g",
       "trimStrings": [],
       "replaceString": "灵魂之火",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀鹞子翻身→空中翻身.json": {
+      "id": "5c4c62a1-d27e-4204-99a2-92ed21bda26c",
+      "scriptName": "杀鹞子翻身→空中翻身",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/鹞子翻身/g",
+      "trimStrings": [],
+      "replaceString": "空中翻身",
       "placement": [
         2
       ],
@@ -4563,7 +4937,7 @@
       "scriptName": "铜板滚犊子！这里不是IC2！→钱币",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?<!青)(?:铜板|铜子儿|铜子|铜角子|铜币|银币|金币)(?:[ \\t\\u3000、]*(?:和|与|及)?[ \\t\\u3000、]*(?:铜板|铜子儿|铜子|铜角子|铜币|银币|金币))*|(?<![这那每几])个钱(?!币)|大钱(?!包|袋|夹|币)|小钱(?!包|袋|夹|币)/g",
+      "findRegex": "/(?<!青)(?:铜板|铜子儿|铜子|铜角子)(?:[ \\t\\u3000、]*(?:和|与|及)?[ \\t\\u3000、]*(?:铜板|铜子儿|铜子|铜角子))*|(?<![这那每几])个钱(?!币)|(?<![赚省花攒存耽误这些那点])大钱(?!包|袋|夹|币|主要|都|还|倒)|(?<![赚省花攒存耽误这些那点])小钱(?!包|袋|夹|币|主要|都|还|倒)/g",
       "trimStrings": [],
       "replaceString": "钱币",
       "placement": [

@@ -1,0 +1,17 @@
+{
+    "id": "767fd38d-9e90-4c74-9c76-307855f1421f",
+    "scriptName": "杀更鼓→钟声",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/更鼓/g",
+    "trimStrings": [],
+    "replaceString": "钟声",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

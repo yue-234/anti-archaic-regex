@@ -1,0 +1,17 @@
+{
+    "id": "9477514d-598e-4aad-bbb6-47f88f74237c",
+    "scriptName": "杀拊掌→拍手",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/拊掌/g",
+    "trimStrings": [],
+    "replaceString": "拍手",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

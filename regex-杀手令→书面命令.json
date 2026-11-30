@@ -1,0 +1,17 @@
+{
+    "id": "6bfc90dc-0b23-4c61-a31a-b466bbb05266",
+    "scriptName": "杀手令→书面命令",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/手令/g",
+    "trimStrings": [],
+    "replaceString": "书面命令",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

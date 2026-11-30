@@ -1,0 +1,17 @@
+{
+    "id": "5300540c-a92d-483a-ae99-842455f28ddc",
+    "scriptName": "杀丹药|灵丹|辟谷丹→药丸",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/(?:丹药|灵丹|辟谷丹)/g",
+    "trimStrings": [],
+    "replaceString": "药丸",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

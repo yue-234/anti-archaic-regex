@@ -3,7 +3,7 @@
   "scriptName": "杀乌龙茶|普洱茶等→红茶",
   "disabled": false,
   "runOnEdit": true,
-  "findRegex": "/(?:乌龙茶|普洱茶|龙井茶|雨前龙井|碧螺春|大红袍|功夫茶|铁观音)/g",
+  "findRegex": "/(?:乌龙茶|普洱茶|雨前龙井|龙井茶|(?<![市村镇路街])龙井(?![市村镇路街县区站])|碧螺春|大红袍|功夫茶|铁观音)/g",
   "trimStrings": [],
   "replaceString": "红茶",
   "placement": [

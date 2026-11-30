@@ -1,0 +1,17 @@
+{
+    "id": "1643b1bf-9ac0-43d8-b18d-a71d7f05c337",
+    "scriptName": "杀捻须→捋胡子",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/捻须/g",
+    "trimStrings": [],
+    "replaceString": "捋胡子",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

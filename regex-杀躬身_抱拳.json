@@ -1,7 +1,7 @@
 {
     "id": "8bb73180-72c2-4d8a-b545-934a13bf32ed",
     "scriptName": "杀躬身|抱拳",
-    "findRegex": "/躬身|抱拳/g",
+    "findRegex": "/躬身(?!行)|抱拳/g",
     "replaceString": "行礼",
     "trimStrings": [],
     "placement": [

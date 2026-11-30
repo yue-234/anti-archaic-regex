@@ -1,0 +1,17 @@
+{
+    "id": "f59ca3e6-0f87-4fe6-bffd-86216706fb10",
+    "scriptName": "杀心中一凛→心里一紧",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/心中一凛/g",
+    "trimStrings": [],
+    "replaceString": "心里一紧",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

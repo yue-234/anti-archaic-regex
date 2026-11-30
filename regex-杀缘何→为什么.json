@@ -1,0 +1,17 @@
+{
+    "id": "9d476cf6-3938-4176-9767-dd1ac75d862e",
+    "scriptName": "杀缘何→为什么",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/缘何/g",
+    "trimStrings": [],
+    "replaceString": "为什么",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

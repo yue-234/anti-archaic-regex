@@ -1,0 +1,17 @@
+{
+    "id": "a024f52d-6e59-405c-9d5f-8dafd92ef404",
+    "scriptName": "杀瓮声瓮气→声音低沉",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/瓮声瓮气/g",
+    "trimStrings": [],
+    "replaceString": "声音低沉",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

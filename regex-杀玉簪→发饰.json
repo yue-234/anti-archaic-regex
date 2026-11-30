@@ -1,0 +1,17 @@
+{
+    "id": "f6809af5-01b3-4f62-8d66-25d8634f1c0b",
+    "scriptName": "杀玉簪→发饰",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/玉簪/g",
+    "trimStrings": [],
+    "replaceString": "发饰",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

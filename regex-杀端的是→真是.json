@@ -1,0 +1,17 @@
+{
+    "id": "abf18928-08cc-4973-aa04-c5468b1ecaee",
+    "scriptName": "杀端的是→真是",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/端的是/g",
+    "trimStrings": [],
+    "replaceString": "真是",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}

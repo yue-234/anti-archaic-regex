@@ -1,0 +1,17 @@
+{
+    "id": "07d5869d-9be3-4b82-b95a-a87fa16c59d4",
+    "scriptName": "杀撩袍→撩起长袍",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/撩袍/g",
+    "trimStrings": [],
+    "replaceString": "撩起长袍",
+    "placement": [
+        2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
+}
