@@ -832,15 +832,25 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(reUser.changed, true);
   assert.strictEqual(messages[2].message, '用户手改后的同事与吊坠');
 
-  // 5. 三段式版本比较与静默更新检查（GitHub 失败回退 jsDelivr + 5 分钟缓存冷却）
+  // 5. 三段式版本比较与静默更新检查（GitHub 失败回退 jsDelivr + 5 分钟缓存冷却 + +dev 开发版防降级）
   assert.strictEqual(mod.compareSemver('v1.2.10', 'v1.2.2'), 1);
   assert.strictEqual(mod.compareSemver('v1.2.0', 'v1.2.0-dev'), 1);
-  assert.strictEqual(mod.selectLatestTag(['v1.0.0', 'v1.2.3', 'v1.2.4-beta', 'bad-tag']), 'v1.2.3');
+  assert.strictEqual(mod.compareSemver('v1.0.0+dev', 'v1.0.0'), 1);
+  assert.strictEqual(mod.compareSemver('v1.0.0', 'v1.0.0+dev'), -1);
+  assert.strictEqual(mod.compareSemver('v1.1.0', 'v1.0.0+dev'), 1);
+  assert.strictEqual(mod.selectLatestTag(['v1.0.0', 'v1.0.0+dev', 'v1.2.3', 'v1.2.4-beta', 'bad-tag']), 'v1.2.3');
 
   const evalUp = mod.evaluateUpdateState('v1.2.0', ['v1.2.0', 'v1.2.3']);
   assert.strictEqual(evalUp.hasUpdate, true);
   assert.strictEqual(evalUp.latestVersion, 'v1.2.3');
+  assert.strictEqual(evalUp.targetRef, 'v1.2.3');
   assert.ok(evalUp.importSnippet.includes('@v1.2.3/dist/anti-archaic.js'));
+
+  const evalAhead = mod.evaluateUpdateState('v1.0.0+dev', ['v1.0.0']);
+  assert.strictEqual(evalAhead.hasUpdate, false);
+  assert.strictEqual(evalAhead.status, 'ahead');
+  assert.strictEqual(evalAhead.targetRef, 'main');
+  assert.ok(evalAhead.moduleUrl.includes('@main/dist/anti-archaic.js'), '开发版不得把热加载目标指回旧 Tag');
 
   const memMap = new Map();
   const fakeStorage = {
@@ -899,6 +909,78 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   });
   assert.strictEqual(upd2.fromCache, true);
   assert.strictEqual(fetchCount, 3);
+
+  // 开发版 v1.0.0+dev 面对旧正式 Tag v1.0.0 时：基线请求必须走 @main，绝不反查 @v1.0.0 误报降级
+  const requestedBaselineUrls = [];
+  const devFetch = async url => {
+    if (url.includes('api.github.com')) {
+      return { ok: true, status: 200, json: async () => [{ name: 'v1.0.0' }] };
+    }
+    if (url.includes(encodeURIComponent('审核基线.json'))) {
+      requestedBaselineUrls.push(url);
+      const localBaseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '审核基线.json'), 'utf8').replace(/^\uFEFF/, ''));
+      return { ok: true, status: 200, json: async () => localBaseline };
+    }
+    throw new Error(`unexpected url: ${url}`);
+  };
+  const updDev = await mod.checkForUpdates({
+    force: true,
+    currentVersion: 'v1.0.0+dev',
+    fetchImpl: devFetch,
+    storage: fakeStorage,
+    now: 200000
+  });
+  assert.strictEqual(updDev.ok, true);
+  assert.strictEqual(updDev.hasUpdate, false);
+  assert.strictEqual(updDev.status, 'ahead');
+  assert.strictEqual(updDev.targetRef, 'main');
+  assert.ok(requestedBaselineUrls.length > 0 && requestedBaselineUrls[0].includes('@main/'), '开发版基线比对必须请求 @main');
+
+  // 5b. 热加载 / 页面刷新后精准替换记录与原文基准持久化校验
+  const sessMap = new Map();
+  const fakeSessionStorage = {
+    getItem: k => (sessMap.has(k) ? sessMap.get(k) : null),
+    setItem: (k, v) => sessMap.set(k, String(v))
+  };
+  const persistMessages = [{ message_id: 0, role: 'assistant', message: '掌柜笑着递出玉佩。' }];
+  const persistListeners = new Map();
+  const makePersistEnv = () => ({
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', MESSAGE_SWIPED: 'MESSAGE_SWIPED' },
+    getChatMessages: id => persistMessages.filter(m => m.message_id === id),
+    getLastMessageId: () => persistMessages.length - 1,
+    setChatMessages: updates => {
+      for (const u of updates) {
+        const target = persistMessages.find(m => m.message_id === u.message_id);
+        if (target) target.message = u.message;
+      }
+    },
+    eventOn: (ev, fn) => {
+      if (!persistListeners.has(ev)) persistListeners.set(ev, new Set());
+      persistListeners.get(ev).add(fn);
+      return { stop: () => persistListeners.get(ev).delete(fn) };
+    },
+    eventRemoveListener: (ev, fn) => persistListeners.get(ev)?.delete(fn),
+    sessionStorage: fakeSessionStorage
+  });
+  const rtBeforeReload = mod.initTavernHelper(makePersistEnv());
+  await rtBeforeReload.processMessage(0);
+  assert.strictEqual(persistMessages[0].message, '老板笑着递出吊坠。');
+  assert.strictEqual(rtBeforeReload.getHistory().length, 1);
+  rtBeforeReload.destroy();
+
+  // 模拟热重载或页面刷新后新实例化：记录、重配原文基准与撤回功能均应完整保留
+  const rtAfterReload = mod.initTavernHelper(makePersistEnv());
+  assert.strictEqual(rtAfterReload.getHistory().length, 1, '热重载/刷新后精准替换记录不应丢失');
+  assert.ok(rtAfterReload.getHistory()[0].details.length >= 2, '热重载/刷新后替换明细应完整保留');
+  rtAfterReload.setConfig({ whitelist: ['玉佩'] });
+  const reAfterReload = await rtAfterReload.processLatestAssistant();
+  assert.strictEqual(reAfterReload.fromRaw, true, '热重载/刷新后应仍能从原文基准重配');
+  assert.strictEqual(persistMessages[0].message, '老板笑着递出玉佩。');
+  const revAfterReload = await rtAfterReload.revertLast();
+  assert.strictEqual(revAfterReload.reverted, true, '热重载/刷新后应仍能一键撤回原文');
+  assert.strictEqual(persistMessages[0].message, '掌柜笑着递出玉佩。');
+  rtAfterReload.destroy();
 
   // 6. 精准替换明细 details、捕获组模板展开、单条规则历史栈、导入前冲突预览、正文反推与一键导入壳校验
   const detRes = mod.applyAntiArchaic('我的同僚拿着玉佩施展魔法', {

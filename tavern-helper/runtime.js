@@ -29,12 +29,15 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
-const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v2';
+const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v3';
+const SESSION_STATE_KEY = 'anti_archaic_helper_session_v1';
+const SESSION_HANDOFF_KEY = '__ANTI_ARCHAIC_HELPER_SESSION__';
 const UPDATE_CACHE_TTL_MS = 5 * 60 * 1000;
 const BUTTON_NAME = '古法杀古风';
 const PANEL_ID = 'anti-archaic-helper-modal';
 const GLOBAL_KEY = '__ANTI_ARCHAIC_HELPER__';
 const MAX_RULE_HISTORY = 20;
+const MAX_PERSISTED_RECORDS = 20;
 
 const COMPILED_RULES = RAW_RULES.map(([file, name, source, flags, replaceString]) => ({
   file,
@@ -1708,6 +1711,29 @@ function getStorage() {
   return null;
 }
 
+function getSessionStorage() {
+  try {
+    if (typeof window !== 'undefined' && window.top && window.top.sessionStorage) {
+      return window.top.sessionStorage;
+    }
+  } catch {
+    // 跨域沙箱回退
+  }
+  try {
+    if (typeof window !== 'undefined' && window.parent && window.parent.sessionStorage) {
+      return window.parent.sessionStorage;
+    }
+  } catch {
+    // 跨域沙箱回退
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') return sessionStorage;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function loadConfig() {
   const storage = getStorage();
   if (!storage) return normalizeConfig(DEFAULT_CONFIG);
@@ -1735,14 +1761,18 @@ function saveConfig(cfg) {
 
 export function parseSemver(raw) {
   const s = String(raw || '').trim();
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(s);
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/.exec(s);
   if (!m) return null;
+  const prerelease = m[4] || '';
+  const build = m[5] || '';
   return {
     major: Number(m[1]),
     minor: Number(m[2]),
     patch: Number(m[3]),
-    prerelease: m[4] || '',
-    normalized: `v${Number(m[1])}.${Number(m[2])}.${Number(m[3])}${m[4] ? '-' + m[4] : ''}`
+    prerelease,
+    build,
+    isPostDev: Boolean(!prerelease && build && /^dev(?:\.|$)/i.test(build)),
+    normalized: `v${Number(m[1])}.${Number(m[2])}.${Number(m[3])}${prerelease ? '-' + prerelease : ''}${build ? '+' + build : ''}`
   };
 }
 
@@ -1755,17 +1785,22 @@ export function compareSemver(a, b) {
   if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
   if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
   if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
-  if (pa.prerelease === pb.prerelease) return 0;
-  if (!pa.prerelease) return 1;
-  if (!pb.prerelease) return -1;
-  return pa.prerelease.localeCompare(pb.prerelease) > 0 ? 1 : -1;
+  if (pa.prerelease !== pb.prerelease) {
+    if (!pa.prerelease) return 1;
+    if (!pb.prerelease) return -1;
+    return pa.prerelease.localeCompare(pb.prerelease) > 0 ? 1 : -1;
+  }
+  if (!pa.prerelease && pa.isPostDev !== pb.isPostDev) {
+    return pa.isPostDev ? 1 : -1;
+  }
+  return 0;
 }
 
 export function selectLatestTag(tags) {
   let best = null;
   for (const t of Array.isArray(tags) ? tags : []) {
     const p = parseSemver(t);
-    if (!p || p.prerelease) continue;
+    if (!p || p.prerelease || p.build) continue;
     if (!best || compareSemver(p, best) > 0) best = p;
   }
   return best ? best.normalized : null;
@@ -1836,7 +1871,10 @@ export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags
   const cur = parseSemver(currentVersion);
   const latestVersion = selectLatestTag(tags);
   const repo = VERSION_REPO;
-  const targetRef = latestVersion || 'main';
+  const cmp = latestVersion ? compareSemver(latestVersion, cur) : -1;
+  const hasTagUpdate = Boolean(latestVersion && cmp > 0);
+  // 只有远端存在严格高于当前版本的正式 Tag 时才指向该 Tag，否则指向 main，防止热更新降级回旧 Tag
+  const targetRef = hasTagUpdate ? latestVersion : 'main';
   const moduleUrl = `https://gcore.jsdelivr.net/gh/${repo}@${targetRef}/dist/anti-archaic.js`;
   const importSnippet = `import '${moduleUrl}'`;
 
@@ -1848,6 +1886,7 @@ export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags
       channel,
       currentVersion: cur ? cur.normalized : String(currentVersion || 'unknown'),
       latestVersion: null,
+      targetRef,
       hasUpdate: hasRuleChanges,
       status: hasRuleChanges ? 'rules-updated' : 'no-tags',
       message: hasRuleChanges
@@ -1859,8 +1898,6 @@ export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags
     };
   }
 
-  const cmp = compareSemver(latestVersion, cur);
-  const hasTagUpdate = cmp > 0;
   const hasUpdate = hasTagUpdate || hasRuleChanges;
 
   let status = 'latest';
@@ -1870,10 +1907,10 @@ export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags
     message = `发现新版本 ${latestVersion}（当前 ${cur ? cur.normalized : currentVersion}）`;
   } else if (hasRuleChanges) {
     status = 'rules-updated';
-    message = `远端规则库有变动（+${ruleDiff.added.length} / ~${ruleDiff.modified.length} / -${ruleDiff.removed.length}）`;
+    message = `主分支规则库有变动（+${ruleDiff.added.length} / ~${ruleDiff.modified.length} / -${ruleDiff.removed.length}）`;
   } else if (cmp < 0) {
     status = 'ahead';
-    message = `当前版本领先于远端最新正式版 ${latestVersion}`;
+    message = `当前版本领先于远端最新正式版 ${latestVersion}，规则库与主分支一致`;
   }
 
   return {
@@ -1881,6 +1918,7 @@ export function evaluateUpdateState(currentVersion, tags, channel = 'github-tags
     channel,
     currentVersion: cur ? cur.normalized : String(currentVersion || 'unknown'),
     latestVersion,
+    targetRef,
     hasUpdate,
     status,
     message,
@@ -2000,7 +2038,11 @@ export async function checkForUpdates({
   }
 
   // 拉取远端 审核基线.json 计算精确的新增/修改/删除规则数
-  const targetRef = selectLatestTag(tags) || 'main';
+  // 只有远端存在严格更新的正式 Tag 时才比对该 Tag，否则比对 main，避免开发版反查旧 Tag 触发误报和降级
+  const latestTag = selectLatestTag(tags);
+  const curParsed = parseSemver(currentVersion);
+  const hasTagUpdate = Boolean(latestTag && compareSemver(latestTag, curParsed) > 0);
+  const targetRef = hasTagUpdate ? latestTag : 'main';
   const encodedFile = encodeURIComponent('审核基线.json');
   let remoteBaseline = null;
   const baselineUrls = [
@@ -2162,6 +2204,103 @@ export function initTavernHelper(customEnv = null) {
   let destroyed = false;
   let lastUpdateInfo = null;
 
+  const sessionStore = customEnv ? (customEnv.sessionStorage || null) : getSessionStorage();
+  const useMemoryHandoff = !customEnv;
+
+  const buildSessionSnapshot = (limit = MAX_PERSISTED_RECORDS) => ({
+    version: 1,
+    savedAt: Date.now(),
+    historyList: historyList.slice(0, limit).map(h => ({
+      messageId: h.messageId,
+      rawText: h.rawText,
+      newText: h.newText,
+      hitCount: h.hitCount,
+      hits: Array.isArray(h.hits) ? h.hits : [],
+      details: Array.isArray(h.details) ? h.details : [],
+      timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
+    })),
+    rawOrigins: [...rawOriginMap.entries()].slice(-limit),
+    reverted: [...revertedSignatures.entries()].slice(-limit)
+  });
+
+  const persistSessionState = () => {
+    if (useMemoryHandoff) {
+      try {
+        g[SESSION_HANDOFF_KEY] = buildSessionSnapshot(30);
+      } catch {
+        // ignore
+      }
+    }
+    if (!sessionStore) return;
+    const limits = [MAX_PERSISTED_RECORDS, 10, 5, 2, 1];
+    for (const lim of limits) {
+      try {
+        sessionStore.setItem(SESSION_STATE_KEY, JSON.stringify(buildSessionSnapshot(lim)));
+        return;
+      } catch {
+        // 超出 sessionStorage 配额时自动缩减保留条数重试，确保最近楼层原文可恢复
+      }
+    }
+  };
+
+  const hydrateSessionState = () => {
+    let snap = null;
+    if (useMemoryHandoff && g[SESSION_HANDOFF_KEY] && typeof g[SESSION_HANDOFF_KEY] === 'object') {
+      snap = g[SESSION_HANDOFF_KEY];
+    } else if (sessionStore) {
+      try {
+        const raw = sessionStore.getItem(SESSION_STATE_KEY);
+        if (raw) snap = JSON.parse(raw);
+      } catch {
+        snap = null;
+      }
+    }
+    if (!snap || typeof snap !== 'object') return;
+    if (Array.isArray(snap.historyList)) {
+      for (const h of snap.historyList) {
+        if (
+          h &&
+          typeof h.messageId === 'number' &&
+          typeof h.rawText === 'string' &&
+          typeof h.newText === 'string'
+        ) {
+          historyList.push({
+            messageId: h.messageId,
+            rawText: h.rawText,
+            newText: h.newText,
+            hitCount: typeof h.hitCount === 'number' ? h.hitCount : (Array.isArray(h.details) ? h.details.length : 0),
+            hits: Array.isArray(h.hits) ? h.hits : [],
+            details: Array.isArray(h.details) ? h.details : [],
+            timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
+          });
+          if (historyList.length >= 30) break;
+        }
+      }
+    }
+    if (Array.isArray(snap.rawOrigins)) {
+      for (const item of snap.rawOrigins) {
+        if (
+          Array.isArray(item) &&
+          typeof item[0] === 'number' &&
+          item[1] &&
+          typeof item[1].rawText === 'string' &&
+          typeof item[1].lastWrittenText === 'string'
+        ) {
+          rawOriginMap.set(item[0], { rawText: item[1].rawText, lastWrittenText: item[1].lastWrittenText });
+        }
+      }
+    }
+    if (Array.isArray(snap.reverted)) {
+      for (const item of snap.reverted) {
+        if (Array.isArray(item) && typeof item[0] === 'number' && typeof item[1] === 'string') {
+          revertedSignatures.set(item[0], item[1]);
+        }
+      }
+    }
+  };
+
+  hydrateSessionState();
+
   const notify = (level, msg) => {
     if (!config.showToast && level === 'info') return;
     try {
@@ -2185,11 +2324,15 @@ export function initTavernHelper(customEnv = null) {
         rawOriginMap.delete(oldestKey);
       }
     }
+    persistSessionState();
   };
 
   const removeHistory = messageId => {
     const idx = historyList.findIndex(x => x.messageId === messageId);
-    if (idx >= 0) historyList.splice(idx, 1);
+    if (idx >= 0) {
+      historyList.splice(idx, 1);
+      persistSessionState();
+    }
   };
 
   const recordHistory = entry => {
@@ -2205,6 +2348,7 @@ export function initTavernHelper(customEnv = null) {
       historyList.unshift(entry);
     }
     if (historyList.length > 30) historyList.length = 30;
+    persistSessionState();
   };
 
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
@@ -2224,18 +2368,19 @@ export function initTavernHelper(customEnv = null) {
         return { changed: false, reason: 'not-assistant' };
       }
 
-      if (!force && revertedSignatures.get(messageId) === msg.message) {
+      const originalMessage = msg.message;
+      if (!force && revertedSignatures.get(messageId) === originalMessage) {
         return { changed: false, reason: 'reverted-by-user' };
       }
 
       const origin = rawOriginMap.get(messageId);
-      const canReprocessFromRaw = Boolean(reprocessFromRaw && origin && msg.message === origin.lastWrittenText);
-      const baseText = canReprocessFromRaw ? origin.rawText : msg.message;
+      const canReprocessFromRaw = Boolean(reprocessFromRaw && origin && originalMessage === origin.lastWrittenText);
+      const baseText = canReprocessFromRaw ? origin.rawText : originalMessage;
 
       const res = applyAntiArchaic(baseText, { ...config, enabled: true });
 
       if (canReprocessFromRaw) {
-        if (res.text === msg.message) {
+        if (res.text === originalMessage) {
           return { changed: false, fromRaw: true, hitCount: res.hitCount, hits: res.hits, details: res.details, messageId };
         }
         await Promise.resolve(
@@ -2245,6 +2390,7 @@ export function initTavernHelper(customEnv = null) {
         if (!res.changed) {
           removeHistory(messageId);
           revertedSignatures.set(messageId, baseText);
+          persistSessionState();
           notify('success', `已自动撤回并重配第 ${messageId} 楼：当前配置下已恢复原文`);
           return { changed: true, restoredToRaw: true, fromRaw: true, hitCount: 0, hits: [], details: [], messageId };
         }
@@ -2268,10 +2414,10 @@ export function initTavernHelper(customEnv = null) {
         env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
       );
       revertedSignatures.delete(messageId);
-      trackRawOrigin(messageId, msg.message, res.text);
+      trackRawOrigin(messageId, originalMessage, res.text);
       recordHistory({
         messageId,
-        rawText: msg.message,
+        rawText: originalMessage,
         newText: res.text,
         hitCount: res.hitCount,
         hits: res.hits,
@@ -3979,10 +4125,20 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'hot-reload-update') {
         if (!lastUpdateInfo || !lastUpdateInfo.moduleUrl) return;
+        const targetRef = lastUpdateInfo.targetRef || '';
+        if (targetRef && targetRef !== 'main' && compareSemver(targetRef, SCRIPT_VERSION) <= 0) {
+          notify('warning', `目标版本 ${targetRef} 不高于当前版本 ${SCRIPT_VERSION}，已阻止降级热加载`);
+          return;
+        }
         try {
+          persistSessionState();
           const bustUrl = `${lastUpdateInfo.moduleUrl}?t=${Date.now()}`;
           await import(bustUrl);
-          notify('success', `已热加载最新版（刷新后永久生效请更新脚本 import 行）`);
+          const nextApi = !customEnv ? g[GLOBAL_KEY] : null;
+          if (nextApi && nextApi !== api && typeof nextApi.openPanel === 'function') {
+            nextApi.openPanel('io');
+          }
+          notify('success', `已热加载最新版（精准替换记录已自动保留；刷新后永久生效请更新脚本 import 行）`);
         } catch (e) {
           notify('warning', `热加载失败：${e && e.message ? e.message : String(e)}`);
         }
@@ -4273,6 +4429,7 @@ export function initTavernHelper(customEnv = null) {
     openPanel,
     closePanel,
     destroy() {
+      persistSessionState();
       destroyed = true;
       closePanel();
       while (cleanups.length > 0) {

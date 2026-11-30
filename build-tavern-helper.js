@@ -21,13 +21,26 @@ const WRAPPER_SCRIPT_ID = '8b2f6c1e-4a7d-4e92-9f31-5a6c8e1d4b09';
 
 function detectCurrentVersion(repoDir) {
   try {
+    const exact = execFileSync('git', ['describe', '--tags', '--exact-match'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if (/^v?\d+\.\d+\.\d+(?:[-+].+)?$/.test(exact)) {
+      return exact.startsWith('v') ? exact : `v${exact}`;
+    }
+  } catch {
+    // 当前提交不在精确 Tag 上，继续查找最近正式 Tag 并标记 +dev
+  }
+  try {
     const out = execFileSync('git', ['describe', '--tags', '--abbrev=0'], {
       cwd: repoDir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
     if (/^v?\d+\.\d+\.\d+(?:[-+].+)?$/.test(out)) {
-      return out.startsWith('v') ? out : `v${out}`;
+      const normalized = out.startsWith('v') ? out : `v${out}`;
+      return /^v\d+\.\d+\.\d+$/.test(normalized) ? `${normalized}+dev` : normalized;
     }
   } catch {
     // 仓库尚未打正式 Tag 时回退到开发版本号
@@ -64,7 +77,8 @@ function buildRuntimeSource(
 }
 
 function buildWrapperScriptJson({ version = 'v0.0.0-dev', repo = DEFAULT_REPO } = {}) {
-  const ref = /^v\d+\.\d+\.\d+$/.test(version) ? version : 'main';
+  const stableMatch = /^(v\d+\.\d+\.\d+)(?:\+dev)?$/.exec(version);
+  const ref = stableMatch ? stableMatch[1] : 'main';
   return {
     type: 'script',
     enabled: true,
