@@ -57,7 +57,7 @@ function runCaseSuite(compiled, cases) {
         continue;
       }
       rule.re.lastIndex = 0;
-      const out = inp.replace(rule.re, rule.replaceString);
+      const out = inp.replace(rule.re, rule.obj.replaceString);
       if (out === expected) pass++;
       else {
         fail++;
@@ -73,7 +73,7 @@ function runCaseSuite(compiled, cases) {
           break;
         }
         rule.re.lastIndex = 0;
-        cur = cur.replace(rule.re, rule.replaceString);
+        cur = cur.replace(rule.re, rule.obj.replaceString);
       }
       if (!missing && cur === expected) pass++;
       else {

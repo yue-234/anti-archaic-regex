@@ -118,7 +118,9 @@ function setupMiniRepo(dir, extraRules = {}, cases = null) {
     fs.writeFileSync(path.join(dir, name), JSON.stringify(obj, null, 4) + '\n', 'utf8');
   }
   const defaultCases = cases || [
-    ['大侠测试', '__ALL__', '那位大侠走遍江湖', '那位骑士走遍大陆']
+    ['大侠测试', '__ALL__', '那位大侠走遍江湖', '那位骑士走遍大陆'],
+    ['单规则大侠', 'regex-杀大侠→骑士.json', '那位大侠', '那位骑士'],
+    ['链式大侠江湖', ['regex-杀大侠→骑士.json', 'regex-杀江湖→大陆.json'], '大侠在江湖', '骑士在大陆']
   ];
   fs.writeFileSync(path.join(dir, 'test-cases.json'), JSON.stringify(defaultCases, null, 2) + '\n', 'utf8');
 }
@@ -324,6 +326,20 @@ test('local-store: createNewRule repo 模式在 snapshot-rules.js 失败时原�
     assert.strictEqual(fs.existsSync(path.join(dir, 'regex-杀丹炉→炼金炉.json')), false);
     assert.strictEqual(fs.readFileSync(path.join(dir, 'test-cases.json'), 'utf8'), beforeCases);
   });
+});
+
+test('local-store: 真实仓库全量用例下 previewNewRule（含单规则与链式 target）0 失败', () => {
+  const prev = previewNewRule(__dirname, {
+    findRegex: '九转金丹',
+    replaceString: '高阶魔药',
+    sampleInput: '巫师拿出九转金丹放进背包',
+    mode: 'local'
+  });
+  assert.strictEqual(prev.ok, true, `真实仓库预检失败: ${JSON.stringify(prev.failedCases)}`);
+  assert.strictEqual(prev.regressionFail, 0);
+  assert.ok(prev.regressionPass >= 1045, `期望回归用例 >= 1045，实际: ${prev.regressionPass}`);
+  assert.strictEqual(prev.samplePreview.outputFwd, '巫师拿出高阶魔药放进背包');
+  assert.strictEqual(prev.samplePreview.orderConsistent, true);
 });
 
 // ---------------------------------------------------------------------------
