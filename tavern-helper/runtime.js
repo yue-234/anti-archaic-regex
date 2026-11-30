@@ -2421,7 +2421,7 @@ export function initTavernHelper(customEnv = null) {
     const overlay = doc.createElement('div');
     overlay.id = PANEL_ID;
     overlay.style.cssText =
-      'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;bottom:0 !important;width:100vw !important;height:100dvh !important;margin:0 !important;transform:none !important;z-index:2147483000 !important;background:rgba(0,0,0,0.72) !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:12px !important;overflow:hidden !important;box-sizing:border-box !important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif !important;color:#e6edf3 !important;';
+      'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;bottom:0 !important;width:100vw !important;height:100dvh !important;margin:0 !important;transform:none !important;z-index:2147483000 !important;background:rgba(5,8,15,0.72) !important;backdrop-filter:blur(8px) !important;-webkit-backdrop-filter:blur(8px) !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:14px !important;overflow:hidden !important;box-sizing:border-box !important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif !important;color:#edf2f7 !important;-webkit-font-smoothing:antialiased !important;';
 
     const uiWin = doc.defaultView || (typeof window !== 'undefined' ? window : null);
     const syncViewportBounds = () => {
@@ -2439,122 +2439,217 @@ export function initTavernHelper(customEnv = null) {
       }
       const isMobile = w > 0 && w <= 720;
       overlay.classList.toggle('aa-mobile', isMobile);
-      overlay.style.setProperty('padding', isMobile ? '0px' : '12px', 'important');
+      overlay.style.setProperty('padding', isMobile ? '0px' : '14px', 'important');
       overlay.style.setProperty('align-items', isMobile ? 'stretch' : 'center', 'important');
+    };
+
+    const ic = {
+      logo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/><path d="M9.5 12.5l1.8 1.8 3.7-4.3"/></svg>',
+      close: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+      home: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+      wand: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5"/></svg>',
+      list: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+      plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      sync: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>',
+      undo: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
+      play: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
     };
 
     overlay.innerHTML = `
       <style>
         #${PANEL_ID} * { box-sizing: border-box; }
-        #${PANEL_ID} .aa-box { width:min(900px,100%); height:auto; max-height:min(88vh,840px); margin:auto; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.55); overflow:hidden; }
-        #${PANEL_ID}.aa-mobile .aa-box { width:100% !important; height:100% !important; max-height:100% !important; margin:0 !important; border-radius:0 !important; border:none !important; }
-        #${PANEL_ID} .aa-head { flex-shrink:0; padding:12px 16px; border-bottom:1px solid #2a3644; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#121820; }
+        #${PANEL_ID} { --aa-bg: #121722; --aa-bg2: #171e2d; --aa-card: rgba(255,255,255,0.032); --aa-border: rgba(255,255,255,0.085); --aa-border-strong: rgba(255,255,255,0.14); --aa-text: #eef2f8; --aa-muted: #93a1b8; --aa-accent: #5b8cff; --aa-accent-2: #4c6ef5; --aa-green: #34d399; --aa-red: #f87171; --aa-amber: #fbbf24; }
+        #${PANEL_ID} .aa-box { width:min(920px,100%); height:auto; max-height:min(88vh,860px); margin:auto; display:flex; flex-direction:column; background:linear-gradient(180deg,#161d2b 0%,#0f141e 100%); border:1px solid var(--aa-border-strong); border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.09); overflow:hidden; animation:aaFadeIn 0.16s ease-out; }
+        @keyframes aaFadeIn { from { opacity:0; transform:translateY(6px) scale(0.99); } to { opacity:1; transform:none; } }
+        #${PANEL_ID}.aa-mobile .aa-box { width:100% !important; height:100% !important; max-height:100% !important; margin:0 !important; border-radius:0 !important; border:none !important; box-shadow:none !important; animation:none !important; }
+        #${PANEL_ID} .aa-head { flex-shrink:0; padding:14px 18px; border-bottom:1px solid var(--aa-border); display:flex; justify-content:space-between; align-items:center; gap:10px; background:linear-gradient(180deg,rgba(91,140,255,0.07) 0%,rgba(255,255,255,0.01) 100%); }
         #${PANEL_ID}.aa-mobile .aa-head { padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top, 10px)); }
-        #${PANEL_ID} .aa-tabs { flex-shrink:0; display:flex; gap:6px; padding:10px 16px; border-bottom:1px solid #2a3644; flex-wrap:wrap; background:#141b22; }
-        #${PANEL_ID}.aa-mobile .aa-tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:8px 10px; scrollbar-width:none; }
+        #${PANEL_ID} .aa-brand { display:flex; align-items:center; gap:10px; min-width:0; flex:1; }
+        #${PANEL_ID} .aa-logo { width:34px; height:34px; border-radius:10px; flex-shrink:0; display:flex; align-items:center; justify-content:center; color:#fff; background:linear-gradient(135deg,#5b8cff 0%,#7c5cff 100%); box-shadow:0 6px 16px rgba(91,140,255,0.35); }
+        #${PANEL_ID} .aa-title-wrap { min-width:0; }
+        #${PANEL_ID} .aa-title-row { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+        #${PANEL_ID} .aa-title { font-size:15px; font-weight:700; letter-spacing:0.2px; color:#f7fafc; white-space:nowrap; }
+        #${PANEL_ID} .aa-subtitle { font-size:11.5px; color:var(--aa-muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #${PANEL_ID} .aa-head-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+        #${PANEL_ID} .aa-saved-pill { font-size:11px; color:var(--aa-green); background:rgba(52,211,153,0.12); border:1px solid rgba(52,211,153,0.28); padding:2px 8px; border-radius:999px; opacity:0; transition:opacity 0.2s; pointer-events:none; }
+        #${PANEL_ID} .aa-saved-pill.show { opacity:1; }
+        #${PANEL_ID} .aa-master-toggle { display:flex; align-items:center; gap:7px; padding:5px 10px 5px 11px; border-radius:999px; background:rgba(255,255,255,0.045); border:1px solid var(--aa-border); cursor:pointer; font-size:12px; font-weight:600; color:#e2e8f0; user-select:none; transition:border-color 0.15s, background 0.15s; }
+        #${PANEL_ID} .aa-master-toggle:hover { border-color:rgba(91,140,255,0.45); background:rgba(91,140,255,0.08); }
+        #${PANEL_ID} .aa-close-btn { width:32px; height:32px; border-radius:9px; border:1px solid var(--aa-border); background:rgba(255,255,255,0.04); color:#cbd5e1; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all 0.15s; }
+        #${PANEL_ID} .aa-close-btn:hover { background:rgba(248,113,113,0.16); border-color:rgba(248,113,113,0.4); color:#fecaca; }
+
+        #${PANEL_ID} .aa-tabs-wrap { flex-shrink:0; padding:10px 18px; border-bottom:1px solid var(--aa-border); background:rgba(0,0,0,0.18); }
+        #${PANEL_ID}.aa-mobile .aa-tabs-wrap { padding:8px 10px; }
+        #${PANEL_ID} .aa-tabs { display:flex; gap:4px; padding:4px; border-radius:11px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.06); flex-wrap:wrap; }
+        #${PANEL_ID}.aa-mobile .aa-tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
         #${PANEL_ID}.aa-mobile .aa-tabs::-webkit-scrollbar { display:none; }
-        #${PANEL_ID} .aa-tab { position:relative; flex-shrink:0; white-space:nowrap; background:#1d2630; color:#c9d1d9; border:1px solid #2a3644; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
+        #${PANEL_ID} .aa-tab { position:relative; flex-shrink:0; white-space:nowrap; display:inline-flex; align-items:center; gap:6px; background:transparent; color:var(--aa-muted); border:1px solid transparent; border-radius:8px; padding:7px 12px; font-size:12.5px; font-weight:500; cursor:pointer; transition:all 0.15s; }
+        #${PANEL_ID} .aa-tab:hover { color:#eef2f8; background:rgba(255,255,255,0.045); }
         #${PANEL_ID}.aa-mobile .aa-tab { padding:6px 10px; font-size:12px; }
-        #${PANEL_ID} .aa-tab.active { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
-        #${PANEL_ID} .aa-red-dot { position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141b22; display:none; }
-        #${PANEL_ID} .aa-body { flex:1 1 auto; min-height:0; padding:14px 16px; overflow:hidden; display:flex; flex-direction:column; }
+        #${PANEL_ID} .aa-tab.active { background:linear-gradient(135deg,rgba(91,140,255,0.24),rgba(124,92,255,0.2)); color:#ffffff; border-color:rgba(91,140,255,0.42); font-weight:600; box-shadow:0 2px 10px rgba(76,110,245,0.2); }
+        #${PANEL_ID} .aa-tab-cnt { font-size:11px; padding:0 6px; border-radius:999px; background:rgba(255,255,255,0.08); color:#cbd5e1; line-height:17px; }
+        #${PANEL_ID} .aa-tab.active .aa-tab-cnt { background:rgba(91,140,255,0.35); color:#fff; }
+        #${PANEL_ID} .aa-red-dot { position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141a26; display:none; }
+
+        #${PANEL_ID} .aa-body { flex:1 1 auto; min-height:0; padding:14px 18px 16px; overflow:hidden; display:flex; flex-direction:column; }
         #${PANEL_ID}.aa-mobile .aa-body { padding:10px 12px; padding-bottom:max(14px, env(safe-area-inset-bottom, 14px)); overflow-y:auto; -webkit-overflow-scrolling:touch; display:block; }
         #${PANEL_ID} .aa-sec { display:none; }
         #${PANEL_ID} .aa-sec.active { display:block; flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:2px; }
         #${PANEL_ID} .aa-sec.aa-sec-split.active { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow:hidden; padding-right:0; }
         #${PANEL_ID}.aa-mobile .aa-sec.active, #${PANEL_ID}.aa-mobile .aa-sec.aa-sec-split.active { display:block; height:auto; overflow:visible; padding-right:0; }
-        #${PANEL_ID} .aa-gen-top { flex-shrink:0; }
-        #${PANEL_ID} .aa-gen-logs { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden; margin-top:10px; padding-top:10px; border-top:1px solid #2a3644; }
+
+        #${PANEL_ID} .aa-gen-top { flex-shrink:0; display:flex; flex-direction:column; gap:10px; }
+        #${PANEL_ID} .aa-gen-logs { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden; margin-top:12px; padding-top:12px; border-top:1px solid var(--aa-border); }
         #${PANEL_ID}.aa-mobile .aa-gen-logs { display:block; overflow:visible; min-height:0; }
         #${PANEL_ID} .aa-scroll-pane { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
         #${PANEL_ID}.aa-mobile .aa-scroll-pane { max-height:52vh; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-right:2px; }
-        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar, #${PANEL_ID} .aa-sec::-webkit-scrollbar, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar { width:6px; height:6px; }
-        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-sec::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-thumb { background:#334252; border-radius:999px; }
-        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-track, #${PANEL_ID} .aa-sec::-webkit-scrollbar-track, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-track { background:#0d131a; }
-        #${PANEL_ID} .aa-test-scroll { max-height:130px; overflow-y:auto; overscroll-behavior:contain; }
-        #${PANEL_ID} .aa-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar, #${PANEL_ID} .aa-sec::-webkit-scrollbar, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar, #${PANEL_ID} .aa-diff-view::-webkit-scrollbar { width:6px; height:6px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-sec::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-diff-view::-webkit-scrollbar-thumb { background:rgba(148,163,184,0.28); border-radius:999px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-track, #${PANEL_ID} .aa-sec::-webkit-scrollbar-track, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-track, #${PANEL_ID} .aa-diff-view::-webkit-scrollbar-track { background:transparent; }
+        #${PANEL_ID} .aa-test-scroll { max-height:138px; overflow-y:auto; overscroll-behavior:contain; }
+
+        #${PANEL_ID} .aa-switch { position:relative; display:inline-block; width:34px; height:19px; flex-shrink:0; }
+        #${PANEL_ID} .aa-switch input { opacity:0; width:0; height:0; position:absolute; }
+        #${PANEL_ID} .aa-slider { position:absolute; inset:0; background:rgba(148,163,184,0.28); border-radius:999px; transition:background 0.18s; cursor:pointer; }
+        #${PANEL_ID} .aa-slider:before { content:''; position:absolute; width:15px; height:15px; left:2px; top:2px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.35); transition:transform 0.18s; }
+        #${PANEL_ID} .aa-switch input:checked + .aa-slider { background:linear-gradient(135deg,#34d399,#10b981); }
+        #${PANEL_ID} .aa-switch input:checked + .aa-slider:before { transform:translateX(15px); }
+
+        #${PANEL_ID} .aa-switch-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+        #${PANEL_ID}.aa-mobile .aa-switch-grid { grid-template-columns:1fr 1fr; gap:6px; }
+        #${PANEL_ID} .aa-switch-card { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:var(--aa-card); border:1px solid var(--aa-border); cursor:pointer; user-select:none; transition:border-color 0.15s, background 0.15s; }
+        #${PANEL_ID} .aa-switch-card:hover { border-color:var(--aa-border-strong); background:rgba(255,255,255,0.05); }
+        #${PANEL_ID} .aa-switch-label { font-size:12px; font-weight:500; color:#e2e8f0; line-height:1.3; }
+
+        #${PANEL_ID} .aa-chip-box { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:28px; }
+        #${PANEL_ID} .aa-chip { display:inline-flex; align-items:center; gap:5px; padding:3px 8px 3px 10px; border-radius:999px; font-size:12px; background:rgba(91,140,255,0.13); color:#bfdbfe; border:1px solid rgba(91,140,255,0.3); }
+        #${PANEL_ID} .aa-chip-x { background:transparent; border:none; color:#93c5fd; cursor:pointer; font-size:13px; line-height:1; padding:0 1px; border-radius:50%; }
+        #${PANEL_ID} .aa-chip-x:hover { color:#fff; background:rgba(248,113,113,0.35); }
+
+        #${PANEL_ID} .aa-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
         #${PANEL_ID}.aa-mobile .aa-grid-2 { grid-template-columns:1fr; }
-        #${PANEL_ID} .aa-checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(195px,1fr)); gap:6px 10px; margin-bottom:8px; font-size:13px; }
-        #${PANEL_ID}.aa-mobile .aa-checks { grid-template-columns:1fr 1fr; font-size:12px; gap:6px; }
-        #${PANEL_ID} .aa-btn { background:#1d2630; color:#e6edf3; border:1px solid #2a3644; border-radius:7px; padding:6px 11px; font-size:12px; cursor:pointer; }
-        #${PANEL_ID} .aa-btn.primary { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
-        #${PANEL_ID} .aa-btn.danger { background:#3d1f23; color:#ffb4b0; border-color:#6e2d34; }
-        #${PANEL_ID} .aa-btn.arming { background:#b62324; color:#fff; border-color:#ff7b72; }
-        #${PANEL_ID} .aa-btn.sm { padding:3px 8px; font-size:11px; }
-        #${PANEL_ID} .aa-input, #${PANEL_ID} .aa-textarea, #${PANEL_ID} .aa-select { width:100%; background:#0b1015; color:#e6edf3; border:1px solid #2a3644; border-radius:7px; padding:7px 9px; font-size:12px; font-family:Consolas,"Microsoft YaHei",monospace; }
+        #${PANEL_ID} .aa-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; background:rgba(255,255,255,0.055); color:#e2e8f0; border:1px solid var(--aa-border-strong); border-radius:9px; padding:7px 13px; font-size:12.5px; font-weight:500; cursor:pointer; transition:all 0.15s; white-space:nowrap; }
+        #${PANEL_ID} .aa-btn:hover:not(:disabled) { background:rgba(255,255,255,0.1); border-color:rgba(255,255,255,0.22); }
+        #${PANEL_ID} .aa-btn:disabled { opacity:0.45; cursor:not-allowed; }
+        #${PANEL_ID} .aa-btn.primary { background:linear-gradient(135deg,#5b8cff 0%,#4c6ef5 100%); color:#ffffff; border-color:rgba(147,197,253,0.35); font-weight:600; box-shadow:0 4px 14px rgba(76,110,245,0.3); }
+        #${PANEL_ID} .aa-btn.primary:hover:not(:disabled) { filter:brightness(1.08); box-shadow:0 6px 18px rgba(76,110,245,0.42); }
+        #${PANEL_ID} .aa-btn.danger { background:rgba(248,113,113,0.11); color:#fca5a5; border-color:rgba(248,113,113,0.32); }
+        #${PANEL_ID} .aa-btn.danger:hover:not(:disabled) { background:rgba(248,113,113,0.2); border-color:rgba(248,113,113,0.5); }
+        #${PANEL_ID} .aa-btn.arming { background:linear-gradient(135deg,#ef4444,#dc2626) !important; color:#fff !important; border-color:#fca5a5 !important; }
+        #${PANEL_ID} .aa-btn.sm { padding:4px 9px; font-size:11.5px; border-radius:7px; }
+
+        #${PANEL_ID} .aa-input, #${PANEL_ID} .aa-textarea, #${PANEL_ID} .aa-select { width:100%; background:rgba(7,10,16,0.72); color:#f1f5f9; border:1px solid var(--aa-border-strong); border-radius:9px; padding:8px 11px; font-size:12.5px; font-family:inherit; outline:none; transition:border-color 0.15s, box-shadow 0.15s; }
+        #${PANEL_ID} .aa-input:focus, #${PANEL_ID} .aa-textarea:focus, #${PANEL_ID} .aa-select:focus { border-color:var(--aa-accent); box-shadow:0 0 0 3px rgba(91,140,255,0.2); }
+        #${PANEL_ID} .aa-input.mono, #${PANEL_ID} .aa-textarea.mono { font-family:Consolas,"Cascadia Code","Microsoft YaHei",monospace; }
+        #${PANEL_ID} .aa-select option { background:#121722; color:#eef2f8; }
         #${PANEL_ID} .aa-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-        #${PANEL_ID} .aa-muted { color:#8b949e; font-size:12px; }
-        #${PANEL_ID} .aa-badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; background:#1f2a37; color:#9ecbff; border:1px solid #2f4156; }
-        #${PANEL_ID} .aa-badge.warn { background:#3a2b14; color:#f2cc60; border-color:#6c511d; }
-        #${PANEL_ID} .aa-badge.ok { background:#163122; color:#7ee787; border-color:#265b3a; }
-        #${PANEL_ID} .aa-badge.off { background:#331c20; color:#ffa198; border-color:#632a30; }
-        #${PANEL_ID} .aa-item { background:#10171f; border:1px solid #263240; border-radius:8px; padding:10px 12px; margin-bottom:8px; }
-        #${PANEL_ID} .aa-item code { font-family:Consolas,monospace; font-size:11px; color:#a5d6ff; word-break:break-all; }
-        #${PANEL_ID} .aa-detail-row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 8px; border-top:1px solid #1e2833; font-size:12px; }
-        #${PANEL_ID} .aa-from { background:#3d1f23; color:#ffa198; padding:1px 5px; border-radius:4px; font-weight:600; }
-        #${PANEL_ID} .aa-to { background:#163122; color:#7ee787; padding:1px 5px; border-radius:4px; font-weight:600; }
-        #${PANEL_ID} .aa-suspect { background:#3a2b14; color:#ffd875; padding:1px 4px; border-radius:4px; cursor:pointer; border:1px solid #7d5b1f; }
-        #${PANEL_ID} .aa-suspect.low { background:#222b36; color:#c9d1d9; border-color:#3a4859; }
-        #${PANEL_ID} .aa-diff-view { white-space:pre-wrap; word-break:break-word; line-height:1.75; max-height:220px; overflow-y:auto; font-size:13px; }
-        #${PANEL_ID} .aa-diff-pair { display:inline; cursor:pointer; border-radius:4px; padding:1px 2px; transition:background 0.12s; }
-        #${PANEL_ID} .aa-diff-pair:hover { outline:1px solid #58a6ff; }
-        #${PANEL_ID} .aa-diff-del { background:rgba(248,81,73,0.22); color:#ffa198; text-decoration:line-through; padding:1px 4px; border-radius:3px; border:1px solid rgba(248,81,73,0.45); }
-        #${PANEL_ID} .aa-diff-ins { background:rgba(63,185,80,0.22); color:#7ee787; text-decoration:none; padding:1px 4px; border-radius:3px; border:1px solid rgba(63,185,80,0.45); margin-left:2px; }
-        #${PANEL_ID} .aa-subbox { margin-top:8px; padding:8px 10px; background:#0b1015; border:1px solid #263240; border-radius:6px; }
+        #${PANEL_ID} .aa-muted { color:var(--aa-muted); font-size:12px; }
+        #${PANEL_ID} .aa-sec-title { font-size:13px; font-weight:600; color:#f1f5f9; display:flex; align-items:center; gap:7px; }
+        #${PANEL_ID} .aa-step-num { width:20px; height:20px; border-radius:50%; background:rgba(91,140,255,0.2); color:#93c5fd; border:1px solid rgba(91,140,255,0.4); font-size:11px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
+
+        #${PANEL_ID} .aa-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:500; background:rgba(91,140,255,0.14); color:#93c5fd; border:1px solid rgba(91,140,255,0.28); }
+        #${PANEL_ID} .aa-badge.warn { background:rgba(251,191,36,0.14); color:#fde68a; border-color:rgba(251,191,36,0.34); }
+        #${PANEL_ID} .aa-badge.ok { background:rgba(52,211,153,0.14); color:#6ee7b7; border-color:rgba(52,211,153,0.32); }
+        #${PANEL_ID} .aa-badge.off { background:rgba(248,113,113,0.14); color:#fca5a5; border-color:rgba(248,113,113,0.32); }
+
+        #${PANEL_ID} .aa-item { background:var(--aa-card); border:1px solid var(--aa-border); border-radius:12px; padding:12px 14px; margin-bottom:10px; transition:border-color 0.15s; }
+        #${PANEL_ID} .aa-item:hover { border-color:rgba(255,255,255,0.13); }
+        #${PANEL_ID} .aa-item code { font-family:Consolas,"Cascadia Code",monospace; font-size:11.5px; color:#93c5fd; background:rgba(91,140,255,0.09); padding:1px 6px; border-radius:5px; word-break:break-all; }
+        #${PANEL_ID} .aa-detail-row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 6px; border-top:1px solid rgba(255,255,255,0.06); font-size:12.5px; }
+        #${PANEL_ID} .aa-from { background:rgba(248,113,113,0.18); color:#fca5a5; padding:1px 6px; border-radius:5px; font-weight:600; }
+        #${PANEL_ID} .aa-to { background:rgba(52,211,153,0.18); color:#6ee7b7; padding:1px 6px; border-radius:5px; font-weight:600; }
+        #${PANEL_ID} .aa-suspect { background:rgba(251,191,36,0.18); color:#fde68a; padding:1px 5px; border-radius:5px; cursor:pointer; border:1px solid rgba(251,191,36,0.4); }
+        #${PANEL_ID} .aa-suspect.low { background:rgba(148,163,184,0.16); color:#cbd5e1; border-color:rgba(148,163,184,0.32); }
+        #${PANEL_ID} .aa-diff-view { white-space:pre-wrap; word-break:break-word; line-height:1.8; max-height:230px; overflow-y:auto; font-size:13px; }
+        #${PANEL_ID} .aa-diff-pair { display:inline; cursor:pointer; border-radius:5px; padding:1px 2px; transition:outline 0.12s; }
+        #${PANEL_ID} .aa-diff-pair:hover { outline:1px solid var(--aa-accent); }
+        #${PANEL_ID} .aa-diff-del { background:rgba(248,113,113,0.2); color:#fca5a5; text-decoration:line-through; padding:1px 5px; border-radius:4px; border:1px solid rgba(248,113,113,0.38); }
+        #${PANEL_ID} .aa-diff-ins { background:rgba(52,211,153,0.2); color:#6ee7b7; text-decoration:none; padding:1px 5px; border-radius:4px; border:1px solid rgba(52,211,153,0.38); margin-left:2px; }
+        #${PANEL_ID} .aa-subbox { margin-top:8px; padding:10px 12px; background:rgba(7,10,16,0.65); border:1px solid var(--aa-border); border-radius:10px; }
+        #${PANEL_ID} .aa-empty { padding:16px 12px; text-align:center; color:var(--aa-muted); font-size:12.5px; border:1px dashed rgba(255,255,255,0.1); border-radius:10px; background:rgba(255,255,255,0.015); }
       </style>
       <div class="aa-box">
         <div class="aa-head">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
-            <span style="font-size:15px;font-weight:600;white-space:nowrap;">古法杀古风 · 酒馆助手版</span>
-            <span id="aa-summary-badge" class="aa-badge"></span>
+          <div class="aa-brand">
+            <div class="aa-logo">${ic.logo}</div>
+            <div class="aa-title-wrap">
+              <div class="aa-title-row">
+                <span class="aa-title">古法杀古风</span>
+                <span class="aa-badge">${escHtml(SCRIPT_VERSION)}</span>
+              </div>
+              <div id="aa-summary-badge" class="aa-subtitle"></div>
+            </div>
           </div>
-          <button type="button" class="aa-btn sm" data-aa-action="close" style="flex-shrink:0;">✕ 关闭</button>
+          <div class="aa-head-right">
+            <span id="aa-saved-pill" class="aa-saved-pill">✓ 已自动保存</span>
+            <label class="aa-master-toggle" title="点击开启或暂停自动杀古风">
+              <span id="aa-master-label">运行中</span>
+              <span class="aa-switch"><input type="checkbox" id="aa-enabled" /><span class="aa-slider"></span></span>
+            </label>
+            <button type="button" class="aa-close-btn" data-aa-action="close" title="关闭面板 (Esc)">${ic.close}</button>
+          </div>
         </div>
 
-        <div class="aa-tabs">
-          <button type="button" class="aa-tab" data-aa-tab="general">常规 &amp; 替换记录</button>
-          <button type="button" class="aa-tab" data-aa-tab="mistake">误杀反推</button>
-          <button type="button" class="aa-tab" data-aa-tab="builtin">内置规则 (<span id="aa-tab-builtin-cnt">${RULE_COUNT}</span>)</button>
-          <button type="button" class="aa-tab" data-aa-tab="custom">自定义规则 (<span id="aa-tab-custom-cnt">0</span>)</button>
-          <button type="button" class="aa-tab" data-aa-tab="io">导入 / 导出 / 更新<span id="aa-update-dot" class="aa-red-dot" title="发现新版本或规则变更"></span></button>
+        <div class="aa-tabs-wrap">
+          <div class="aa-tabs">
+            <button type="button" class="aa-tab" data-aa-tab="general">${ic.home}<span>概览与记录</span></button>
+            <button type="button" class="aa-tab" data-aa-tab="mistake">${ic.wand}<span>误杀反推</span></button>
+            <button type="button" class="aa-tab" data-aa-tab="builtin">${ic.list}<span>内置规则</span><span class="aa-tab-cnt" id="aa-tab-builtin-cnt">${RULE_COUNT}</span></button>
+            <button type="button" class="aa-tab" data-aa-tab="custom">${ic.plus}<span>自定义</span><span class="aa-tab-cnt" id="aa-tab-custom-cnt">0</span></button>
+            <button type="button" class="aa-tab" data-aa-tab="io">${ic.sync}<span>同步与备份</span><span id="aa-update-dot" class="aa-red-dot" title="发现新版本或规则变更"></span></button>
+          </div>
         </div>
 
         <div class="aa-body">
           <div class="aa-sec aa-sec-split" data-aa-sec="general">
             <div class="aa-gen-top">
-              <div class="aa-checks">
-                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-enabled" /> 启用自动杀古风</label>
-                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-protect" /> 保护代码块与 HTML 标签</label>
-                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-swipe" /> 切换 Swipe 自动处理</label>
-                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-think" /> 跳过 &lt;think&gt; 思维链</label>
-                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-toast" /> 替换后弹出轻提示</label>
+              <div class="aa-switch-grid">
+                <label class="aa-switch-card" title="自动保护 Markdown 代码块、状态栏 HTML 标签与样式不被替换">
+                  <span class="aa-switch-label">保护代码与标签</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-protect" /><span class="aa-slider"></span></span>
+                </label>
+                <label class="aa-switch-card" title="左右切换 AI 回复分支（Swipe）时自动检查并处理">
+                  <span class="aa-switch-label">切分支自动处理</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-swipe" /><span class="aa-slider"></span></span>
+                </label>
+                <label class="aa-switch-card" title="跳过 <think> / <thinking> 思考过程，仅处理正式正文">
+                  <span class="aa-switch-label">跳过思考链</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-think" /><span class="aa-slider"></span></span>
+                </label>
+                <label class="aa-switch-card" title="替换发生后在角落弹出简洁替换提示">
+                  <span class="aa-switch-label">替换轻提示</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-toast" /><span class="aa-slider"></span></span>
+                </label>
               </div>
 
-              <div style="margin-bottom:8px;">
-                <div class="aa-muted" style="margin-bottom:3px;">白名单（每行一个词，命中的角色名或专有名词原样保护不被误杀）：</div>
-                <textarea id="aa-whitelist" class="aa-textarea" rows="2" placeholder="例如：&#10;同僚&#10;药膏"></textarea>
-              </div>
-
-              <div class="aa-row" style="margin-bottom:8px;">
-                <button type="button" class="aa-btn primary" data-aa-action="save-general">保存常规设置</button>
-                <button type="button" class="aa-btn" data-aa-action="run-latest">立即重配最新 AI 楼层（自动撤回重跑）</button>
-                <button type="button" class="aa-btn danger" data-aa-action="revert">撤回上次替换</button>
-              </div>
-
-              <div class="aa-item" style="margin-bottom:0;padding:8px 10px;">
-                <div class="aa-muted" style="margin-bottom:4px;">实时试跑（精准显示每一处 原词 → 新词 与所属规则）：</div>
-                <div class="aa-row">
-                  <input id="aa-test-input" class="aa-input" style="flex:1;min-width:140px;" type="text" placeholder="贴入一句正文测试替换效果..." />
-                  <button type="button" class="aa-btn" data-aa-action="test">试跑</button>
+              <div class="aa-item" style="margin-bottom:0;padding:10px 12px;">
+                <div class="aa-row" style="justify-content:space-between;margin-bottom:7px;">
+                  <span class="aa-sec-title" style="font-size:12.5px;">保护白名单 <span class="aa-muted" style="font-weight:400;">（命中的专有名词/角色名原样保留，改完自动生效）</span></span>
+                  <div class="aa-row" style="gap:6px;">
+                    <input id="aa-wl-input" class="aa-input" style="width:170px;padding:4px 9px;font-size:12px;" type="text" placeholder="输入词按回车添加..." />
+                    <button type="button" class="aa-btn sm primary" data-aa-action="add-wl-chip">添加</button>
+                  </div>
                 </div>
-                <div id="aa-test-output" class="aa-test-scroll" style="margin-top:6px;"></div>
+                <div id="aa-wl-chips" class="aa-chip-box"></div>
               </div>
+
+              <div class="aa-row" style="justify-content:space-between;">
+                <div class="aa-row">
+                  <button type="button" class="aa-btn primary" data-aa-action="run-latest">${ic.sync} 重配最新回复</button>
+                  <button type="button" class="aa-btn danger" data-aa-action="revert">${ic.undo} 撤回上次替换</button>
+                </div>
+                <div class="aa-row" style="flex:1;min-width:240px;justify-content:flex-end;">
+                  <input id="aa-test-input" class="aa-input" style="flex:1;min-width:150px;max-width:340px;padding:6px 10px;" type="text" placeholder="快速试跑：贴一句正文按回车..." />
+                  <button type="button" class="aa-btn" data-aa-action="test">${ic.play} 试跑</button>
+                </div>
+              </div>
+              <div id="aa-test-output" class="aa-test-scroll" style="display:none;"></div>
             </div>
 
             <div class="aa-gen-logs">
-              <div class="aa-row" style="justify-content:space-between;margin-bottom:6px;flex-shrink:0;">
-                <span style="font-size:13px;font-weight:600;">精准替换记录（点楼层完全展开每一处 原词 → 新词，支持一键加白名单）</span>
-                <div class="aa-row">
+              <div class="aa-row" style="justify-content:space-between;margin-bottom:8px;flex-shrink:0;">
+                <span class="aa-sec-title">精准替换记录 <span class="aa-muted" style="font-weight:400;">（点击楼层展开每一处改前/改后对比）</span></span>
+                <div class="aa-row" style="gap:6px;">
                   <button type="button" class="aa-btn sm" data-aa-action="expand-all-logs">全部展开</button>
                   <button type="button" class="aa-btn sm" data-aa-action="collapse-all-logs">全部收起</button>
                 </div>
@@ -2565,32 +2660,32 @@ export function initTavernHelper(customEnv = null) {
 
           <div class="aa-sec" data-aa-sec="mistake">
             <div class="aa-item">
-              <div class="aa-row" style="justify-content:space-between;margin-bottom:8px;">
-                <span style="font-size:13px;font-weight:600;">1. 正文抓可疑词 &amp; 原句反推</span>
-                <button type="button" class="aa-btn sm" data-aa-action="load-latest-mistake">一键载入最新 AI 楼层</button>
+              <div class="aa-row" style="justify-content:space-between;margin-bottom:10px;">
+                <span class="aa-sec-title"><span class="aa-step-num">1</span> 正文对比与原句反推</span>
+                <button type="button" class="aa-btn sm primary" data-aa-action="load-latest-mistake">${ic.sync} 一键载入最新 AI 楼层</button>
               </div>
               <div class="aa-grid-2">
                 <div>
-                  <div class="aa-muted" style="margin-bottom:3px;">被误杀后的正文：</div>
+                  <div class="aa-muted" style="margin-bottom:4px;">当前正文（含误杀或叠字）：</div>
                   <textarea id="aa-mk-mistaken" class="aa-textarea" rows="4" placeholder="贴入含误杀的正文，或点右上角载入最新 AI 楼层..."></textarea>
                 </div>
                 <div>
-                  <div class="aa-muted" style="margin-bottom:3px;">修正后的期望正文（点下方高亮词选原句，或手改）：</div>
-                  <textarea id="aa-mk-expected" class="aa-textarea" rows="4" placeholder="先扫描正文点击高亮词，或直接在这里改回正确词..."></textarea>
+                  <div class="aa-muted" style="margin-bottom:4px;">期望正文（点下方红绿块还原，或直接手改）：</div>
+                  <textarea id="aa-mk-expected" class="aa-textarea" rows="4" placeholder="在下方点选原词还原，或直接把这里改对..."></textarea>
                 </div>
               </div>
-              <div class="aa-row" style="margin-top:8px;">
-                <button type="button" class="aa-btn" data-aa-action="scan-mistake">扫描正文并提示可能原句</button>
-                <button type="button" class="aa-btn primary" data-aa-action="analyze-mistake">分析差异并生成防误杀补丁</button>
+              <div class="aa-row" style="margin-top:10px;">
+                <button type="button" class="aa-btn primary" data-aa-action="analyze-mistake">${ic.wand} 分析差异并生成防误杀方案</button>
+                <button type="button" class="aa-btn" data-aa-action="scan-mistake">刷新对比 / 扫描可疑词</button>
                 <button type="button" class="aa-btn sm" data-aa-action="toggle-mistake-view" id="aa-mk-view-toggle" style="display:none;">切换视图</button>
               </div>
-              <div id="aa-mk-preview-bar" class="aa-muted" style="margin-top:6px;font-size:11px;"></div>
-              <div id="aa-mk-preview" class="aa-subbox aa-muted aa-diff-view">等待输入正文并点击「一键载入最新 AI 楼层」或「扫描正文」...</div>
+              <div id="aa-mk-preview-bar" class="aa-muted" style="margin-top:8px;font-size:11.5px;"></div>
+              <div id="aa-mk-preview" class="aa-subbox aa-muted aa-diff-view">点击右上角「一键载入最新 AI 楼层」即可直接看到 Git 风格红绿对比...</div>
               <div id="aa-mk-candidates" class="aa-subbox" style="display:none;"></div>
             </div>
             <div class="aa-item">
-              <div style="font-size:13px;font-weight:600;margin-bottom:6px;">2. 溯源结果与一键修复（自动记入单条规则历史栈）</div>
-              <div id="aa-mk-analysis" class="aa-muted">修正右侧期望正文后，点击「分析差异并生成防误杀补丁」。</div>
+              <div class="aa-sec-title" style="margin-bottom:8px;"><span class="aa-step-num">2</span> 智能修复方案（修改内置规则自动留存历史）</div>
+              <div id="aa-mk-analysis" class="aa-muted">在右侧框把期望正文改对后，点击「分析差异并生成防误杀方案」。</div>
             </div>
           </div>
 
@@ -2612,22 +2707,23 @@ export function initTavernHelper(customEnv = null) {
           </div>
 
           <div class="aa-sec" data-aa-sec="custom">
-            <div class="aa-item" style="background:#131b24;margin-bottom:12px;">
-              <div style="font-size:13px;font-weight:600;margin-bottom:8px;" id="aa-custom-form-title">新增自定义规则</div>
+            <div class="aa-item" style="margin-bottom:12px;">
+              <div class="aa-sec-title" style="margin-bottom:10px;" id="aa-custom-form-title">新增自定义规则</div>
               <div class="aa-grid-2" style="margin-bottom:8px;">
                 <div>
-                  <div class="aa-muted" style="margin-bottom:3px;">匹配词或正则（如 <code>九转金丹</code> 或 <code>/炼丹炉|丹炉/g</code>）</div>
-                  <input id="aa-cf-find" class="aa-input" type="text" placeholder="必填" />
+                  <div class="aa-muted" style="margin-bottom:4px;">匹配词或正则（如 <code>九转金丹</code> 或 <code>/炼丹炉|丹炉/g</code>）</div>
+                  <input id="aa-cf-find" class="aa-input mono" type="text" placeholder="必填" />
                 </div>
                 <div>
-                  <div class="aa-muted" style="margin-bottom:3px;">替换词（留空表示删除）</div>
+                  <div class="aa-muted" style="margin-bottom:4px;">替换词（留空表示删除该词）</div>
                   <input id="aa-cf-replace" class="aa-input" type="text" placeholder="例：高阶魔药" />
                 </div>
               </div>
-              <div class="aa-row" style="margin-bottom:8px;">
+              <div class="aa-row" style="margin-bottom:10px;">
                 <input id="aa-cf-name" class="aa-input" style="flex:1;min-width:160px;" type="text" placeholder="规则名称（可选，留空自动生成）" />
-                <label style="display:flex;gap:5px;align-items:center;font-size:12px;cursor:pointer;">
-                  <input type="checkbox" id="aa-cf-regex" /> 正则模式
+                <label class="aa-switch-card" style="padding:5px 10px;">
+                  <span class="aa-switch-label">正则模式</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-cf-regex" /><span class="aa-slider"></span></span>
                 </label>
               </div>
               <div class="aa-row">
@@ -2641,38 +2737,38 @@ export function initTavernHelper(customEnv = null) {
 
           <div class="aa-sec" data-aa-sec="io">
             <div class="aa-item">
-              <div style="font-size:13px;font-weight:600;margin-bottom:6px;">版本与规则库热更新（三段式版本规范 · 5 分钟缓存冷却）</div>
-              <div id="aa-update-summary" class="aa-muted" style="margin-bottom:8px;">当前脚本：${escHtml(SCRIPT_VERSION)} ｜ 正在后台静默检查远端版本与规则库...</div>
+              <div class="aa-sec-title" style="margin-bottom:8px;">版本与规则库热更新 <span class="aa-muted" style="font-weight:400;">（5 分钟冷却缓存）</span></div>
+              <div id="aa-update-summary" class="aa-muted" style="margin-bottom:10px;">当前脚本：${escHtml(SCRIPT_VERSION)} ｜ 正在后台静默检查远端版本与规则库...</div>
               <div class="aa-row">
-                <button type="button" class="aa-btn" data-aa-action="check-update">强制检查更新与规则差异</button>
+                <button type="button" class="aa-btn" data-aa-action="check-update">${ic.sync} 强制检查更新与规则差异</button>
                 <button type="button" class="aa-btn primary" data-aa-action="copy-update-import" id="aa-btn-copy-import" style="display:none;">复制新版 import 代码</button>
                 <button type="button" class="aa-btn" data-aa-action="hot-reload-update" id="aa-btn-hot-reload" style="display:none;">立即热加载新版（本次生效）</button>
                 <button type="button" class="aa-btn" data-aa-action="toggle-rule-diff" id="aa-btn-toggle-diff" style="display:none;">展开规则增删改明细</button>
               </div>
-              <div id="aa-update-hint" class="aa-muted" style="margin-top:6px;"></div>
+              <div id="aa-update-hint" class="aa-muted" style="margin-top:8px;"></div>
               <div id="aa-update-diff-box" class="aa-subbox" style="display:none;"></div>
             </div>
 
             <div class="aa-item">
-              <div style="font-size:13px;font-weight:600;margin-bottom:6px;">导出配置</div>
-              <div class="aa-muted" style="margin-bottom:8px;">包含：开关设置、白名单、内置规则禁用/修改与历史栈、全部自定义规则。</div>
+              <div class="aa-sec-title" style="margin-bottom:6px;">导出备份与分享</div>
+              <div class="aa-muted" style="margin-bottom:10px;">一键打包你的开关、白名单、内置规则改写/历史栈以及全部自定义规则。</div>
               <div class="aa-row">
                 <button type="button" class="aa-btn primary" data-aa-action="export-file">导出为 .json 文件</button>
-                <button type="button" class="aa-btn" data-aa-action="export-copy">复制配置 JSON 到剪贴板</button>
+                <button type="button" class="aa-btn" data-aa-action="export-copy">复制配置 JSON</button>
               </div>
             </div>
 
             <div class="aa-item">
-              <div style="font-size:13px;font-weight:600;margin-bottom:6px;">导入配置（先预览差异与冲突，再二次确认导入；兼容工作台分享补丁）</div>
+              <div class="aa-sec-title" style="margin-bottom:8px;">导入配置 <span class="aa-muted" style="font-weight:400;">（先逐条预览差异，再二次确认）</span></div>
               <div class="aa-row" style="margin-bottom:8px;">
                 <input type="file" id="aa-import-file" accept=".json" style="display:none;" />
-                <button type="button" class="aa-btn" data-aa-action="pick-import-file">选择 .json 文件加载</button>
+                <button type="button" class="aa-btn" data-aa-action="pick-import-file">选择 .json 文件</button>
                 <select id="aa-import-mode" class="aa-select" style="width:auto;">
                   <option value="merge">合并导入（保留现有白名单与自定义规则）</option>
                   <option value="replace">覆盖导入（完全替换为导入配置）</option>
                 </select>
               </div>
-              <textarea id="aa-import-text" class="aa-textarea" rows="5" placeholder="粘贴配置 JSON，或点上方按钮选择 .json 文件..."></textarea>
+              <textarea id="aa-import-text" class="aa-textarea mono" rows="4" placeholder="粘贴配置 JSON（同时兼容本地工作台分享补丁），或点上方按钮选择文件..."></textarea>
               <div class="aa-row" style="margin-top:8px;">
                 <button type="button" class="aa-btn" data-aa-action="import-preview">1. 预览导入差异</button>
                 <button type="button" class="aa-btn primary" data-aa-action="import-confirm" id="aa-import-confirm-btn" disabled>2. 二次确认并应用导入</button>
@@ -2681,11 +2777,11 @@ export function initTavernHelper(customEnv = null) {
               <div id="aa-import-preview-box" class="aa-subbox" style="display:none;"></div>
             </div>
 
-            <div class="aa-item" style="border-color:#53282e;">
-              <div style="font-size:13px;font-weight:600;margin-bottom:6px;color:#ffb4b0;">重置</div>
+            <div class="aa-item" style="border-color:rgba(248,113,113,0.28);">
+              <div class="aa-sec-title" style="margin-bottom:6px;color:#fca5a5;">恢复出厂默认</div>
               <div class="aa-row">
                 <button type="button" class="aa-btn danger" data-aa-action="reset-all" id="aa-reset-btn">恢复出厂默认设置</button>
-                <span class="aa-muted">两步确认防误触：将清空本地白名单、自定义规则与内置规则修改。</span>
+                <span class="aa-muted">两步确认防误触：将清空白名单、自定义规则与内置规则改写。</span>
               </div>
             </div>
           </div>
@@ -2693,13 +2789,44 @@ export function initTavernHelper(customEnv = null) {
       </div>
     `;
 
+    let savedPillTimer = null;
+    const flashSaved = () => {
+      const pill = overlay.querySelector('#aa-saved-pill');
+      if (!pill) return;
+      pill.classList.add('show');
+      if (savedPillTimer) clearTimeout(savedPillTimer);
+      savedPillTimer = setTimeout(() => {
+        if (pill && pill.isConnected) pill.classList.remove('show');
+      }, 1600);
+    };
+
+    const renderWhitelistChips = () => {
+      const box = overlay.querySelector('#aa-wl-chips');
+      if (!box) return;
+      if (config.whitelist.length === 0) {
+        box.innerHTML = '<span class="aa-muted" style="font-size:11.5px;">暂无白名单词（例如：午后茶会、同僚、角色专有名词）</span>';
+        return;
+      }
+      box.innerHTML = config.whitelist
+        .map(
+          w =>
+            `<span class="aa-chip">${escHtml(w)}<button type="button" class="aa-chip-x" data-aa-action="remove-wl-chip" data-aa-word="${escHtml(w)}" title="移除">×</button></span>`
+        )
+        .join('');
+    };
+
     const syncGeneralInputs = () => {
       overlay.querySelector('#aa-enabled').checked = config.enabled;
+      const ml = overlay.querySelector('#aa-master-label');
+      if (ml) {
+        ml.textContent = config.enabled ? '运行中' : '已暂停';
+        ml.style.color = config.enabled ? '#6ee7b7' : '#93a1b8';
+      }
       overlay.querySelector('#aa-protect').checked = config.protectCodeAndTags;
       overlay.querySelector('#aa-swipe').checked = config.handleSwipe;
       overlay.querySelector('#aa-think').checked = config.skipThinkBlock;
       overlay.querySelector('#aa-toast').checked = config.showToast;
-      overlay.querySelector('#aa-whitelist').value = config.whitelist.join('\n');
+      renderWhitelistChips();
     };
 
     const readGeneralDraft = () => ({
@@ -2709,11 +2836,23 @@ export function initTavernHelper(customEnv = null) {
       handleSwipe: Boolean(overlay.querySelector('#aa-swipe')?.checked),
       skipThinkBlock: Boolean(overlay.querySelector('#aa-think')?.checked),
       showToast: Boolean(overlay.querySelector('#aa-toast')?.checked),
-      whitelist: String(overlay.querySelector('#aa-whitelist')?.value || '')
-        .split(/\r?\n/)
-        .map(s => s.trim())
-        .filter(Boolean)
+      whitelist: [...config.whitelist]
     });
+
+    const addWhitelistWordsFromInput = () => {
+      const inp = overlay.querySelector('#aa-wl-input');
+      if (!inp) return;
+      const raw = String(inp.value || '').trim();
+      if (!raw) return;
+      const words = raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
+      if (words.length === 0) return;
+      const nextWl = Array.from(new Set([...config.whitelist, ...words]));
+      config = saveConfig({ ...readGeneralDraft(), whitelist: nextWl });
+      inp.value = '';
+      renderWhitelistChips();
+      renderHeaderAndTabs();
+      flashSaved();
+    };
 
     const renderHeaderAndTabs = () => {
       const disabledCount = config.disabledRules.length;
@@ -2721,7 +2860,7 @@ export function initTavernHelper(customEnv = null) {
       const enabledBuiltin = RULE_COUNT - disabledCount;
       const enabledCustom = config.customRules.filter(r => r.enabled).length;
       overlay.querySelector('#aa-summary-badge').textContent =
-        `${SCRIPT_VERSION} ｜ 生效 ${enabledBuiltin + enabledCustom} 条（内置 ${enabledBuiltin}/${RULE_COUNT} ｜ 自定义 ${enabledCustom} ｜ 改写 ${overrideCount}）`;
+        `${config.enabled ? '生效中' : '已暂停'} · 共 ${enabledBuiltin + enabledCustom} 条（内置 ${enabledBuiltin}/${RULE_COUNT} · 自定义 ${enabledCustom} · 改写 ${overrideCount} · 白名单 ${config.whitelist.length}）`;
       overlay.querySelector('#aa-tab-builtin-cnt').textContent = String(RULE_COUNT);
       overlay.querySelector('#aa-tab-custom-cnt').textContent = String(config.customRules.length);
 
@@ -2773,7 +2912,7 @@ export function initTavernHelper(customEnv = null) {
       const box = overlay.querySelector('#aa-history');
       if (!box) return;
       if (historyList.length === 0) {
-        box.innerHTML = '<div class="aa-muted">本次会话尚无替换记录。AI 回复或手动重配后，这里会完整展示每一处 原词 → 新词。</div>';
+        box.innerHTML = '<div class="aa-empty">本次会话尚无替换记录 · AI 回复或点击「重配最新回复」后会在这里展示每一处红绿对比</div>';
         return;
       }
       box.innerHTML = historyList
@@ -2929,7 +3068,7 @@ export function initTavernHelper(customEnv = null) {
       const box = overlay.querySelector('#aa-custom-list');
       if (!box) return;
       if (config.customRules.length === 0) {
-        box.innerHTML = '<div class="aa-muted">尚未添加自定义规则。可在上方直接新增词条，或在「导入 / 导出 / 更新」导入他人分享的配置。</div>';
+        box.innerHTML = '<div class="aa-empty">尚未添加自定义规则 · 可在上方直接新增词条，或在「同步与备份」导入他人分享的配置</div>';
         return;
       }
       box.innerHTML = config.customRules
@@ -3139,6 +3278,29 @@ export function initTavernHelper(customEnv = null) {
     renderAll();
     runUpdateCheck(false);
 
+    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast'].forEach(sel => {
+      const el = overlay.querySelector(sel);
+      if (el) {
+        el.addEventListener('change', () => {
+          config = saveConfig(readGeneralDraft());
+          syncGeneralInputs();
+          renderHeaderAndTabs();
+          flashSaved();
+        });
+      }
+    });
+    overlay.querySelector('#aa-wl-input').addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addWhitelistWordsFromInput();
+      }
+    });
+    overlay.querySelector('#aa-test-input').addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        overlay.querySelector('[data-aa-action="test"]')?.click();
+      }
+    });
     overlay.querySelector('#aa-builtin-search').addEventListener('input', ev => {
       builtinSearch = ev.target.value || '';
       renderBuiltinList();
@@ -3205,9 +3367,25 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'add-wl-chip') {
+        addWhitelistWordsFromInput();
+        return;
+      }
+
+      if (action === 'remove-wl-chip') {
+        const word = String(btn.getAttribute('data-aa-word') || '');
+        const nextWl = config.whitelist.filter(w => w !== word);
+        config = saveConfig({ ...readGeneralDraft(), whitelist: nextWl });
+        renderWhitelistChips();
+        renderHeaderAndTabs();
+        flashSaved();
+        return;
+      }
+
       if (action === 'save-general') {
         config = saveConfig(readGeneralDraft());
         renderHeaderAndTabs();
+        flashSaved();
         notify('success', '常规设置与白名单已保存');
         return;
       }
@@ -3229,14 +3407,22 @@ export function initTavernHelper(customEnv = null) {
         const sample = String(overlay.querySelector('#aa-test-input')?.value || '');
         const outBox = overlay.querySelector('#aa-test-output');
         if (!outBox) return;
+        if (!sample.trim()) {
+          outBox.style.display = 'none';
+          outBox.innerHTML = '';
+          return;
+        }
         const draft = normalizeConfig(readGeneralDraft());
         const res = applyAntiArchaic(sample, { ...draft, enabled: true });
+        outBox.style.display = 'block';
         if (!res.changed) {
-          outBox.innerHTML = '<div class="aa-muted">未命中任何规则（原样保留）</div>';
+          outBox.innerHTML = '<div class="aa-subbox aa-muted" style="margin-top:0;">未命中任何规则（原样保留）</div>';
         } else {
           outBox.innerHTML = `
-            <div style="margin-bottom:6px;line-height:1.7;word-break:break-word;"><b>红绿对比：</b>${renderInlineDiffHtml(sample, res.text, false)}</div>
-            <div class="aa-subbox" style="margin-top:0;">${renderDetailsHtml(res.details)}</div>
+            <div class="aa-subbox" style="margin-top:0;">
+              <div style="margin-bottom:6px;line-height:1.7;word-break:break-word;"><b>红绿对比：</b>${renderInlineDiffHtml(sample, res.text, false)}</div>
+              ${renderDetailsHtml(res.details)}
+            </div>
           `;
         }
         return;
@@ -4017,18 +4203,24 @@ export function initTavernHelper(customEnv = null) {
     syncViewportBounds();
 
     const onVpChange = () => syncViewportBounds();
+    const onKeyDown = ev => {
+      if (ev.key === 'Escape') closePanel();
+    };
     if (uiWin) {
       uiWin.addEventListener('resize', onVpChange);
+      uiWin.addEventListener('keydown', onKeyDown);
       if (uiWin.visualViewport) {
         uiWin.visualViewport.addEventListener('resize', onVpChange);
         uiWin.visualViewport.addEventListener('scroll', onVpChange);
       }
     }
     panelCleanup = () => {
+      if (savedPillTimer) clearTimeout(savedPillTimer);
       for (const t of armedMap.values()) clearTimeout(t);
       armedMap.clear();
       if (uiWin) {
         uiWin.removeEventListener('resize', onVpChange);
+        uiWin.removeEventListener('keydown', onKeyDown);
         if (uiWin.visualViewport) {
           uiWin.visualViewport.removeEventListener('resize', onVpChange);
           uiWin.visualViewport.removeEventListener('scroll', onVpChange);
