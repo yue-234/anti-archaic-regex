@@ -14,6 +14,7 @@
 ## [Unreleased]
 
 ### 新增（酒馆助手单文件版）
+- **响应式与独立滚动 UI 优化**：修复酒馆助手面板在手机端视口偏移/顶栏裁切与被其他插件悬浮球遮挡问题（`z-index` 提至 `2147483000`、`visualViewport` 动态适配安全全屏、单行横滑标签栏与单列响应式表单）；PC 端将「常规 & 替换记录」与「内置规则」改为上半区固定、下方精准替换记录与规则列表独立滚动布局。
 - **零依赖单文件构建与一键导入壳**：新增 [tavern-helper/runtime.js](tavern-helper/runtime.js) 与 [build-tavern-helper.js](build-tavern-helper.js)，编译全部 293 条启用规则为单个 ESM 脚本 [dist/anti-archaic.js](dist/anti-archaic.js)，并同步生成可直接拖入酒馆助手的 [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json) 及 CDN 缓存刷新脚本 [tools/purge-cdn.mjs](tools/purge-cdn.mjs)；已与 [snapshot-rules.js](snapshot-rules.js) 联动自动重建。
 - **精准可展开的替换明细记录**：替换引擎支持捕获组模板展开，并逐处精准记录 `原词 → 替换后结果`、所属规则与前后上下文；面板「常规 & 替换记录」支持单楼/全部完全展开查看，每条明细均提供一键 `+ 白名单` 与 `查看规则` 快捷跳转，Toast 提示直接列出实际替换词对。
 - **自动撤回重配最新 AI 楼层**：保留楼层原始正文基准（`rawOriginMap`），调整白名单、禁用或覆写规则后点击「立即重配最新 AI 楼层」会自动先回溯原文再按最新配置重算；若用户手动编辑过正文则不覆盖手改内容。

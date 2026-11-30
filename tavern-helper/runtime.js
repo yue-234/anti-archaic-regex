@@ -1450,13 +1450,20 @@ export async function checkForUpdates({
 
 function getUiDocument() {
   try {
-    if (typeof window !== 'undefined' && window.parent && window.parent.document && window.parent.document.body) {
+    if (typeof window !== 'undefined' && window.top && window.top.document && window.top.document.documentElement) {
+      return window.top.document;
+    }
+  } catch {
+    // 跨域回退
+  }
+  try {
+    if (typeof window !== 'undefined' && window.parent && window.parent.document && window.parent.document.documentElement) {
       return window.parent.document;
     }
   } catch {
     // 跨域回退
   }
-  if (typeof document !== 'undefined' && document.body) return document;
+  if (typeof document !== 'undefined' && (document.documentElement || document.body)) return document;
   return null;
 }
 
@@ -1766,7 +1773,17 @@ export function initTavernHelper(customEnv = null) {
     });
   }
 
+  let panelCleanup = null;
+
   function closePanel() {
+    if (panelCleanup) {
+      try {
+        panelCleanup();
+      } catch {
+        // ignore
+      }
+      panelCleanup = null;
+    }
     const doc = getUiDocument();
     if (!doc) return;
     const old = doc.getElementById(PANEL_ID);
@@ -1813,20 +1830,61 @@ export function initTavernHelper(customEnv = null) {
     const overlay = doc.createElement('div');
     overlay.id = PANEL_ID;
     overlay.style.cssText =
-      'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.68);display:flex;align-items:center;justify-content:center;padding:12px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#e6edf3;';
+      'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;bottom:0 !important;width:100vw !important;height:100dvh !important;margin:0 !important;transform:none !important;z-index:2147483000 !important;background:rgba(0,0,0,0.72) !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:12px !important;overflow:hidden !important;box-sizing:border-box !important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif !important;color:#e6edf3 !important;';
+
+    const uiWin = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    const syncViewportBounds = () => {
+      if (!overlay.isConnected || !uiWin) return;
+      const vv = uiWin.visualViewport;
+      const w = Math.round(vv ? vv.width : uiWin.innerWidth || 0);
+      const h = Math.round(vv ? vv.height : uiWin.innerHeight || 0);
+      const top = Math.round(vv ? vv.offsetTop : 0);
+      const left = Math.round(vv ? vv.offsetLeft : 0);
+      if (w > 0 && h > 0) {
+        overlay.style.setProperty('top', `${top}px`, 'important');
+        overlay.style.setProperty('left', `${left}px`, 'important');
+        overlay.style.setProperty('width', `${w}px`, 'important');
+        overlay.style.setProperty('height', `${h}px`, 'important');
+      }
+      const isMobile = w > 0 && w <= 720;
+      overlay.classList.toggle('aa-mobile', isMobile);
+      overlay.style.setProperty('padding', isMobile ? '0px' : '12px', 'important');
+      overlay.style.setProperty('align-items', isMobile ? 'stretch' : 'center', 'important');
+    };
 
     overlay.innerHTML = `
       <style>
         #${PANEL_ID} * { box-sizing: border-box; }
-        #${PANEL_ID} .aa-box { width:min(840px,100%); max-height:92vh; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.55); overflow:hidden; }
-        #${PANEL_ID} .aa-head { padding:12px 16px; border-bottom:1px solid #2a3644; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:#121820; }
-        #${PANEL_ID} .aa-tabs { display:flex; gap:6px; padding:10px 16px; border-bottom:1px solid #2a3644; flex-wrap:wrap; background:#141b22; }
-        #${PANEL_ID} .aa-tab { position:relative; background:#1d2630; color:#c9d1d9; border:1px solid #2a3644; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
+        #${PANEL_ID} .aa-box { width:min(900px,100%); height:min(88vh,840px); max-height:100%; margin:auto; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.55); overflow:hidden; }
+        #${PANEL_ID}.aa-mobile .aa-box { width:100% !important; height:100% !important; max-height:100% !important; margin:0 !important; border-radius:0 !important; border:none !important; }
+        #${PANEL_ID} .aa-head { flex-shrink:0; padding:12px 16px; border-bottom:1px solid #2a3644; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#121820; }
+        #${PANEL_ID}.aa-mobile .aa-head { padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top, 10px)); }
+        #${PANEL_ID} .aa-tabs { flex-shrink:0; display:flex; gap:6px; padding:10px 16px; border-bottom:1px solid #2a3644; flex-wrap:wrap; background:#141b22; }
+        #${PANEL_ID}.aa-mobile .aa-tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:8px 10px; scrollbar-width:none; }
+        #${PANEL_ID}.aa-mobile .aa-tabs::-webkit-scrollbar { display:none; }
+        #${PANEL_ID} .aa-tab { position:relative; flex-shrink:0; white-space:nowrap; background:#1d2630; color:#c9d1d9; border:1px solid #2a3644; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
+        #${PANEL_ID}.aa-mobile .aa-tab { padding:6px 10px; font-size:12px; }
         #${PANEL_ID} .aa-tab.active { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
         #${PANEL_ID} .aa-red-dot { position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141b22; display:none; }
-        #${PANEL_ID} .aa-body { padding:14px 16px; overflow:auto; flex:1; }
+        #${PANEL_ID} .aa-body { flex:1; min-height:0; padding:14px 16px; overflow:hidden; display:flex; flex-direction:column; }
+        #${PANEL_ID}.aa-mobile .aa-body { padding:10px 12px; padding-bottom:max(14px, env(safe-area-inset-bottom, 14px)); overflow-y:auto; -webkit-overflow-scrolling:touch; display:block; }
         #${PANEL_ID} .aa-sec { display:none; }
-        #${PANEL_ID} .aa-sec.active { display:block; }
+        #${PANEL_ID} .aa-sec.active { display:block; height:100%; overflow-y:auto; padding-right:2px; }
+        #${PANEL_ID} .aa-sec.aa-sec-split.active { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; padding-right:0; }
+        #${PANEL_ID}.aa-mobile .aa-sec.active, #${PANEL_ID}.aa-mobile .aa-sec.aa-sec-split.active { display:block; height:auto; overflow:visible; padding-right:0; }
+        #${PANEL_ID} .aa-gen-top { flex-shrink:0; }
+        #${PANEL_ID} .aa-gen-logs { flex:1; min-height:170px; display:flex; flex-direction:column; overflow:hidden; margin-top:10px; padding-top:10px; border-top:1px solid #2a3644; }
+        #${PANEL_ID}.aa-mobile .aa-gen-logs { display:block; overflow:visible; min-height:0; }
+        #${PANEL_ID} .aa-scroll-pane { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+        #${PANEL_ID}.aa-mobile .aa-scroll-pane { max-height:52vh; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-right:2px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar, #${PANEL_ID} .aa-sec::-webkit-scrollbar, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar { width:6px; height:6px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-sec::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-thumb { background:#334252; border-radius:999px; }
+        #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-track, #${PANEL_ID} .aa-sec::-webkit-scrollbar-track, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-track { background:#0d131a; }
+        #${PANEL_ID} .aa-test-scroll { max-height:130px; overflow-y:auto; overscroll-behavior:contain; }
+        #${PANEL_ID} .aa-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        #${PANEL_ID}.aa-mobile .aa-grid-2 { grid-template-columns:1fr; }
+        #${PANEL_ID} .aa-checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(195px,1fr)); gap:6px 10px; margin-bottom:8px; font-size:13px; }
+        #${PANEL_ID}.aa-mobile .aa-checks { grid-template-columns:1fr 1fr; font-size:12px; gap:6px; }
         #${PANEL_ID} .aa-btn { background:#1d2630; color:#e6edf3; border:1px solid #2a3644; border-radius:7px; padding:6px 11px; font-size:12px; cursor:pointer; }
         #${PANEL_ID} .aa-btn.primary { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
         #${PANEL_ID} .aa-btn.danger { background:#3d1f23; color:#ffb4b0; border-color:#6e2d34; }
@@ -1850,11 +1908,11 @@ export function initTavernHelper(customEnv = null) {
       </style>
       <div class="aa-box">
         <div class="aa-head">
-          <div>
-            <span style="font-size:15px;font-weight:600;">古法杀古风 · 酒馆助手版</span>
-            <span id="aa-summary-badge" class="aa-badge" style="margin-left:8px;"></span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
+            <span style="font-size:15px;font-weight:600;white-space:nowrap;">古法杀古风 · 酒馆助手版</span>
+            <span id="aa-summary-badge" class="aa-badge"></span>
           </div>
-          <button type="button" class="aa-btn sm" data-aa-action="close">✕ 关闭</button>
+          <button type="button" class="aa-btn sm" data-aa-action="close" style="flex-shrink:0;">✕ 关闭</button>
         </div>
 
         <div class="aa-tabs">
@@ -1866,44 +1924,46 @@ export function initTavernHelper(customEnv = null) {
         </div>
 
         <div class="aa-body">
-          <div class="aa-sec" data-aa-sec="general">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:10px;font-size:13px;">
-              <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-enabled" /> 启用自动杀古风</label>
-              <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-protect" /> 保护代码块与 HTML 标签</label>
-              <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-swipe" /> 切换 Swipe 自动处理</label>
-              <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-think" /> 跳过 &lt;think&gt; 思维链</label>
-              <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-toast" /> 替换后弹出轻提示</label>
-            </div>
-
-            <div style="margin-bottom:10px;">
-              <div class="aa-muted" style="margin-bottom:4px;">白名单（每行一个词，命中的角色名或专有名词原样保护不被误杀）：</div>
-              <textarea id="aa-whitelist" class="aa-textarea" rows="3" placeholder="例如：&#10;同僚&#10;药膏"></textarea>
-            </div>
-
-            <div class="aa-row" style="margin-bottom:12px;">
-              <button type="button" class="aa-btn primary" data-aa-action="save-general">保存常规设置</button>
-              <button type="button" class="aa-btn" data-aa-action="run-latest">立即重配最新 AI 楼层（自动撤回重跑）</button>
-              <button type="button" class="aa-btn danger" data-aa-action="revert">撤回上次替换</button>
-            </div>
-
-            <div class="aa-item">
-              <div class="aa-muted" style="margin-bottom:5px;">实时试跑（精准显示每一处 原词 → 新词 与所属规则）：</div>
-              <div class="aa-row">
-                <input id="aa-test-input" class="aa-input" style="flex:1;" type="text" placeholder="贴入一句正文测试替换效果..." />
-                <button type="button" class="aa-btn" data-aa-action="test">试跑</button>
+          <div class="aa-sec aa-sec-split" data-aa-sec="general">
+            <div class="aa-gen-top">
+              <div class="aa-checks">
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-enabled" /> 启用自动杀古风</label>
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-protect" /> 保护代码块与 HTML 标签</label>
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-swipe" /> 切换 Swipe 自动处理</label>
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-think" /> 跳过 &lt;think&gt; 思维链</label>
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="aa-toast" /> 替换后弹出轻提示</label>
               </div>
-              <div id="aa-test-output" style="margin-top:6px;"></div>
+
+              <div style="margin-bottom:8px;">
+                <div class="aa-muted" style="margin-bottom:3px;">白名单（每行一个词，命中的角色名或专有名词原样保护不被误杀）：</div>
+                <textarea id="aa-whitelist" class="aa-textarea" rows="2" placeholder="例如：&#10;同僚&#10;药膏"></textarea>
+              </div>
+
+              <div class="aa-row" style="margin-bottom:8px;">
+                <button type="button" class="aa-btn primary" data-aa-action="save-general">保存常规设置</button>
+                <button type="button" class="aa-btn" data-aa-action="run-latest">立即重配最新 AI 楼层（自动撤回重跑）</button>
+                <button type="button" class="aa-btn danger" data-aa-action="revert">撤回上次替换</button>
+              </div>
+
+              <div class="aa-item" style="margin-bottom:0;padding:8px 10px;">
+                <div class="aa-muted" style="margin-bottom:4px;">实时试跑（精准显示每一处 原词 → 新词 与所属规则）：</div>
+                <div class="aa-row">
+                  <input id="aa-test-input" class="aa-input" style="flex:1;min-width:140px;" type="text" placeholder="贴入一句正文测试替换效果..." />
+                  <button type="button" class="aa-btn" data-aa-action="test">试跑</button>
+                </div>
+                <div id="aa-test-output" class="aa-test-scroll" style="margin-top:6px;"></div>
+              </div>
             </div>
 
-            <div style="margin-top:10px;">
-              <div class="aa-row" style="justify-content:space-between;margin-bottom:6px;">
+            <div class="aa-gen-logs">
+              <div class="aa-row" style="justify-content:space-between;margin-bottom:6px;flex-shrink:0;">
                 <span style="font-size:13px;font-weight:600;">精准替换记录（点楼层完全展开每一处 原词 → 新词，支持一键加白名单）</span>
                 <div class="aa-row">
                   <button type="button" class="aa-btn sm" data-aa-action="expand-all-logs">全部展开</button>
                   <button type="button" class="aa-btn sm" data-aa-action="collapse-all-logs">全部收起</button>
                 </div>
               </div>
-              <div id="aa-history"></div>
+              <div id="aa-history" class="aa-scroll-pane"></div>
             </div>
           </div>
 
@@ -1913,7 +1973,7 @@ export function initTavernHelper(customEnv = null) {
                 <span style="font-size:13px;font-weight:600;">1. 正文抓可疑词 &amp; 原句反推</span>
                 <button type="button" class="aa-btn sm" data-aa-action="load-latest-mistake">一键载入最新 AI 楼层</button>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="aa-grid-2">
                 <div>
                   <div class="aa-muted" style="margin-bottom:3px;">被误杀后的正文：</div>
                   <textarea id="aa-mk-mistaken" class="aa-textarea" rows="4" placeholder="贴入含误杀的正文，或点右上角载入最新 AI 楼层..."></textarea>
@@ -1936,25 +1996,27 @@ export function initTavernHelper(customEnv = null) {
             </div>
           </div>
 
-          <div class="aa-sec" data-aa-sec="builtin">
-            <div class="aa-row" style="margin-bottom:10px;">
-              <input id="aa-builtin-search" class="aa-input" style="flex:1;min-width:180px;" type="text" placeholder="搜索规则名、正则或替换词..." />
-              <select id="aa-builtin-filter" class="aa-select" style="width:auto;">
-                <option value="all">全部内置规则</option>
-                <option value="enabled">仅看已启用</option>
-                <option value="disabled">仅看已禁用</option>
-                <option value="modified">仅看已修改</option>
-                <option value="has-history">仅看有修改历史</option>
-              </select>
+          <div class="aa-sec aa-sec-split" data-aa-sec="builtin">
+            <div style="flex-shrink:0;">
+              <div class="aa-row" style="margin-bottom:8px;">
+                <input id="aa-builtin-search" class="aa-input" style="flex:1;min-width:160px;" type="text" placeholder="搜索规则名、正则或替换词..." />
+                <select id="aa-builtin-filter" class="aa-select" style="width:auto;">
+                  <option value="all">全部内置规则</option>
+                  <option value="enabled">仅看已启用</option>
+                  <option value="disabled">仅看已禁用</option>
+                  <option value="modified">仅看已修改</option>
+                  <option value="has-history">仅看有修改历史</option>
+                </select>
+              </div>
+              <div id="aa-builtin-stats" class="aa-muted" style="margin-bottom:6px;"></div>
             </div>
-            <div id="aa-builtin-stats" class="aa-muted" style="margin-bottom:8px;"></div>
-            <div id="aa-builtin-list"></div>
+            <div id="aa-builtin-list" class="aa-scroll-pane"></div>
           </div>
 
           <div class="aa-sec" data-aa-sec="custom">
             <div class="aa-item" style="background:#131b24;margin-bottom:12px;">
               <div style="font-size:13px;font-weight:600;margin-bottom:8px;" id="aa-custom-form-title">新增自定义规则</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+              <div class="aa-grid-2" style="margin-bottom:8px;">
                 <div>
                   <div class="aa-muted" style="margin-bottom:3px;">匹配词或正则（如 <code>九转金丹</code> 或 <code>/炼丹炉|丹炉/g</code>）</div>
                   <input id="aa-cf-find" class="aa-input" type="text" placeholder="必填" />
@@ -2965,7 +3027,29 @@ export function initTavernHelper(customEnv = null) {
       }
     });
 
-    doc.body.appendChild(overlay);
+    const mountRoot = doc.documentElement || doc.body;
+    mountRoot.appendChild(overlay);
+    syncViewportBounds();
+
+    const onVpChange = () => syncViewportBounds();
+    if (uiWin) {
+      uiWin.addEventListener('resize', onVpChange);
+      if (uiWin.visualViewport) {
+        uiWin.visualViewport.addEventListener('resize', onVpChange);
+        uiWin.visualViewport.addEventListener('scroll', onVpChange);
+      }
+    }
+    panelCleanup = () => {
+      for (const t of armedMap.values()) clearTimeout(t);
+      armedMap.clear();
+      if (uiWin) {
+        uiWin.removeEventListener('resize', onVpChange);
+        if (uiWin.visualViewport) {
+          uiWin.visualViewport.removeEventListener('resize', onVpChange);
+          uiWin.visualViewport.removeEventListener('scroll', onVpChange);
+        }
+      }
+    };
   }
 
   try {
