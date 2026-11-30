@@ -2000,7 +2000,7 @@ export function initTavernHelper(customEnv = null) {
     let editingBuiltinName = null;
     let expandedHistoryRule = null;
     let editingCustomId = null;
-    const expandedLogIds = new Set(historyList.length > 0 ? [historyList[0].messageId] : []);
+    const expandedLogIds = new Set();
     let expandedRuleDiff = false;
     let pendingImportPreview = null;
     let lastSuspects = [];
@@ -2054,7 +2054,7 @@ export function initTavernHelper(customEnv = null) {
     overlay.innerHTML = `
       <style>
         #${PANEL_ID} * { box-sizing: border-box; }
-        #${PANEL_ID} .aa-box { width:min(900px,100%); height:min(88vh,840px); max-height:100%; margin:auto; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.55); overflow:hidden; }
+        #${PANEL_ID} .aa-box { width:min(900px,100%); height:auto; max-height:min(88vh,840px); margin:auto; display:flex; flex-direction:column; background:#161d24; border:1px solid #2a3644; border-radius:12px; box-shadow:0 18px 46px rgba(0,0,0,0.55); overflow:hidden; }
         #${PANEL_ID}.aa-mobile .aa-box { width:100% !important; height:100% !important; max-height:100% !important; margin:0 !important; border-radius:0 !important; border:none !important; }
         #${PANEL_ID} .aa-head { flex-shrink:0; padding:12px 16px; border-bottom:1px solid #2a3644; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#121820; }
         #${PANEL_ID}.aa-mobile .aa-head { padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top, 10px)); }
@@ -2065,16 +2065,16 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID}.aa-mobile .aa-tab { padding:6px 10px; font-size:12px; }
         #${PANEL_ID} .aa-tab.active { background:#58a6ff; color:#081018; border-color:#58a6ff; font-weight:600; }
         #${PANEL_ID} .aa-red-dot { position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141b22; display:none; }
-        #${PANEL_ID} .aa-body { flex:1; min-height:0; padding:14px 16px; overflow:hidden; display:flex; flex-direction:column; }
+        #${PANEL_ID} .aa-body { flex:1 1 auto; min-height:0; padding:14px 16px; overflow:hidden; display:flex; flex-direction:column; }
         #${PANEL_ID}.aa-mobile .aa-body { padding:10px 12px; padding-bottom:max(14px, env(safe-area-inset-bottom, 14px)); overflow-y:auto; -webkit-overflow-scrolling:touch; display:block; }
         #${PANEL_ID} .aa-sec { display:none; }
-        #${PANEL_ID} .aa-sec.active { display:block; height:100%; overflow-y:auto; padding-right:2px; }
-        #${PANEL_ID} .aa-sec.aa-sec-split.active { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; padding-right:0; }
+        #${PANEL_ID} .aa-sec.active { display:block; flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:2px; }
+        #${PANEL_ID} .aa-sec.aa-sec-split.active { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow:hidden; padding-right:0; }
         #${PANEL_ID}.aa-mobile .aa-sec.active, #${PANEL_ID}.aa-mobile .aa-sec.aa-sec-split.active { display:block; height:auto; overflow:visible; padding-right:0; }
         #${PANEL_ID} .aa-gen-top { flex-shrink:0; }
-        #${PANEL_ID} .aa-gen-logs { flex:1; min-height:170px; display:flex; flex-direction:column; overflow:hidden; margin-top:10px; padding-top:10px; border-top:1px solid #2a3644; }
+        #${PANEL_ID} .aa-gen-logs { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden; margin-top:10px; padding-top:10px; border-top:1px solid #2a3644; }
         #${PANEL_ID}.aa-mobile .aa-gen-logs { display:block; overflow:visible; min-height:0; }
-        #${PANEL_ID} .aa-scroll-pane { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+        #${PANEL_ID} .aa-scroll-pane { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
         #${PANEL_ID}.aa-mobile .aa-scroll-pane { max-height:52vh; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-right:2px; }
         #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar, #${PANEL_ID} .aa-sec::-webkit-scrollbar, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar { width:6px; height:6px; }
         #${PANEL_ID} .aa-scroll-pane::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-sec::-webkit-scrollbar-thumb, #${PANEL_ID} .aa-test-scroll::-webkit-scrollbar-thumb { background:#334252; border-radius:999px; }
@@ -2731,8 +2731,7 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'run-latest') {
         config = saveConfig(readGeneralDraft());
-        const res = await processLatestAssistant();
-        if (res && res.messageId !== undefined) expandedLogIds.add(res.messageId);
+        await processLatestAssistant();
         renderHistory();
         return;
       }
