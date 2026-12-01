@@ -11,7 +11,9 @@
 
 ---
 
-## [Unreleased]
+## [v1.2.3] - 2026-12-01
+
+> 维护更新（Patch）：内置正则规则集零变动。精简「本轮精准替换记录」仅展示最新 1 楼释放面板空间，并完成两轮全链路代码审查加固（修复内嵌源码热更新、禁止持久化 `raw.githubusercontent.com`、跨作用域防误改、实例级祖先链卸载监听及多楼层变量撤回防回弹）。
 
 ### 酒馆助手体验优化与全链路加固
 - **「本轮精准替换记录」精简为仅保留与展示最新 1 楼**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 将 `historyList` 改为仅存当前最新 1 回合（`MAX_HISTORY_RECORDS = 1`），移除面板中多余的「全部展开 / 全部收起」按钮，彻底释放底部空间并大幅降低 `sessionStorage` 序列化开销；同时后台楼层原文缓存（`rawOriginMap`）与撤回签名表（`revertedSignatures`）均严格限定最近 6 楼（`MAX_FLOOR_CACHE = 6`，不对外展示）并对旧会话超长快照自动裁剪。
