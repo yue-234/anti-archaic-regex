@@ -13,8 +13,17 @@
 
 ## [Unreleased]
 
-### 酒馆助手体验优化
-- **「本轮精准替换记录」精简为仅保留与展示最新 1 楼**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 将 `historyList` 改为仅存当前最新 1 回合（`MAX_HISTORY_RECORDS = 1`），移除面板中多余的「全部展开 / 全部收起」按钮，彻底释放底部空间并大幅降低 `sessionStorage` 序列化开销；同时后台楼层原文缓存（`rawOriginMap`）仍轻量保留最近 6 楼（`MAX_FLOOR_CACHE = 6`，不对外展示）以保障重配与原文回溯。
+### 酒馆助手体验优化与全链路加固
+- **「本轮精准替换记录」精简为仅保留与展示最新 1 楼**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 将 `historyList` 改为仅存当前最新 1 回合（`MAX_HISTORY_RECORDS = 1`），移除面板中多余的「全部展开 / 全部收起」按钮，彻底释放底部空间并大幅降低 `sessionStorage` 序列化开销；同时后台楼层原文缓存（`rawOriginMap`）与撤回签名表（`revertedSignatures`）均严格限定最近 6 楼（`MAX_FLOOR_CACHE = 6`，不对外展示）并对旧会话超长快照自动裁剪。
+- **热更新持久化与跨 iframe 防残留加固**：
+  - 修复内嵌完整源码版脚本因文件顶部注释包含 `@main` URL 导致 `rewriteScriptImportContent` 仅改写注释、无法真正升级内嵌源码及只读检测漏报的问题，支持 `detectOnly` 检测与完整源码替换；
+  - 新增 `pickPersistableModuleUrl`，禁止将 `raw.githubusercontent.com`（`text/plain` + `nosniff`）持久化写入宿主 ES Module `import` 或用于 CSP 回退加载，统一回退到 `jsDelivr` 地址；
+  - 将单例注册扩展至宿主页顶层/父级窗口，并将 `MutationObserver` 提升至宿主文档子树监听（检测到 iframe 卸载立即调用 `api.destroy()`），同时清理 `#aa-action-feedback` 定时器、`withTimeout` 悬空计时器及全部同 ID 残留遮罩；
+  - 加固 `persistScriptUpdate`、`rewriteAntiArchaicInScriptTrees`（环路保护、ID 失配兜底与 `destroyed` 守卫）以及热更新/固定宿主按钮的防双击与提示反馈。
+- **多楼层变量净化与撤回一致性修复**：
+  - `sanitizeVariablesNow` 在同楼层 MVU 已成功净化后跳过同楼层 `vars-message` 重复扫描，统一异步读取与多楼层锁覆盖，并在扫描多楼层时以 `mvu#<id>` / `msg#<id>` 标注明细来源；
+  - `revertLast` 锁定并刷新全部受影响楼层（包含仅变量修改及聊天变量兜底刷新），同时为 `clonePlainData` 补充防环深拷贝兜底；
+  - 清理已废弃面板分支与多余状态集合，缓存单次面板打开期间的旧宿主检测结果，并在 [test-scripts.js](test-scripts.js) 中补齐对应回归测试。
 
 ---
 

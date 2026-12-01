@@ -2497,9 +2497,22 @@ export function selectLatestTag(tags) {
 function makeAntiArchaicUrlRegex(repo = VERSION_REPO) {
   const escapedRepo = escapeRegExp(repo);
   return new RegExp(
-    `https:\\/\\/(?:(?:[a-z0-9-]+\\.)?jsdelivr\\.net\\/gh\\/${escapedRepo}@([^\\s'"\`;/?#]+)|raw\\.githubusercontent\\.com\\/${escapedRepo}\\/(?:refs\\/(?:tags|heads)\\/)?([^\\s'"\`;/?#]+))\\/dist\\/anti-archaic\\.js(?:\\?[^\\s'"\`;]*)?`,
+    `https:\\/\\/(?:(?:[a-z0-9-]+\\.)?jsdelivr\\.net\\/gh\\/${escapedRepo}@([^\\s'"\`;/?#]+)|raw\\.githubusercontent\\.com\\/${escapedRepo}\\/(?:refs\\/(?:tags|heads)\\/)?([^\\s'"\`;/?#]+))\\/dist\\/anti-archaic\\.js(?:\\?[^\\s'"\`;)\\]}#]*)?`,
     'gi'
   );
+}
+
+/**
+ * 筛选可安全写入宿主脚本 ES Module import 的地址（绝不把 text/plain + nosniff 的 raw.githubusercontent.com 持久化进脚本）。
+ */
+export function pickPersistableModuleUrl(verifiedUrl, fallbackUrl, targetRef = 'main', repo = VERSION_REPO) {
+  const isJsDelivr = u =>
+    typeof u === 'string' && /^https:\/\/(?:[a-z0-9-]+\.)?jsdelivr\.net\/gh\//i.test(u.trim());
+  const stripQuery = u => String(u || '').trim().replace(/\?.*$/, '');
+  if (isJsDelivr(verifiedUrl)) return stripQuery(verifiedUrl);
+  if (isJsDelivr(fallbackUrl)) return stripQuery(fallbackUrl);
+  const safeRef = String(targetRef || 'main').trim() || 'main';
+  return `https://gcore.jsdelivr.net/gh/${repo}@${safeRef}/dist/anti-archaic.js`;
 }
 
 /**
@@ -2508,7 +2521,7 @@ function makeAntiArchaicUrlRegex(repo = VERSION_REPO) {
 export function rewriteScriptImportContent(
   content,
   nextUrl,
-  { fullSource = null, onlyIfOlderThan = null, repo = VERSION_REPO } = {}
+  { fullSource = null, onlyIfOlderThan = null, detectOnly = false, repo = VERSION_REPO } = {}
 ) {
   if (typeof content !== 'string' || !content || typeof nextUrl !== 'string' || !nextUrl) {
     return { changed: false, content: String(content ?? ''), mode: 'none', previousRefs: [] };
@@ -2519,8 +2532,30 @@ export function rewriteScriptImportContent(
     return { changed: false, content, mode: 'none', previousRefs: [] };
   }
 
-  const urlRe = makeAntiArchaicUrlRegex(repo);
   const previousRefs = [];
+
+  // 优先识别完整内嵌源码，避免文件顶部说明注释里的 @main URL 劫持正则导致误判为 URL 模式
+  const inlineVerMatch = /\bexport\s+const\s+SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(content);
+  const isInlineBundle = Boolean(inlineVerMatch && content.includes('__ANTI_ARCHAIC_HELPER__'));
+  if (isInlineBundle) {
+    const curVerStr = inlineVerMatch[1];
+    if (curVerStr) previousRefs.push(curVerStr);
+    if (targetSemver) {
+      const curVer = parseSemver(curVerStr);
+      if (!curVer || compareSemver(curVer, targetSemver) >= 0) {
+        return { changed: false, content, mode: 'none', previousRefs };
+      }
+    }
+    if (detectOnly) {
+      return { changed: true, content, mode: 'inline', previousRefs };
+    }
+    if (typeof fullSource === 'string' && fullSource && content !== fullSource) {
+      return { changed: true, content: fullSource, mode: 'inline', previousRefs };
+    }
+    return { changed: false, content, mode: 'none', previousRefs };
+  }
+
+  const urlRe = makeAntiArchaicUrlRegex(repo);
   let matchedAnyUrl = false;
   let urlChanged = false;
 
@@ -2548,24 +2583,11 @@ export function rewriteScriptImportContent(
     };
   }
 
-  if (typeof fullSource === 'string' && fullSource && content.includes('__ANTI_ARCHAIC_HELPER__')) {
-    if (targetSemver) {
-      const m = /SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(content);
-      const curVer = m ? parseSemver(m[1]) : null;
-      if (!curVer || compareSemver(curVer, targetSemver) >= 0) {
-        return { changed: false, content, mode: 'none', previousRefs };
-      }
-    }
-    if (content !== fullSource) {
-      return { changed: true, content: fullSource, mode: 'inline', previousRefs };
-    }
-  }
-
   return { changed: false, content, mode: 'none', previousRefs };
 }
 
 /**
- * 递归查找并改写酒馆助手 ScriptTree 列表中的本脚本正文（支持文件夹嵌套与精确 ID 匹配）。
+ * 递归查找并改写酒馆助手 ScriptTree 列表中的本脚本正文（支持文件夹嵌套、环路保护与精确 ID + 兜底匹配）。
  */
 export function rewriteAntiArchaicInScriptTrees(
   trees,
@@ -2576,58 +2598,100 @@ export function rewriteAntiArchaicInScriptTrees(
     fallbackName = BUTTON_NAME,
     fullSource = null,
     onlyIfOlderThan = null,
+    detectOnly = false,
     repo = VERSION_REPO
   } = {}
 ) {
   if (!Array.isArray(trees) || !nextUrl) {
-    return { changed: false, trees: Array.isArray(trees) ? trees : [], updatedCount: 0, matchedIds: [] };
+    return { changed: false, trees: Array.isArray(trees) ? trees : [], updatedCount: 0, matchedIds: [], modes: [] };
   }
 
   const urlCheckRe = makeAntiArchaicUrlRegex(repo);
-  const hasOurMarker = txt => {
+  const hasOurUrl = txt => {
     urlCheckRe.lastIndex = 0;
-    return urlCheckRe.test(txt) || txt.includes('__ANTI_ARCHAIC_HELPER__');
+    return urlCheckRe.test(txt);
   };
+  const hasOurMarker = txt => hasOurUrl(txt) || txt.includes('__ANTI_ARCHAIC_HELPER__');
 
-  let changed = false;
-  let updatedCount = 0;
-  const matchedIds = [];
+  const runPass = exactIdOnly => {
+    let changed = false;
+    let updatedCount = 0;
+    let matchedNodes = 0;
+    const matchedIds = [];
+    const modes = [];
+    const visited = new WeakSet();
 
-  const walkWithMeta = list => {
-    let localChanged = false;
-    const nextList = list.map(node => {
-      if (!node || typeof node !== 'object') return node;
-      if (Array.isArray(node.scripts)) {
-        const sub = walkWithMeta(node.scripts);
-        if (!sub.changed) return node;
+    const walkWithMeta = list => {
+      if (!Array.isArray(list) || visited.has(list)) return { changed: false, list };
+      visited.add(list);
+      let localChanged = false;
+      const nextList = list.map(node => {
+        if (!node || typeof node !== 'object') return node;
+        if (Array.isArray(node.scripts)) {
+          if (visited.has(node)) return node;
+          visited.add(node);
+          const sub = walkWithMeta(node.scripts);
+          if (!sub.changed) return node;
+          localChanged = true;
+          return { ...node, scripts: sub.list };
+        }
+        if (typeof node.content !== 'string') return node;
+
+        const isMatch = exactIdOnly
+          ? node.id === scriptId
+          : node.id === fallbackId ||
+            (hasOurMarker(node.content) && (!fallbackName || node.name === fallbackName || hasOurUrl(node.content)));
+        if (!isMatch) return node;
+        matchedNodes++;
+
+        const rw = rewriteScriptImportContent(node.content, nextUrl, {
+          fullSource,
+          onlyIfOlderThan,
+          detectOnly,
+          repo
+        });
+        if (!rw.changed) return node;
         localChanged = true;
-        return { ...node, scripts: sub.list };
-      }
-      if (typeof node.content !== 'string') return node;
+        changed = true;
+        updatedCount++;
+        if (node.id) matchedIds.push(node.id);
+        if (rw.mode && rw.mode !== 'none' && !modes.includes(rw.mode)) modes.push(rw.mode);
+        return detectOnly ? node : { ...node, content: rw.content };
+      });
+      return { changed: localChanged, list: localChanged && !detectOnly ? nextList : list };
+    };
 
-      const isMatch = scriptId
-        ? node.id === scriptId
-        : node.id === fallbackId ||
-          (hasOurMarker(node.content) && (!fallbackName || node.name === fallbackName || makeAntiArchaicUrlRegex(repo).test(node.content)));
-      if (!isMatch) return node;
-
-      const rw = rewriteScriptImportContent(node.content, nextUrl, { fullSource, onlyIfOlderThan, repo });
-      if (!rw.changed) return node;
-      localChanged = true;
-      changed = true;
-      updatedCount++;
-      if (node.id) matchedIds.push(node.id);
-      return { ...node, content: rw.content };
-    });
-    return { changed: localChanged, list: localChanged ? nextList : list };
+    const walked = walkWithMeta(trees);
+    return {
+      changed,
+      trees: walked.changed && !detectOnly ? walked.list : trees,
+      updatedCount,
+      matchedIds,
+      modes,
+      matchedNodes
+    };
   };
 
-  const walked = walkWithMeta(trees);
+  if (scriptId) {
+    const exactRes = runPass(true);
+    if (exactRes.matchedNodes > 0) {
+      return {
+        changed: exactRes.changed,
+        trees: exactRes.trees,
+        updatedCount: exactRes.updatedCount,
+        matchedIds: exactRes.matchedIds,
+        modes: exactRes.modes
+      };
+    }
+  }
+
+  const fbRes = runPass(false);
   return {
-    changed,
-    trees: walked.changed ? walked.list : trees,
-    updatedCount,
-    matchedIds
+    changed: fbRes.changed,
+    trees: fbRes.trees,
+    updatedCount: fbRes.updatedCount,
+    matchedIds: fbRes.matchedIds,
+    modes: fbRes.modes
   };
 }
 
@@ -3098,18 +3162,39 @@ export function initTavernHelper(customEnv = null) {
   if (!env.hasTavernHelper) return null;
 
   const g = typeof globalThis !== 'undefined' ? globalThis : {};
-  if (!customEnv && g[GLOBAL_KEY] && typeof g[GLOBAL_KEY].destroy === 'function') {
+  let hostGlobal = null;
+  if (!customEnv && typeof window !== 'undefined') {
     try {
-      g[GLOBAL_KEY].destroy();
+      const topWin = window.top || window.parent;
+      if (topWin && topWin !== window && topWin.document) hostGlobal = topWin;
     } catch {
-      // ignore
+      try {
+        if (window.parent && window.parent !== window && window.parent.document) hostGlobal = window.parent;
+      } catch {
+        hostGlobal = null;
+      }
     }
   }
+  const destroyGlobalInstance = holder => {
+    if (holder && holder[GLOBAL_KEY] && typeof holder[GLOBAL_KEY].destroy === 'function') {
+      try {
+        holder[GLOBAL_KEY].destroy();
+      } catch {
+        // ignore
+      }
+    }
+  };
   if (!customEnv) {
+    destroyGlobalInstance(g);
+    if (hostGlobal && hostGlobal !== g) destroyGlobalInstance(hostGlobal);
     try {
       const staleDoc = getUiDocument();
-      const stalePanel = staleDoc && staleDoc.getElementById ? staleDoc.getElementById(PANEL_ID) : null;
-      if (stalePanel) stalePanel.remove();
+      if (staleDoc && typeof staleDoc.querySelectorAll === 'function') {
+        staleDoc.querySelectorAll(`#${PANEL_ID}`).forEach(el => el.remove());
+      } else if (staleDoc && typeof staleDoc.getElementById === 'function') {
+        const stalePanel = staleDoc.getElementById(PANEL_ID);
+        if (stalePanel) stalePanel.remove();
+      }
     } catch {
       // ignore
     }
@@ -3124,9 +3209,28 @@ export function initTavernHelper(customEnv = null) {
   const cleanups = [];
   let destroyed = false;
   let lastUpdateInfo = null;
+  let apiRef = null;
 
   const sessionStore = customEnv ? (customEnv.sessionStorage || null) : getSessionStorage();
   const useMemoryHandoff = !customEnv;
+
+  const deepCloneFallback = (val, seen = new WeakMap()) => {
+    if (val === null || val === undefined || typeof val !== 'object') return val;
+    if (seen.has(val)) return seen.get(val);
+    if (Array.isArray(val)) {
+      const out = [];
+      seen.set(val, out);
+      for (let i = 0; i < val.length; i++) out[i] = deepCloneFallback(val[i], seen);
+      return out;
+    }
+    if (!isPlainObjectOrArray(val)) return val;
+    const out = {};
+    seen.set(val, out);
+    for (const k of Object.keys(val)) {
+      out[k] = deepCloneFallback(val[k], seen);
+    }
+    return out;
+  };
 
   const clonePlainData = value => {
     if (value === null || value === undefined || typeof value !== 'object') return value;
@@ -3138,7 +3242,7 @@ export function initTavernHelper(customEnv = null) {
     try {
       return JSON.parse(JSON.stringify(value));
     } catch {
-      return value;
+      return deepCloneFallback(value);
     }
   };
 
@@ -3168,7 +3272,7 @@ export function initTavernHelper(customEnv = null) {
   };
 
   const isVarDetail = d =>
-    Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat)(?:[.\[(]|$)/.test(d.varPath));
+    Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat)(?:#\d+)?(?:[.\[(]|$)/.test(d.varPath));
 
   const buildSessionSnapshot = (limit = MAX_FLOOR_CACHE, includeVarBackups = true) => ({
     version: 1,
@@ -3273,7 +3377,7 @@ export function initTavernHelper(customEnv = null) {
       }
     }
     if (Array.isArray(snap.rawOrigins)) {
-      for (const item of snap.rawOrigins) {
+      for (const item of snap.rawOrigins.slice(-MAX_FLOOR_CACHE)) {
         if (
           Array.isArray(item) &&
           typeof item[0] === 'number' &&
@@ -3284,12 +3388,18 @@ export function initTavernHelper(customEnv = null) {
           rawOriginMap.set(item[0], { rawText: item[1].rawText, lastWrittenText: item[1].lastWrittenText });
         }
       }
+      while (rawOriginMap.size > MAX_FLOOR_CACHE) {
+        rawOriginMap.delete(rawOriginMap.keys().next().value);
+      }
     }
     if (Array.isArray(snap.reverted)) {
-      for (const item of snap.reverted) {
+      for (const item of snap.reverted.slice(-MAX_FLOOR_CACHE)) {
         if (Array.isArray(item) && typeof item[0] === 'number' && typeof item[1] === 'string') {
           revertedSignatures.set(item[0], item[1]);
         }
+      }
+      while (revertedSignatures.size > MAX_FLOOR_CACHE) {
+        revertedSignatures.delete(revertedSignatures.keys().next().value);
       }
     }
   };
@@ -3314,12 +3424,23 @@ export function initTavernHelper(customEnv = null) {
       rawOriginMap.set(messageId, { rawText: prev.rawText, lastWrittenText });
     } else {
       rawOriginMap.set(messageId, { rawText, lastWrittenText });
-      if (rawOriginMap.size > MAX_FLOOR_CACHE) {
+      while (rawOriginMap.size > MAX_FLOOR_CACHE) {
         const oldestKey = rawOriginMap.keys().next().value;
         rawOriginMap.delete(oldestKey);
       }
     }
     persistSessionState();
+  };
+
+  const trackRevertedSignature = (messageId, rawText) => {
+    if (revertedSignatures.has(messageId)) {
+      revertedSignatures.delete(messageId);
+    }
+    revertedSignatures.set(messageId, rawText);
+    while (revertedSignatures.size > MAX_FLOOR_CACHE) {
+      const oldestKey = revertedSignatures.keys().next().value;
+      revertedSignatures.delete(oldestKey);
+    }
   };
 
   const removeHistory = messageId => {
@@ -3535,12 +3656,19 @@ export function initTavernHelper(customEnv = null) {
       }
     }
     const targetId = await resolveTargetMessageId(messageId);
-    const lockKey = targetId >= 0 ? `vars:${targetId}` : (lastMsgId >= 0 ? `vars:${lastMsgId}` : 'vars:chat');
-    if (sanitizingKeys.has(lockKey)) {
+    const floorCandidates = [];
+    if (targetId >= 0) floorCandidates.push(targetId);
+    if (messageId === undefined && lastMsgId >= 0 && lastMsgId !== targetId) {
+      floorCandidates.push(lastMsgId);
+    }
+
+    const lockKeys = floorCandidates.map(id => `vars:${id}`);
+    if (hasVars || lockKeys.length === 0) lockKeys.push('vars:chat');
+    if (lockKeys.some(k => sanitizingKeys.has(k))) {
       return { changed: false, reason: 'reentrant', hitCount: 0, hits: [], details: [], backups: [] };
     }
 
-    sanitizingKeys.add(lockKey);
+    for (const k of lockKeys) sanitizingKeys.add(k);
     try {
       const engineCfg = { ...config, enabled: true };
       const backups = [];
@@ -3548,21 +3676,18 @@ export function initTavernHelper(customEnv = null) {
       const hitMap = new Map();
       const touchedMessageIds = new Set();
       let hitCount = 0;
-
-      const floorCandidates = [];
-      if (targetId >= 0) floorCandidates.push(targetId);
-      if (messageId === undefined && lastMsgId >= 0 && lastMsgId !== targetId) {
-        floorCandidates.push(lastMsgId);
-      }
+      const multiFloor = floorCandidates.length > 1;
 
       for (const fid of floorCandidates) {
+        const mvuPrefix = multiFloor ? `mvu#${fid}` : 'mvu';
+        const msgPrefix = multiFloor ? `msg#${fid}` : 'msg';
         let floorChangedByMvu = false;
         if (hasMvu) {
           try {
-            const prevMvu = mvuApi.getMvuData({ type: 'message', message_id: fid });
+            const prevMvu = await Promise.resolve(mvuApi.getMvuData({ type: 'message', message_id: fid }));
             if (prevMvu && typeof prevMvu === 'object') {
               const snapshot = clonePlainData(prevMvu);
-              const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: 'mvu' });
+              const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: mvuPrefix });
               if (res.changed) {
                 await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: fid }));
                 backups.push({ kind: 'mvu-message', messageId: fid, snapshot });
@@ -3579,12 +3704,12 @@ export function initTavernHelper(customEnv = null) {
         }
 
         let floorChangedByVars = false;
-        if (hasVars) {
+        if (!floorChangedByMvu && hasVars) {
           try {
-            const prevMsgVars = env.getVariables({ type: 'message', message_id: fid });
+            const prevMsgVars = await Promise.resolve(env.getVariables({ type: 'message', message_id: fid }));
             if (prevMsgVars && typeof prevMsgVars === 'object') {
               const snapshot = clonePlainData(prevMsgVars);
-              const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: 'msg' });
+              const res = sanitizeVariableTree(prevMsgVars, engineCfg, { pathPrefix: msgPrefix });
               if (res.changed) {
                 await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: fid }));
                 backups.push({ kind: 'vars-message', messageId: fid, snapshot });
@@ -3606,7 +3731,7 @@ export function initTavernHelper(customEnv = null) {
             const msgObj = Array.isArray(msgList) ? msgList[0] : null;
             if (msgObj && msgObj.data && typeof msgObj.data === 'object') {
               const snapshot = clonePlainData(msgObj.data);
-              const res = sanitizeVariableTree(msgObj.data, engineCfg, { pathPrefix: 'msg' });
+              const res = sanitizeVariableTree(msgObj.data, engineCfg, { pathPrefix: msgPrefix });
               if (res.changed) {
                 await Promise.resolve(env.setChatMessages([{ message_id: fid, data: res.data }], { refresh: 'none' }));
                 backups.push({ kind: 'chatmsg-data', messageId: fid, snapshot });
@@ -3624,7 +3749,7 @@ export function initTavernHelper(customEnv = null) {
 
       if (hasVars) {
         try {
-          const prevChatVars = env.getVariables({ type: 'chat' });
+          const prevChatVars = await Promise.resolve(env.getVariables({ type: 'chat' }));
           if (prevChatVars && typeof prevChatVars === 'object') {
             const snapshot = clonePlainData(prevChatVars);
             const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: 'chat' });
@@ -3673,7 +3798,7 @@ export function initTavernHelper(customEnv = null) {
 
       return result;
     } finally {
-      sanitizingKeys.delete(lockKey);
+      for (const k of lockKeys) sanitizingKeys.delete(k);
     }
   }
 
@@ -3717,7 +3842,7 @@ export function initTavernHelper(customEnv = null) {
           if (!res.changed) {
             restoredToRaw = true;
             clearTextHistory(messageId);
-            revertedSignatures.set(messageId, baseText);
+            trackRevertedSignature(messageId, baseText);
             persistSessionState();
           } else {
             revertedSignatures.delete(messageId);
@@ -3846,7 +3971,16 @@ export function initTavernHelper(customEnv = null) {
     const hasRawText = typeof last.rawText === 'string';
     const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
     const lockId = typeof last.messageId === 'number' && last.messageId >= 0 ? last.messageId : null;
-    if (lockId !== null) processingIds.add(lockId);
+    const affectedIds = new Set();
+    if (lockId !== null) affectedIds.add(lockId);
+    if (hasVarBackups) {
+      for (const b of last.varBackups) {
+        if (b && typeof b.messageId === 'number' && b.messageId >= 0) {
+          affectedIds.add(b.messageId);
+        }
+      }
+    }
+    for (const id of affectedIds) processingIds.add(id);
     try {
       if (hasVarBackups) {
         for (let i = last.varBackups.length - 1; i >= 0; i--) {
@@ -3864,16 +3998,35 @@ export function initTavernHelper(customEnv = null) {
         }
       }
       if (hasRawText && lockId !== null) {
-        revertedSignatures.set(lockId, last.rawText);
+        trackRevertedSignature(lockId, last.rawText);
         trackRawOrigin(lockId, last.rawText, last.rawText);
         await Promise.resolve(
           env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: 'affected' })
         );
-      } else if (hasVarBackups && lockId !== null) {
-        try {
-          await Promise.resolve(env.setChatMessages([{ message_id: lockId }], { refresh: 'affected' }));
-        } catch {
-          // ignore
+        const extraRefreshIds = [...affectedIds].filter(id => id !== lockId);
+        if (extraRefreshIds.length > 0 && typeof env.setChatMessages === 'function') {
+          try {
+            await Promise.resolve(
+              env.setChatMessages(extraRefreshIds.map(id => ({ message_id: id })), { refresh: 'affected' })
+            );
+          } catch {
+            // ignore
+          }
+        }
+      } else if (hasVarBackups && typeof env.setChatMessages === 'function') {
+        const refreshIds = [...affectedIds];
+        if (refreshIds.length === 0) {
+          const fallbackTarget = await resolveTargetMessageId();
+          if (fallbackTarget >= 0) refreshIds.push(fallbackTarget);
+        }
+        if (refreshIds.length > 0) {
+          try {
+            await Promise.resolve(
+              env.setChatMessages(refreshIds.map(id => ({ message_id: id })), { refresh: 'affected' })
+            );
+          } catch {
+            // ignore
+          }
         }
       }
       persistSessionState();
@@ -3887,7 +4040,7 @@ export function initTavernHelper(customEnv = null) {
       }
       return { reverted: true, messageId: last.messageId, varsReverted: hasVarBackups };
     } finally {
-      if (lockId !== null) processingIds.delete(lockId);
+      for (const id of affectedIds) processingIds.delete(id);
     }
   }
 
@@ -3979,48 +4132,38 @@ export function initTavernHelper(customEnv = null) {
     const canRead = typeof env.getScriptTrees === 'function';
     const canUpdateWith = typeof env.updateScriptTreesWith === 'function';
     const canReplace = typeof env.replaceScriptTrees === 'function';
-    if (!canUpdateWith && !(canRead && canReplace)) {
+    if (!canRead || (!canUpdateWith && !canReplace)) {
       return { supported: false, updated: false, scopes: [], reason: 'no-script-api' };
     }
 
-    const withTimeout = (promise, ms = 3500) =>
-      Promise.race([
+    const withTimeout = (promise, ms = 3500) => {
+      let timer = null;
+      return Promise.race([
         Promise.resolve(promise),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
-      ]);
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), ms);
+        })
+      ]).finally(() => {
+        if (timer !== null) clearTimeout(timer);
+      });
+    };
 
     const scriptId = resolveCurrentScriptId();
     const updatedScopes = [];
     for (const scope of ['global', 'character', 'preset']) {
+      if (destroyed) break;
       try {
-        if (canRead) {
-          const curTrees = await Promise.resolve(env.getScriptTrees({ type: scope }));
-          if (!Array.isArray(curTrees) || curTrees.length === 0) continue;
-          const previewRw = rewriteAntiArchaicInScriptTrees(curTrees, nextUrl, {
-            scriptId,
-            fullSource,
-            onlyIfOlderThan
-          });
-          if (!previewRw.changed) continue;
+        const curTrees = await Promise.resolve(env.getScriptTrees({ type: scope }));
+        if (!Array.isArray(curTrees) || curTrees.length === 0) continue;
+        const previewRw = rewriteAntiArchaicInScriptTrees(curTrees, nextUrl, {
+          scriptId,
+          fullSource,
+          onlyIfOlderThan
+        });
+        if (!previewRw.changed) continue;
 
-          if (canUpdateWith) {
-            await withTimeout(
-              env.updateScriptTreesWith(
-                latestTrees =>
-                  rewriteAntiArchaicInScriptTrees(latestTrees, nextUrl, {
-                    scriptId,
-                    fullSource,
-                    onlyIfOlderThan
-                  }).trees,
-                { type: scope }
-              )
-            );
-          } else {
-            await withTimeout(env.replaceScriptTrees(previewRw.trees, { type: scope }));
-          }
-          updatedScopes.push(scope);
-        } else if (canUpdateWith) {
-          let touched = false;
+        if (canUpdateWith) {
+          let didChange = false;
           await withTimeout(
             env.updateScriptTreesWith(
               latestTrees => {
@@ -4029,13 +4172,16 @@ export function initTavernHelper(customEnv = null) {
                   fullSource,
                   onlyIfOlderThan
                 });
-                if (rw.changed) touched = true;
+                if (rw.changed) didChange = true;
                 return rw.trees;
               },
               { type: scope }
             )
           );
-          if (touched) updatedScopes.push(scope);
+          if (didChange) updatedScopes.push(scope);
+        } else {
+          await withTimeout(env.replaceScriptTrees(previewRw.trees, { type: scope }));
+          updatedScopes.push(scope);
         }
       } catch {
         // 某些作用域（如未选中角色卡时的 character）不可用或超时，跳过继续尝试其他作用域
@@ -4065,7 +4211,8 @@ export function initTavernHelper(customEnv = null) {
         if (!Array.isArray(curTrees) || curTrees.length === 0) continue;
         const preview = rewriteAntiArchaicInScriptTrees(curTrees, canonicalSelfUrl, {
           scriptId,
-          onlyIfOlderThan: selfSemver.normalized
+          onlyIfOlderThan: selfSemver.normalized,
+          detectOnly: true
         });
         if (preview.changed) return true;
       } catch {
@@ -4103,8 +4250,9 @@ export function initTavernHelper(customEnv = null) {
     let editingBuiltinName = null;
     let expandedHistoryRule = null;
     let editingCustomId = null;
-    const expandedLogIds = new Set();
+    let expandedLogMessageId = null;
     let expandedRuleDiff = false;
+    let cachedOlderHost = null;
     let pendingImportPreview = null;
     let lastSuspects = [];
     let lastAnalysis = null;
@@ -4550,6 +4698,7 @@ export function initTavernHelper(customEnv = null) {
 
     let actionFeedbackTimer = null;
     const showActionFeedback = (tone, message) => {
+      if (!overlay || !overlay.isConnected) return;
       const box = overlay.querySelector('#aa-action-feedback');
       if (!box) return;
       const palette = {
@@ -4687,7 +4836,7 @@ export function initTavernHelper(customEnv = null) {
         box.innerHTML = '<div class="aa-empty">当前尚无本轮替换记录 · AI 回复或点击「重配最新回复」后会在这里展示最新 1 楼的红绿对比</div>';
         return;
       }
-      const isOpen = expandedLogIds.has(latest.messageId);
+      const isOpen = expandedLogMessageId === latest.messageId;
       const details = Array.isArray(latest.details) ? latest.details : [];
       const timeStr = new Date(latest.timestamp).toLocaleTimeString();
       const summaryPairs = formatPairsPreview(details, 6) || '无明细';
@@ -4905,13 +5054,21 @@ export function initTavernHelper(customEnv = null) {
         }
       }
       if (syncHostBtn) {
-        detectOlderHostScript()
-          .then(older => {
-            if (syncHostBtn.isConnected) {
-              syncHostBtn.style.display = older && (!info || !info.hasUpdate) ? '' : 'none';
-            }
-          })
-          .catch(() => {});
+        const applyOlderHostState = older => {
+          if (syncHostBtn.isConnected) {
+            syncHostBtn.style.display = older && (!info || !info.hasUpdate) ? '' : 'none';
+          }
+        };
+        if (typeof cachedOlderHost === 'boolean') {
+          applyOlderHostState(cachedOlderHost);
+        } else {
+          detectOlderHostScript()
+            .then(older => {
+              cachedOlderHost = older;
+              applyOlderHostState(older);
+            })
+            .catch(() => {});
+        }
       }
       if (diffBtn) {
         diffBtn.style.display = rd && rd.hasRuleChanges ? '' : 'none';
@@ -4945,6 +5102,7 @@ export function initTavernHelper(customEnv = null) {
 
     const runUpdateCheck = async (force = false) => {
       if (force) {
+        cachedOlderHost = null;
         const box = overlay.querySelector('#aa-update-summary');
         if (box) box.textContent = `当前脚本：${SCRIPT_VERSION} ｜ 正在强制检查远端版本与规则差异...`;
       }
@@ -5461,14 +5619,6 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
-      if (action === 'save-general') {
-        config = saveConfig(readGeneralDraft());
-        renderHeaderAndTabs();
-        flashSaved();
-        notify('success', '常规设置与白名单已保存');
-        return;
-      }
-
       if (action === 'run-latest') {
         config = saveConfig(readGeneralDraft());
         const r = await processLatestAssistant();
@@ -5545,20 +5695,7 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'toggle-log') {
         const mid = Number(btn.getAttribute('data-aa-mid'));
-        if (expandedLogIds.has(mid)) expandedLogIds.delete(mid);
-        else expandedLogIds.add(mid);
-        renderHistory();
-        return;
-      }
-
-      if (action === 'expand-all-logs') {
-        historyList.forEach(h => expandedLogIds.add(h.messageId));
-        renderHistory();
-        return;
-      }
-
-      if (action === 'collapse-all-logs') {
-        expandedLogIds.clear();
+        expandedLogMessageId = expandedLogMessageId === mid ? null : mid;
         renderHistory();
         return;
       }
@@ -6095,12 +6232,13 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'hot-reload-update') {
-        if (!lastUpdateInfo || !lastUpdateInfo.moduleUrl) return;
+        if (btn.disabled || !lastUpdateInfo || !lastUpdateInfo.moduleUrl) return;
         const targetRef = lastUpdateInfo.targetRef || 'main';
         if (parseSemver(targetRef) && compareSemver(targetRef, SCRIPT_VERSION) <= 0) {
           notify('warning', `目标版本 ${targetRef} 不高于当前版本 ${SCRIPT_VERSION}，已阻止降级热加载`);
           return;
         }
+        btn.disabled = true;
         try {
           // 先拉取源码做安全验身，杜绝 CDN 返回史前无版本缓存或旧版脚本
           const candidateUrls = Array.from(
@@ -6138,12 +6276,13 @@ export function initTavernHelper(customEnv = null) {
           }
 
           persistSessionState();
-          const cleanModuleUrl = String(verifiedUrl || lastUpdateInfo.moduleUrl || '').replace(/\?.*$/, '');
+          // 绝不把 raw.githubusercontent.com 持久化进 ES Module import，避免刷新后触发 MIME 拦截
+          const persistModuleUrl = pickPersistableModuleUrl(verifiedUrl, lastUpdateInfo.moduleUrl, targetRef, VERSION_REPO);
 
           // 先清理旧模态框，避免 updateScriptTreesWith 触发宿主立刻重建脚本 iframe 时在顶层页面留下死掉的全屏遮罩
           closePanel();
 
-          const persistRes = await persistScriptUpdate(cleanModuleUrl, { fullSource: verifiedCode });
+          const persistRes = await persistScriptUpdate(persistModuleUrl, { fullSource: verifiedCode });
           if (destroyed) {
             notify('success', `已更新并固定新版 @${targetRef}`);
             return;
@@ -6159,7 +6298,7 @@ export function initTavernHelper(customEnv = null) {
               await import(blobUrl);
               loaded = true;
             } catch {
-              // 宿主 CSP 限制 blob: import 时回退直接加载已通过验身的 URL
+              // 宿主 CSP 限制 blob: import 时回退直接加载 jsDelivr URL
             } finally {
               try {
                 URLApi.revokeObjectURL(blobUrl);
@@ -6169,9 +6308,10 @@ export function initTavernHelper(customEnv = null) {
             }
           }
           if (!loaded) {
-            await import(`${verifiedUrl}?t=${Date.now()}`);
+            const fallbackImportUrl = pickPersistableModuleUrl(verifiedUrl, lastUpdateInfo.moduleUrl, targetRef, VERSION_REPO);
+            await import(`${fallbackImportUrl}?t=${Date.now()}`);
           }
-          const nextApi = !customEnv ? g[GLOBAL_KEY] : null;
+          const nextApi = !customEnv ? (g[GLOBAL_KEY] || (hostGlobal ? hostGlobal[GLOBAL_KEY] : null)) : null;
           if (nextApi && nextApi !== api && typeof nextApi.openPanel === 'function') {
             nextApi.openPanel('io');
           }
@@ -6182,17 +6322,72 @@ export function initTavernHelper(customEnv = null) {
           }
         } catch (e) {
           notify('warning', `热加载失败：${e && e.message ? e.message : String(e)}`);
+        } finally {
+          if (btn.isConnected) btn.disabled = false;
         }
         return;
       }
 
       if (action === 'sync-host-script') {
+        if (btn.disabled) return;
         const selfSem = parseSemver(SCRIPT_VERSION);
         if (!selfSem) return;
+        btn.disabled = true;
         const canonicalSelfUrl = `https://gcore.jsdelivr.net/gh/${VERSION_REPO}@${selfSem.normalized}/dist/anti-archaic.js`;
-        closePanel();
-        const res = await persistScriptUpdate(canonicalSelfUrl, { onlyIfOlderThan: selfSem.normalized });
-        if (!destroyed) {
+        try {
+          // 若宿主保存的是内嵌完整源码，尝试拉取当前正式版源码一并替换；若为 URL 形式则直接改写 URL
+          let selfFullSource = null;
+          if (typeof env.getScriptTrees === 'function') {
+            const scriptId = resolveCurrentScriptId();
+            let needsInlineSource = false;
+            for (const scope of ['global', 'character', 'preset']) {
+              try {
+                const trees = await Promise.resolve(env.getScriptTrees({ type: scope }));
+                const preview = rewriteAntiArchaicInScriptTrees(trees, canonicalSelfUrl, {
+                  scriptId,
+                  onlyIfOlderThan: selfSem.normalized,
+                  detectOnly: true
+                });
+                if (preview.changed && preview.modes.includes('inline')) {
+                  needsInlineSource = true;
+                  break;
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (needsInlineSource) {
+              const fetchCandidates = [
+                canonicalSelfUrl,
+                `https://cdn.jsdelivr.net/gh/${VERSION_REPO}@${selfSem.normalized}/dist/anti-archaic.js`,
+                `https://raw.githubusercontent.com/${VERSION_REPO}/${selfSem.normalized}/dist/anti-archaic.js`
+              ];
+              for (const u of fetchCandidates) {
+                try {
+                  const r = await fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' });
+                  if (!r || !r.ok) continue;
+                  const txt = await r.text();
+                  const m = /\bexport\s+const\s+SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(txt);
+                  if (m && parseSemver(m[1])?.normalized === selfSem.normalized && txt.includes('__ANTI_ARCHAIC_HELPER__')) {
+                    selfFullSource = txt;
+                    break;
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
+
+          closePanel();
+          const res = await persistScriptUpdate(canonicalSelfUrl, {
+            fullSource: selfFullSource,
+            onlyIfOlderThan: selfSem.normalized
+          });
+          if (destroyed) {
+            notify('success', `已将宿主脚本固定为 ${selfSem.normalized}，刷新页面不再回退`);
+            return;
+          }
           openPanel('io');
           notify(
             res.updated ? 'success' : 'warning',
@@ -6200,6 +6395,8 @@ export function initTavernHelper(customEnv = null) {
               ? `已将宿主脚本固定为 ${selfSem.normalized}，刷新页面不再回退`
               : '未找到可自动更新的旧版脚本项，请复制加载代码手动替换'
           );
+        } finally {
+          if (btn.isConnected) btn.disabled = false;
         }
         return;
       }
@@ -6310,15 +6507,21 @@ export function initTavernHelper(customEnv = null) {
     let frameObserver = null;
     try {
       const frameEl = typeof window !== 'undefined' ? window.frameElement : null;
-      const frameWin = frameEl && frameEl.ownerDocument ? frameEl.ownerDocument.defaultView : null;
+      const frameDoc = frameEl ? frameEl.ownerDocument : null;
+      const frameWin = frameDoc ? frameDoc.defaultView : null;
       const ObsCtor = (uiWin && uiWin.MutationObserver) || (frameWin && frameWin.MutationObserver) || null;
-      if (frameEl && frameEl.parentNode && ObsCtor) {
+      const observeRoot = (frameDoc && (frameDoc.body || frameDoc.documentElement)) || (frameEl ? frameEl.parentNode : null);
+      if (frameEl && observeRoot && ObsCtor) {
         frameObserver = new ObsCtor(() => {
           if (!frameEl.isConnected) {
-            closePanel();
+            if (apiRef && typeof apiRef.destroy === 'function') {
+              apiRef.destroy();
+            } else {
+              closePanel();
+            }
           }
         });
-        frameObserver.observe(frameEl.parentNode, { childList: true });
+        frameObserver.observe(observeRoot, { childList: true, subtree: true });
       }
     } catch {
       frameObserver = null;
@@ -6332,7 +6535,14 @@ export function initTavernHelper(customEnv = null) {
         }
         frameObserver = null;
       }
-      if (savedPillTimer) clearTimeout(savedPillTimer);
+      if (savedPillTimer) {
+        clearTimeout(savedPillTimer);
+        savedPillTimer = null;
+      }
+      if (actionFeedbackTimer) {
+        clearTimeout(actionFeedbackTimer);
+        actionFeedbackTimer = null;
+      }
       for (const t of armedMap.values()) clearTimeout(t);
       armedMap.clear();
       if (uiWin) {
@@ -6410,8 +6620,23 @@ export function initTavernHelper(customEnv = null) {
           // ignore
         }
       }
+      if (!customEnv && g[GLOBAL_KEY] === api) {
+        try {
+          delete g[GLOBAL_KEY];
+        } catch {
+          // ignore
+        }
+      }
+      if (!customEnv && hostGlobal && hostGlobal[GLOBAL_KEY] === api) {
+        try {
+          delete hostGlobal[GLOBAL_KEY];
+        } catch {
+          // ignore
+        }
+      }
     }
   };
+  apiRef = api;
 
   if (!customEnv && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     const onFrameUnload = () => {
@@ -6435,6 +6660,13 @@ export function initTavernHelper(customEnv = null) {
 
   if (!customEnv) {
     g[GLOBAL_KEY] = api;
+    if (hostGlobal && hostGlobal !== g) {
+      try {
+        hostGlobal[GLOBAL_KEY] = api;
+      } catch {
+        // ignore
+      }
+    }
   }
   return api;
 }

@@ -1570,6 +1570,7 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   // 模拟 sanitizeVariables 关闭状态下直接单点 sanitizeVariablesNow：Mvu.getMvuData 返回空，但 ChatMessage.data 有跨 Realm 变量，且 latest 为 user 楼层
   let crossMsgData = vm.runInNewContext('({ 角色简介: "掌柜拿出玉佩" })');
   const fbListeners = new Map();
+  const fbRefreshLog = [];
   const fbMessages = [
     { message_id: 0, role: 'assistant', message: '开场。', data: crossMsgData },
     { message_id: 1, role: 'user', message: '用户发言', data: vm.runInNewContext('({ 用户备注: "同僚同行" })') }
@@ -1586,7 +1587,8 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
       const m = fbMessages.find(x => x.message_id === id);
       return m ? [{ ...m }] : [];
     },
-    setChatMessages: async updates => {
+    setChatMessages: async (updates, opts) => {
+      fbRefreshLog.push({ ids: updates.map(u => u.message_id), refresh: opts?.refresh || 'all' });
       for (const u of updates) {
         const m = fbMessages.find(x => x.message_id === u.message_id);
         if (m && u.data !== undefined) m.data = u.data;
@@ -1605,10 +1607,60 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   assert.strictEqual(fbRes.changed, true, '即使开关关闭且 Mvu 返回空，单点净化仍应净化楼层 data');
   assert.strictEqual(fbMessages[0].data.角色简介, '老板拿出吊坠');
   assert.strictEqual(fbMessages[1].data.用户备注, '同事同行');
+  assert.ok(fbRes.details.some(d => d.varPath.startsWith('msg#0.')), '多楼层变量明细应标注 #0 楼前缀');
+  assert.ok(fbRes.details.some(d => d.varPath.startsWith('msg#1.')), '多楼层变量明细应标注 #1 楼前缀');
+
+  fbRefreshLog.length = 0;
   const fbRev = await rtFb.revertLast();
   assert.strictEqual(fbRev.varsReverted, true);
   assert.strictEqual(fbMessages[0].data.角色简介, '掌柜拿出玉佩');
+  assert.strictEqual(fbMessages[1].data.用户备注, '同僚同行', '撤回时必须同时还原另一受影响楼层的变量');
+  const affectedRefreshes = fbRefreshLog.filter(x => x.refresh === 'affected').flatMap(x => x.ids);
+  assert.ok(affectedRefreshes.includes(0) && affectedRefreshes.includes(1), '多楼层变量撤回后，所有被还原的楼层都必须收到 affected 刷新');
   rtFb.destroy();
+
+  // 6. Mvu 与 getVariables({ type: 'message' }) 共享底层数据时不得重复命中/双计次，且老旧超长 sessionStorage 快照应自动裁剪至 6 条
+  const sharedFloorData = { stat_data: { 角色: { 说明: '掌柜递来玉佩' } } };
+  let varsMsgWriteCount = 0;
+  const legacySessionMap = new Map();
+  const legacyRawOrigins = Array.from({ length: 20 }, (_, i) => [i, { rawText: `老夫#${i}`, lastWrittenText: `我#${i}` }]);
+  const legacyReverted = Array.from({ length: 20 }, (_, i) => [i, `老夫#${i}`]);
+  legacySessionMap.set(
+    'anti_archaic_helper_session_v1',
+    JSON.stringify({ version: 1, savedAt: Date.now(), historyList: [], rawOrigins: legacyRawOrigins, reverted: legacyReverted })
+  );
+  const sharedEnv = {
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: id => [{ message_id: id, role: 'assistant', message: '正文。' }],
+    setChatMessages: async () => {},
+    getLastMessageId: () => 0,
+    Mvu: {
+      getMvuData: async () => sharedFloorData,
+      replaceMvuData: async next => {
+        Object.assign(sharedFloorData, next);
+      }
+    },
+    getVariables: async ({ type }) => (type === 'message' ? sharedFloorData : {}),
+    replaceVariables: async (next, { type }) => {
+      if (type === 'message') varsMsgWriteCount++;
+    },
+    sessionStorage: {
+      getItem: k => legacySessionMap.get(k) || null,
+      setItem: (k, v) => legacySessionMap.set(k, String(v))
+    },
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const rtShared = mod.initTavernHelper(sharedEnv);
+  const sharedRes = await rtShared.sanitizeVariablesNow({ messageId: 0 });
+  assert.strictEqual(sharedRes.changed, true);
+  assert.strictEqual(sharedRes.hitCount, 2, '同楼层 MVU 已处理后不应再用 vars-message 重复扫描双计次');
+  assert.strictEqual(varsMsgWriteCount, 0, '同楼层 MVU 已成功写回后不应再次调用 replaceVariables(message)');
+  rtShared.destroy();
+  const trimmedSnap = JSON.parse(legacySessionMap.get('anti_archaic_helper_session_v1'));
+  assert.ok(trimmedSnap.rawOrigins.length <= 6, `旧会话 rawOrigins 应裁剪至 <=6 条，实际 ${trimmedSnap.rawOrigins.length}`);
+  assert.ok(trimmedSnap.reverted.length <= 6, `旧会话 reverted 应裁剪至 <=6 条，实际 ${trimmedSnap.reverted.length}`);
 });
 
 test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈防刷新回退', async () => {
@@ -1643,15 +1695,46 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   const otherJs = `import 'https://gcore.jsdelivr.net/gh/someone/other-script@v1.0.0/index.js'`;
   assert.strictEqual(mod.rewriteScriptImportContent(otherJs, nextUrl).changed, false);
 
-  // 内嵌全量源码脚本也支持升级与版本拦截
-  const oldInline = `export const SCRIPT_VERSION = "v1.1.0";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
-  const newInline = `export const SCRIPT_VERSION = "v1.2.1";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
-  const rwInline = mod.rewriteScriptImportContent(oldInline, nextUrl, { fullSource: newInline, onlyIfOlderThan: 'v1.2.1' });
+  // 内嵌全量源码脚本（即使顶部注释包含 @main URL！）也必须识别为 inline 全量替换，而非只改顶部注释
+  const oldInlineWithDocComment = `/**\n * 用法：import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js';\n */\nexport const SCRIPT_VERSION = "v1.1.0";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
+  const newInline = `/**\n * 用法：import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js';\n */\nexport const SCRIPT_VERSION = "v1.2.1";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
+  const rwInline = mod.rewriteScriptImportContent(oldInlineWithDocComment, nextUrl, { fullSource: newInline, onlyIfOlderThan: 'v1.2.1' });
   assert.strictEqual(rwInline.changed, true);
-  assert.strictEqual(rwInline.mode, 'inline');
+  assert.strictEqual(rwInline.mode, 'inline', '带顶部注释 URL 的内嵌源码必须走 inline 全量更新');
   assert.strictEqual(rwInline.content, newInline);
+  // detectOnly 模式下无需 fullSource 即可检测出旧版内嵌源码，且不会误改注释
+  const detectInline = mod.rewriteScriptImportContent(oldInlineWithDocComment, nextUrl, { onlyIfOlderThan: 'v1.2.1', detectOnly: true });
+  assert.strictEqual(detectInline.changed, true);
+  assert.strictEqual(detectInline.mode, 'inline');
+  assert.strictEqual(detectInline.content, oldInlineWithDocComment);
+  // 缺少 fullSource 时，非 detectOnly 绝不能破坏内嵌源码注释
+  assert.strictEqual(mod.rewriteScriptImportContent(oldInlineWithDocComment, nextUrl, { onlyIfOlderThan: 'v1.2.1' }).changed, false);
 
-  // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹与精确 ID 匹配
+  // URL 边界保护：带 ?query 紧跟 ) / ] / # 时不得误吞右括号
+  const dynImport = `await import("https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js?v=1")`;
+  assert.strictEqual(mod.rewriteScriptImportContent(dynImport, nextUrl).content, `await import("${nextUrl}")`);
+  const bareParen = `load(https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js?t=9)`;
+  assert.strictEqual(mod.rewriteScriptImportContent(bareParen, nextUrl).content, `load(${nextUrl})`);
+
+  // raw.githubusercontent.com 绝不得被持久化进 ES Module import，必须回退到 jsDelivr
+  assert.strictEqual(
+    mod.pickPersistableModuleUrl(
+      'https://raw.githubusercontent.com/yue-234/anti-archaic-regex/v1.2.3/dist/anti-archaic.js',
+      'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js',
+      'v1.2.3'
+    ),
+    'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js'
+  );
+  assert.strictEqual(
+    mod.pickPersistableModuleUrl(
+      'https://raw.githubusercontent.com/yue-234/anti-archaic-regex/v1.2.3/dist/anti-archaic.js',
+      '',
+      'v1.2.3'
+    ),
+    'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js'
+  );
+
+  // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹、环路保护与精确 ID + 兜底匹配
   const sampleTrees = [
     {
       type: 'folder',
@@ -1668,6 +1751,13 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   assert.strictEqual(treeRes.updatedCount, 1);
   assert.strictEqual(treeRes.trees[0].scripts[0].content, `import 'https://example.com/a.js'`, '无关脚本必须原样保留');
   assert.strictEqual(treeRes.trees[0].scripts[1].content, `import '${nextUrl}'`);
+
+  // 当传入的 scriptId 在树中不存在时，自动回退按本仓库 URL/标记匹配且不因文件夹环路栈溢出
+  const cyclicFolder = { type: 'folder', id: 'cyc', name: '环路', scripts: [] };
+  cyclicFolder.scripts.push(cyclicFolder, { type: 'script', id: 'renamed-id', name: '副本', content: oldJs });
+  const fallbackTreeRes = mod.rewriteAntiArchaicInScriptTrees([cyclicFolder], nextUrl, { scriptId: 'non-existent-id' });
+  assert.strictEqual(fallbackTreeRes.changed, true);
+  assert.strictEqual(fallbackTreeRes.updatedCount, 1);
 
   // 3. 运行时 persistScriptUpdate：跳过抛错作用域（如未开角色卡的 character）、通过 updateScriptTreesWith 更新文件夹中的脚本
   // 起始使用 @main，确保无论当前构建处于正式 Tag 还是 +dev 态都不会先被启动自愈改写，行为完全确定
