@@ -801,10 +801,12 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.strictEqual(forced.changed, true);
   assert.strictEqual(messages[1].message, '老板笑着收起吊坠。');
 
-  // 4b. 模拟“加白名单后点击立即重配最新 AI 楼层”：自动先撤回原文再重新匹配
+  // 4b. 模拟“加白名单后点击立即重配最新 AI 楼层”：自动先撤回原文再重新匹配；且精准替换记录仅保留最新本轮（1 条）
   messages.push({ message_id: 2, role: 'assistant', message: '我的同僚笑着收起玉佩。' });
   await emit('MESSAGE_RECEIVED', 2);
   assert.strictEqual(messages[2].message, '我的同事笑着收起吊坠。');
+  assert.strictEqual(runtime.getHistory().length, 1, '精准替换记录应仅保留最新本轮，不堆积历史楼层');
+  assert.strictEqual(runtime.getHistory()[0].messageId, 2);
 
   // 将“同僚”加入白名单后重配：应恢复“同僚”，同时保留“吊坠”
   runtime.setConfig({ whitelist: ['同僚'] });

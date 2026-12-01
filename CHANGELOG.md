@@ -13,7 +13,8 @@
 
 ## [Unreleased]
 
-（暂无未发布变更）
+### 酒馆助手体验优化
+- **「本轮精准替换记录」精简为仅保留与展示最新 1 楼**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 将 `historyList` 改为仅存当前最新 1 回合（`MAX_HISTORY_RECORDS = 1`），移除面板中多余的「全部展开 / 全部收起」按钮，彻底释放底部空间并大幅降低 `sessionStorage` 序列化开销；同时后台楼层原文缓存（`rawOriginMap`）仍轻量保留最近 6 楼（`MAX_FLOOR_CACHE = 6`，不对外展示）以保障重配与原文回溯。
 
 ---
 

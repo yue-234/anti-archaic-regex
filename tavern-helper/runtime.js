@@ -39,7 +39,8 @@ const PANEL_ID = 'anti-archaic-helper-modal';
 const GLOBAL_KEY = '__ANTI_ARCHAIC_HELPER__';
 const WRAPPER_SCRIPT_ID = '8b2f6c1e-4a7d-4e92-9f31-5a6c8e1d4b09';
 const MAX_RULE_HISTORY = 20;
-const MAX_PERSISTED_RECORDS = 20;
+const MAX_HISTORY_RECORDS = 1;
+const MAX_FLOOR_CACHE = 6;
 
 const COMPILED_RULES = RAW_RULES.map(([file, name, source, flags, replaceString]) => ({
   file,
@@ -3169,12 +3170,12 @@ export function initTavernHelper(customEnv = null) {
   const isVarDetail = d =>
     Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat)(?:[.\[(]|$)/.test(d.varPath));
 
-  const buildSessionSnapshot = (limit = MAX_PERSISTED_RECORDS, includeVarBackups = true) => ({
+  const buildSessionSnapshot = (limit = MAX_FLOOR_CACHE, includeVarBackups = true) => ({
     version: 1,
     savedAt: Date.now(),
     historyList: historyList
       .filter(h => (typeof h.rawText === 'string' && typeof h.newText === 'string') || h.entryType === 'variables')
-      .slice(0, limit)
+      .slice(0, Math.min(limit, MAX_HISTORY_RECORDS))
       .map(h => {
         const snapEntry = {
           messageId: h.messageId,
@@ -3202,21 +3203,17 @@ export function initTavernHelper(customEnv = null) {
   const persistSessionState = () => {
     if (useMemoryHandoff) {
       try {
-        g[SESSION_HANDOFF_KEY] = buildSessionSnapshot(30, true);
+        g[SESSION_HANDOFF_KEY] = buildSessionSnapshot(MAX_FLOOR_CACHE, true);
       } catch {
         // ignore
       }
     }
     if (!sessionStore) return;
     const attempts = [
-      [MAX_PERSISTED_RECORDS, true],
-      [10, true],
-      [5, true],
-      [2, true],
+      [MAX_FLOOR_CACHE, true],
+      [3, true],
       [1, true],
-      [10, false],
-      [5, false],
-      [2, false],
+      [MAX_FLOOR_CACHE, false],
       [1, false]
     ];
     for (const [lim, withBackups] of attempts) {
@@ -3272,7 +3269,7 @@ export function initTavernHelper(customEnv = null) {
           varBackups: Array.isArray(h.varBackups) ? h.varBackups : [],
           timestamp: typeof h.timestamp === 'number' ? h.timestamp : Date.now()
         });
-        if (historyList.length >= 30) break;
+        if (historyList.length >= MAX_HISTORY_RECORDS) break;
       }
     }
     if (Array.isArray(snap.rawOrigins)) {
@@ -3317,7 +3314,7 @@ export function initTavernHelper(customEnv = null) {
       rawOriginMap.set(messageId, { rawText: prev.rawText, lastWrittenText });
     } else {
       rawOriginMap.set(messageId, { rawText, lastWrittenText });
-      if (rawOriginMap.size > 30) {
+      if (rawOriginMap.size > MAX_FLOOR_CACHE) {
         const oldestKey = rawOriginMap.keys().next().value;
         rawOriginMap.delete(oldestKey);
       }
@@ -3419,7 +3416,7 @@ export function initTavernHelper(customEnv = null) {
         timestamp: Date.now()
       });
     }
-    if (historyList.length > 30) historyList.length = 30;
+    if (historyList.length > MAX_HISTORY_RECORDS) historyList.length = MAX_HISTORY_RECORDS;
     persistSessionState();
   };
 
@@ -3460,7 +3457,7 @@ export function initTavernHelper(customEnv = null) {
         varBackups: Array.isArray(entry.varBackups) ? entry.varBackups : []
       });
     }
-    if (historyList.length > 30) historyList.length = 30;
+    if (historyList.length > MAX_HISTORY_RECORDS) historyList.length = MAX_HISTORY_RECORDS;
     persistSessionState();
   };
 
@@ -4395,11 +4392,7 @@ export function initTavernHelper(customEnv = null) {
 
             <div class="aa-gen-logs">
               <div class="aa-row" style="justify-content:space-between;margin-bottom:8px;flex-shrink:0;">
-                <span class="aa-sec-title">精准替换记录 <span class="aa-muted" style="font-weight:400;">（点击楼层展开每一处改前/改后对比）</span></span>
-                <div class="aa-row" style="gap:6px;">
-                  <button type="button" class="aa-btn sm" data-aa-action="expand-all-logs">全部展开</button>
-                  <button type="button" class="aa-btn sm" data-aa-action="collapse-all-logs">全部收起</button>
-                </div>
+                <span class="aa-sec-title">本轮精准替换记录 <span class="aa-muted" style="font-weight:400;">（仅展示最新 1 楼，点击展开每一处改前/改后对比）</span></span>
               </div>
               <div id="aa-history" class="aa-scroll-pane"></div>
             </div>
@@ -4689,35 +4682,32 @@ export function initTavernHelper(customEnv = null) {
     const renderHistory = () => {
       const box = overlay.querySelector('#aa-history');
       if (!box) return;
-      if (historyList.length === 0) {
-        box.innerHTML = '<div class="aa-empty">本次会话尚无替换记录 · AI 回复或点击「重配最新回复」后会在这里展示每一处红绿对比</div>';
+      const latest = historyList[0];
+      if (!latest) {
+        box.innerHTML = '<div class="aa-empty">当前尚无本轮替换记录 · AI 回复或点击「重配最新回复」后会在这里展示最新 1 楼的红绿对比</div>';
         return;
       }
-      box.innerHTML = historyList
-        .map(h => {
-          const isOpen = expandedLogIds.has(h.messageId);
-          const details = Array.isArray(h.details) ? h.details : [];
-          const timeStr = new Date(h.timestamp).toLocaleTimeString();
-          const summaryPairs = formatPairsPreview(details, 6) || '无明细';
-          const floorTitle = h.entryType === 'variables'
-            ? (h.messageId >= 0 ? `#${h.messageId} 楼 · 变量` : '聊天变量')
-            : `#${h.messageId} 楼`;
-          return `
-            <div class="aa-item" style="padding:8px 10px;">
-              <div class="aa-row" style="justify-content:space-between;cursor:pointer;" data-aa-action="toggle-log" data-aa-mid="${h.messageId}">
-                <div>
-                  <b>${escHtml(floorTitle)}</b>
-                  <span class="aa-badge ok" style="margin-left:4px;">共 ${h.hitCount} 处</span>
-                  <span class="aa-muted" style="margin-left:6px;">${escHtml(timeStr)}</span>
-                  ${!isOpen ? `<span class="aa-muted" style="margin-left:8px;">${escHtml(summaryPairs)}</span>` : ''}
-                </div>
-                <button type="button" class="aa-btn sm" data-aa-action="toggle-log" data-aa-mid="${h.messageId}">${isOpen ? '收起' : `展开全部 ${details.length} 处`}</button>
-              </div>
-              ${isOpen ? `<div style="margin-top:6px;">${renderDetailsHtml(details)}</div>` : ''}
+      const isOpen = expandedLogIds.has(latest.messageId);
+      const details = Array.isArray(latest.details) ? latest.details : [];
+      const timeStr = new Date(latest.timestamp).toLocaleTimeString();
+      const summaryPairs = formatPairsPreview(details, 6) || '无明细';
+      const floorTitle = latest.entryType === 'variables'
+        ? (latest.messageId >= 0 ? `#${latest.messageId} 楼 · 变量` : '聊天变量')
+        : `#${latest.messageId} 楼`;
+      box.innerHTML = `
+        <div class="aa-item" style="padding:8px 10px;margin-bottom:0;">
+          <div class="aa-row" style="justify-content:space-between;cursor:pointer;" data-aa-action="toggle-log" data-aa-mid="${latest.messageId}">
+            <div>
+              <b>${escHtml(floorTitle)}</b>
+              <span class="aa-badge ok" style="margin-left:4px;">共 ${latest.hitCount} 处</span>
+              <span class="aa-muted" style="margin-left:6px;">${escHtml(timeStr)}</span>
+              ${!isOpen ? `<span class="aa-muted" style="margin-left:8px;">${escHtml(summaryPairs)}</span>` : ''}
             </div>
-          `;
-        })
-        .join('');
+            <button type="button" class="aa-btn sm" data-aa-action="toggle-log" data-aa-mid="${latest.messageId}">${isOpen ? '收起' : `展开全部 ${details.length} 处`}</button>
+          </div>
+          ${isOpen ? `<div style="margin-top:6px;">${renderDetailsHtml(details)}</div>` : ''}
+        </div>
+      `;
     };
 
     const renderBuiltinList = () => {
