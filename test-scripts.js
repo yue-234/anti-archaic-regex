@@ -1609,6 +1609,116 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   rtFb.destroy();
 });
 
+test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈防刷新回退', async () => {
+  const { pathToFileURL } = require('url');
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+
+  const nextUrl = 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.1/dist/anti-archaic.js';
+
+  // 1. rewriteScriptImportContent 覆盖 jsDelivr / raw / main / inline / onlyIfOlderThan 防降级与放行 @main
+  const oldJs = `// 注释保留\nimport 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js';`;
+  const rw1 = mod.rewriteScriptImportContent(oldJs, nextUrl);
+  assert.strictEqual(rw1.changed, true);
+  assert.strictEqual(rw1.mode, 'url');
+  assert.deepStrictEqual(rw1.previousRefs, ['v1.1.0']);
+  assert.strictEqual(rw1.content, `// 注释保留\nimport '${nextUrl}';`);
+
+  const rawJs = `import "https://raw.githubusercontent.com/yue-234/anti-archaic-regex/refs/tags/v1.2.0/dist/anti-archaic.js"`;
+  const rwRaw = mod.rewriteScriptImportContent(rawJs, nextUrl, { onlyIfOlderThan: 'v1.2.1' });
+  assert.strictEqual(rwRaw.changed, true);
+  assert.strictEqual(rwRaw.content, `import "${nextUrl}"`);
+
+  // 启动自愈 mode (onlyIfOlderThan) 不得改写 @main、>= 目标版本号或无关脚本
+  const mainJs = `import 'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'`;
+  assert.strictEqual(mod.rewriteScriptImportContent(mainJs, nextUrl, { onlyIfOlderThan: 'v1.2.1' }).changed, false);
+  // 但用户手动点热更新按钮时（不传 onlyIfOlderThan），允许从 @main 切换/固定到指定目标版本
+  assert.strictEqual(mod.rewriteScriptImportContent(mainJs, nextUrl).changed, true);
+
+  const newerJs = `import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.3.0/dist/anti-archaic.js'`;
+  assert.strictEqual(mod.rewriteScriptImportContent(newerJs, nextUrl, { onlyIfOlderThan: 'v1.2.1' }).changed, false);
+
+  const otherJs = `import 'https://gcore.jsdelivr.net/gh/someone/other-script@v1.0.0/index.js'`;
+  assert.strictEqual(mod.rewriteScriptImportContent(otherJs, nextUrl).changed, false);
+
+  // 内嵌全量源码脚本也支持升级与版本拦截
+  const oldInline = `export const SCRIPT_VERSION = "v1.1.0";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
+  const newInline = `export const SCRIPT_VERSION = "v1.2.1";\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
+  const rwInline = mod.rewriteScriptImportContent(oldInline, nextUrl, { fullSource: newInline, onlyIfOlderThan: 'v1.2.1' });
+  assert.strictEqual(rwInline.changed, true);
+  assert.strictEqual(rwInline.mode, 'inline');
+  assert.strictEqual(rwInline.content, newInline);
+
+  // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹与精确 ID 匹配
+  const sampleTrees = [
+    {
+      type: 'folder',
+      id: 'folder-1',
+      name: '常用工具',
+      scripts: [
+        { type: 'script', id: 'other-id', name: '其他脚本', content: `import 'https://example.com/a.js'` },
+        { type: 'script', id: 'my-custom-id', name: '我改过的名字', content: `import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js'` }
+      ]
+    }
+  ];
+  const treeRes = mod.rewriteAntiArchaicInScriptTrees(sampleTrees, nextUrl, { scriptId: 'my-custom-id' });
+  assert.strictEqual(treeRes.changed, true);
+  assert.strictEqual(treeRes.updatedCount, 1);
+  assert.strictEqual(treeRes.trees[0].scripts[0].content, `import 'https://example.com/a.js'`, '无关脚本必须原样保留');
+  assert.strictEqual(treeRes.trees[0].scripts[1].content, `import '${nextUrl}'`);
+
+  // 3. 运行时 persistScriptUpdate：跳过抛错作用域（如未开角色卡的 character）、通过 updateScriptTreesWith 更新文件夹中的脚本
+  // 起始使用 @main，确保无论当前构建处于正式 Tag 还是 +dev 态都不会先被启动自愈改写，行为完全确定
+  const initialGlobalJs = `// 注释保留\nimport 'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js';`;
+  let globalTrees = [
+    {
+      type: 'folder',
+      id: 'f-global',
+      name: '插件',
+      scripts: [
+        { type: 'script', id: 'script-uuid-xyz', name: '自定义名称', content: initialGlobalJs },
+        { type: 'script', id: 'keep-me', name: '保留', content: otherJs }
+      ]
+    }
+  ];
+  let presetTrees = [
+    { type: 'script', id: 'preset-other', name: '预设脚本', content: otherJs }
+  ];
+  let updateWithCalls = 0;
+  const rtEnv = {
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    getScriptId: () => 'script-uuid-xyz',
+    getScriptTrees: ({ type }) => {
+      if (type === 'character') throw new Error('没有打开角色卡');
+      if (type === 'global') return globalTrees;
+      if (type === 'preset') return presetTrees;
+      return [];
+    },
+    updateScriptTreesWith: (updater, { type }) => {
+      updateWithCalls++;
+      if (type === 'global') {
+        globalTrees = updater(globalTrees);
+        return globalTrees;
+      }
+      return [];
+    },
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const rt = mod.initTavernHelper(rtEnv);
+  const pRes = await rt.persistScriptUpdate(nextUrl);
+  assert.strictEqual(pRes.supported, true);
+  assert.strictEqual(pRes.updated, true);
+  assert.deepStrictEqual(pRes.scopes, ['global']);
+  assert.strictEqual(updateWithCalls, 1, '无需变动的 preset 与抛错的 character 不应触发写入');
+  assert.strictEqual(globalTrees[0].scripts[0].content, `// 注释保留\nimport '${nextUrl}';`);
+  assert.strictEqual(globalTrees[0].scripts[1].content, otherJs);
+  rt.destroy();
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;
