@@ -1709,6 +1709,8 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
     toastr: { info() {}, success() {}, warning() {} }
   };
   const rt = mod.initTavernHelper(rtEnv);
+  await Promise.resolve();
+  assert.strictEqual(updateWithCalls, 0, '初始化阶段绝不得自动调用 updateScriptTreesWith 触发脚本重装或卡死');
   const pRes = await rt.persistScriptUpdate(nextUrl);
   assert.strictEqual(pRes.supported, true);
   assert.strictEqual(pRes.updated, true);
@@ -1716,6 +1718,16 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   assert.strictEqual(updateWithCalls, 1, '无需变动的 preset 与抛错的 character 不应触发写入');
   assert.strictEqual(globalTrees[0].scripts[0].content, `// 注释保留\nimport '${nextUrl}';`);
   assert.strictEqual(globalTrees[0].scripts[1].content, otherJs);
+
+  // 即使在 @v1.1.0 启动场景下也不应自动写库，只通过 detectOlderHostScript 只读检测
+  globalTrees[0].scripts[0].content = oldJs;
+  updateWithCalls = 0;
+  const rtOld = mod.initTavernHelper(rtEnv);
+  await Promise.resolve();
+  assert.strictEqual(updateWithCalls, 0, '即使宿主脚本是旧版本号，初始化时也绝不能主动触发重写');
+  const hasOlder = await rtOld.detectOlderHostScript();
+  assert.strictEqual(typeof hasOlder, 'boolean');
+  rtOld.destroy();
   rt.destroy();
 });
 

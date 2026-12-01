@@ -13,7 +13,10 @@
 
 ## [Unreleased]
 
-（暂无未发布变更）
+### 酒馆助手修复
+- **紧急修复 `v1.2.1` 更新后界面卡死的问题**：
+  - 移除脚本初始化阶段对 `updateScriptTreesWith` 的自动调用，改为仅在「同步与备份」面板内只读检测（`detectOlderHostScript`），并在发现旧版宿主脚本时提供手动「将当前版本固定到酒馆脚本」按钮，彻底避免启动阶段触发宿主重装脚本引发卡死或死循环；
+  - 在点击「立即热更新并固定新版」/「将当前版本固定到酒馆脚本」前先关闭模态框（`closePanel()`），新增超时保护，并在 `initTavernHelper` 入口、iframe `pagehide`/`beforeunload` 与宿主 `MutationObserver` 上全面清理残留遮罩，彻底消除因脚本 iframe 被宿主重构而在顶层留下死掉全屏毛玻璃遮罩导致整个酒馆页面不可点击的故障。
 
 ---
 

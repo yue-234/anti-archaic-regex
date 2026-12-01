@@ -3104,6 +3104,15 @@ export function initTavernHelper(customEnv = null) {
       // ignore
     }
   }
+  if (!customEnv) {
+    try {
+      const staleDoc = getUiDocument();
+      const stalePanel = staleDoc && staleDoc.getElementById ? staleDoc.getElementById(PANEL_ID) : null;
+      if (stalePanel) stalePanel.remove();
+    } catch {
+      // ignore
+    }
+  }
 
   let config = loadConfig();
   const processingIds = new Set();
@@ -3977,6 +3986,12 @@ export function initTavernHelper(customEnv = null) {
       return { supported: false, updated: false, scopes: [], reason: 'no-script-api' };
     }
 
+    const withTimeout = (promise, ms = 3500) =>
+      Promise.race([
+        Promise.resolve(promise),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+      ]);
+
     const scriptId = resolveCurrentScriptId();
     const updatedScopes = [];
     for (const scope of ['global', 'character', 'preset']) {
@@ -3992,7 +4007,7 @@ export function initTavernHelper(customEnv = null) {
           if (!previewRw.changed) continue;
 
           if (canUpdateWith) {
-            await Promise.resolve(
+            await withTimeout(
               env.updateScriptTreesWith(
                 latestTrees =>
                   rewriteAntiArchaicInScriptTrees(latestTrees, nextUrl, {
@@ -4004,12 +4019,12 @@ export function initTavernHelper(customEnv = null) {
               )
             );
           } else {
-            await Promise.resolve(env.replaceScriptTrees(previewRw.trees, { type: scope }));
+            await withTimeout(env.replaceScriptTrees(previewRw.trees, { type: scope }));
           }
           updatedScopes.push(scope);
         } else if (canUpdateWith) {
           let touched = false;
-          await Promise.resolve(
+          await withTimeout(
             env.updateScriptTreesWith(
               latestTrees => {
                 const rw = rewriteAntiArchaicInScriptTrees(latestTrees, nextUrl, {
@@ -4026,7 +4041,7 @@ export function initTavernHelper(customEnv = null) {
           if (touched) updatedScopes.push(scope);
         }
       } catch {
-        // 某些作用域（如未选中角色卡时的 character）不可用，跳过继续尝试其他作用域
+        // 某些作用域（如未选中角色卡时的 character）不可用或超时，跳过继续尝试其他作用域
       }
     }
 
@@ -4038,11 +4053,29 @@ export function initTavernHelper(customEnv = null) {
     };
   }
 
-  // 若用户通过旧版“仅本次生效”热加载进入当前正式版，自动帮其把宿主脚本中旧版 @vX.Y.Z 升级为当前版本以防刷新回退
-  const selfSemver = parseSemver(SCRIPT_VERSION);
-  if (selfSemver && !selfSemver.prerelease && !selfSemver.build) {
+  /**
+   * 仅只读检测宿主脚本是否仍停留在旧版本（绝不在初始化时主动触发脚本重装）。
+   */
+  async function detectOlderHostScript() {
+    const selfSemver = parseSemver(SCRIPT_VERSION);
+    if (!selfSemver || selfSemver.prerelease || selfSemver.build) return false;
+    if (typeof env.getScriptTrees !== 'function') return false;
+    const scriptId = resolveCurrentScriptId();
     const canonicalSelfUrl = `https://gcore.jsdelivr.net/gh/${VERSION_REPO}@${selfSemver.normalized}/dist/anti-archaic.js`;
-    Promise.resolve(persistScriptUpdate(canonicalSelfUrl, { onlyIfOlderThan: selfSemver.normalized })).catch(() => {});
+    for (const scope of ['global', 'character', 'preset']) {
+      try {
+        const curTrees = await Promise.resolve(env.getScriptTrees({ type: scope }));
+        if (!Array.isArray(curTrees) || curTrees.length === 0) continue;
+        const preview = rewriteAntiArchaicInScriptTrees(curTrees, canonicalSelfUrl, {
+          scriptId,
+          onlyIfOlderThan: selfSemver.normalized
+        });
+        if (preview.changed) return true;
+      } catch {
+        // ignore
+      }
+    }
+    return false;
   }
 
   let panelCleanup = null;
@@ -4457,6 +4490,7 @@ export function initTavernHelper(customEnv = null) {
                 <button type="button" class="aa-btn" data-aa-action="check-update">${ic.sync} 强制检查更新与规则差异</button>
                 <button type="button" class="aa-btn primary" data-aa-action="copy-update-import" id="aa-btn-copy-import" style="display:none;">复制新版 import 代码</button>
                 <button type="button" class="aa-btn" data-aa-action="hot-reload-update" id="aa-btn-hot-reload" style="display:none;">立即热更新并固定新版</button>
+                <button type="button" class="aa-btn primary" data-aa-action="sync-host-script" id="aa-btn-sync-host-script" style="display:none;">将当前 ${escHtml(SCRIPT_VERSION)} 固定到酒馆脚本</button>
                 <button type="button" class="aa-btn" data-aa-action="toggle-rule-diff" id="aa-btn-toggle-diff" style="display:none;">展开规则增删改明细</button>
               </div>
               <div id="aa-update-hint" class="aa-muted" style="margin-top:8px;"></div>
@@ -4845,6 +4879,7 @@ export function initTavernHelper(customEnv = null) {
       const hint = overlay.querySelector('#aa-update-hint');
       const copyBtn = overlay.querySelector('#aa-btn-copy-import');
       const reloadBtn = overlay.querySelector('#aa-btn-hot-reload');
+      const syncHostBtn = overlay.querySelector('#aa-btn-sync-host-script');
       const diffBtn = overlay.querySelector('#aa-btn-toggle-diff');
       const diffBox = overlay.querySelector('#aa-update-diff-box');
       if (!box) return;
@@ -4878,6 +4913,15 @@ export function initTavernHelper(customEnv = null) {
         if (info.hasUpdate) {
           reloadBtn.textContent = `立即热更新并固定新版（@${info.targetRef || 'main'}）`;
         }
+      }
+      if (syncHostBtn) {
+        detectOlderHostScript()
+          .then(older => {
+            if (syncHostBtn.isConnected) {
+              syncHostBtn.style.display = older && (!info || !info.hasUpdate) ? '' : 'none';
+            }
+          })
+          .catch(() => {});
       }
       if (diffBtn) {
         diffBtn.style.display = rd && rd.hasRuleChanges ? '' : 'none';
@@ -6105,7 +6149,15 @@ export function initTavernHelper(customEnv = null) {
 
           persistSessionState();
           const cleanModuleUrl = String(verifiedUrl || lastUpdateInfo.moduleUrl || '').replace(/\?.*$/, '');
+
+          // 先清理旧模态框，避免 updateScriptTreesWith 触发宿主立刻重建脚本 iframe 时在顶层页面留下死掉的全屏遮罩
+          closePanel();
+
           const persistRes = await persistScriptUpdate(cleanModuleUrl, { fullSource: verifiedCode });
+          if (destroyed) {
+            notify('success', `已更新并固定新版 @${targetRef}`);
+            return;
+          }
 
           let loaded = false;
           const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
@@ -6134,12 +6186,30 @@ export function initTavernHelper(customEnv = null) {
             nextApi.openPanel('io');
           }
           if (persistRes.updated) {
-            notify('success', `已更新并固定新版 @${targetRef}（已自动写入酒馆脚本，刷新页面不会回退）`);
+            notify('success', `已更新并固定新版 @${targetRef}（已写入酒馆脚本，刷新页面不会回退）`);
           } else {
             notify('warning', `已热加载新版 @${targetRef}，但未能自动修改宿主脚本内容，刷新前请点「复制新版 import 代码」手动更新`);
           }
         } catch (e) {
           notify('warning', `热加载失败：${e && e.message ? e.message : String(e)}`);
+        }
+        return;
+      }
+
+      if (action === 'sync-host-script') {
+        const selfSem = parseSemver(SCRIPT_VERSION);
+        if (!selfSem) return;
+        const canonicalSelfUrl = `https://gcore.jsdelivr.net/gh/${VERSION_REPO}@${selfSem.normalized}/dist/anti-archaic.js`;
+        closePanel();
+        const res = await persistScriptUpdate(canonicalSelfUrl, { onlyIfOlderThan: selfSem.normalized });
+        if (!destroyed) {
+          openPanel('io');
+          notify(
+            res.updated ? 'success' : 'warning',
+            res.updated
+              ? `已将宿主脚本固定为 ${selfSem.normalized}，刷新页面不再回退`
+              : '未找到可自动更新的旧版脚本项，请复制加载代码手动替换'
+          );
         }
         return;
       }
@@ -6247,7 +6317,31 @@ export function initTavernHelper(customEnv = null) {
         uiWin.visualViewport.addEventListener('scroll', onVpChange);
       }
     }
+    let frameObserver = null;
+    try {
+      const frameEl = typeof window !== 'undefined' ? window.frameElement : null;
+      const frameWin = frameEl && frameEl.ownerDocument ? frameEl.ownerDocument.defaultView : null;
+      const ObsCtor = (uiWin && uiWin.MutationObserver) || (frameWin && frameWin.MutationObserver) || null;
+      if (frameEl && frameEl.parentNode && ObsCtor) {
+        frameObserver = new ObsCtor(() => {
+          if (!frameEl.isConnected) {
+            closePanel();
+          }
+        });
+        frameObserver.observe(frameEl.parentNode, { childList: true });
+      }
+    } catch {
+      frameObserver = null;
+    }
     panelCleanup = () => {
+      if (frameObserver) {
+        try {
+          frameObserver.disconnect();
+        } catch {
+          // ignore
+        }
+        frameObserver = null;
+      }
       if (savedPillTimer) clearTimeout(savedPillTimer);
       for (const t of armedMap.values()) clearTimeout(t);
       armedMap.clear();
@@ -6310,6 +6404,7 @@ export function initTavernHelper(customEnv = null) {
     processLatestAssistant,
     sanitizeVariablesNow,
     persistScriptUpdate,
+    detectOlderHostScript,
     revertLast,
     openPanel,
     closePanel,
@@ -6327,6 +6422,26 @@ export function initTavernHelper(customEnv = null) {
       }
     }
   };
+
+  if (!customEnv && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onFrameUnload = () => {
+      try {
+        api.destroy();
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pagehide', onFrameUnload);
+    window.addEventListener('beforeunload', onFrameUnload);
+    cleanups.push(() => {
+      try {
+        window.removeEventListener('pagehide', onFrameUnload);
+        window.removeEventListener('beforeunload', onFrameUnload);
+      } catch {
+        // ignore
+      }
+    });
+  }
 
   if (!customEnv) {
     g[GLOBAL_KEY] = api;
