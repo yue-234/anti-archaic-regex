@@ -1619,9 +1619,11 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   assert.ok(affectedRefreshes.includes(0) && affectedRefreshes.includes(1), '多楼层变量撤回后，所有被还原的楼层都必须收到 affected 刷新');
   rtFb.destroy();
 
-  // 6. Mvu 与 getVariables({ type: 'message' }) 共享底层数据时不得重复命中/双计次，且老旧超长 sessionStorage 快照应自动裁剪至 6 条
-  const sharedFloorData = { stat_data: { 角色: { 说明: '掌柜递来玉佩' } } };
+  // 6. Mvu 与 getVariables({ type: 'message' }) 独立返回副本时：MVU 顶层键不得双计次、同楼层平级非 MVU 变量仍应净化；撤回期间防 VARIABLE_UPDATE_ENDED 回弹；老旧 20 条快照自动裁剪至 6 条；destroy() 幂等不覆盖新会话
+  let mvuStore = { stat_data: { 角色: { 说明: '掌柜递来玉佩' } } };
+  let msgVarsStore = { stat_data: { 角色: { 说明: '掌柜递来玉佩' } }, 自定义备注: '同僚到访' };
   let varsMsgWriteCount = 0;
+  const sharedListeners = new Map();
   const legacySessionMap = new Map();
   const legacyRawOrigins = Array.from({ length: 20 }, (_, i) => [i, { rawText: `老夫#${i}`, lastWrittenText: `我#${i}` }]);
   const legacyReverted = Array.from({ length: 20 }, (_, i) => [i, `老夫#${i}`]);
@@ -1632,19 +1634,32 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   const sharedEnv = {
     hasTavernHelper: true,
     tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
-    eventOn: () => ({ stop() {} }),
+    eventOn: (evt, fn) => {
+      if (!sharedListeners.has(evt)) sharedListeners.set(evt, new Set());
+      sharedListeners.get(evt).add(fn);
+      return { stop: () => sharedListeners.get(evt)?.delete(fn) };
+    },
     getChatMessages: id => [{ message_id: id, role: 'assistant', message: '正文。' }],
     setChatMessages: async () => {},
     getLastMessageId: () => 0,
     Mvu: {
-      getMvuData: async () => sharedFloorData,
+      events: { VARIABLE_UPDATE_ENDED: 'MVU_ENDED' },
+      getMvuData: async () => JSON.parse(JSON.stringify(mvuStore)),
       replaceMvuData: async next => {
-        Object.assign(sharedFloorData, next);
+        mvuStore = JSON.parse(JSON.stringify(next));
+        // 模拟宿主在 replaceMvuData 时同步派发 VARIABLE_UPDATE_ENDED（撤回时不应被立刻回弹复洗）
+        for (const fn of [...(sharedListeners.get('MVU_ENDED') || [])]) {
+          await fn(mvuStore);
+        }
       }
     },
-    getVariables: async ({ type }) => (type === 'message' ? sharedFloorData : {}),
+    // 刻意返回未同步的 stat_data 独立副本 + 非 MVU 平级变量，验证真防双计次且不漏杀非 MVU 变量
+    getVariables: async ({ type }) => (type === 'message' ? JSON.parse(JSON.stringify(msgVarsStore)) : {}),
     replaceVariables: async (next, { type }) => {
-      if (type === 'message') varsMsgWriteCount++;
+      if (type === 'message') {
+        varsMsgWriteCount++;
+        msgVarsStore = JSON.parse(JSON.stringify(next));
+      }
     },
     sessionStorage: {
       getItem: k => legacySessionMap.get(k) || null,
@@ -1653,14 +1668,29 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
     toastr: { info() {}, success() {}, warning() {} }
   };
   const rtShared = mod.initTavernHelper(sharedEnv);
+  rtShared.setConfig({ sanitizeVariables: true });
   const sharedRes = await rtShared.sanitizeVariablesNow({ messageId: 0 });
   assert.strictEqual(sharedRes.changed, true);
-  assert.strictEqual(sharedRes.hitCount, 2, '同楼层 MVU 已处理后不应再用 vars-message 重复扫描双计次');
-  assert.strictEqual(varsMsgWriteCount, 0, '同楼层 MVU 已成功写回后不应再次调用 replaceVariables(message)');
+  assert.strictEqual(mvuStore.stat_data.角色.说明, '老板递来吊坠');
+  assert.strictEqual(msgVarsStore.自定义备注, '同事到访', '同楼层 MVU 命中后仍应净化平级非 MVU 普通变量');
+  assert.strictEqual(sharedRes.hitCount, 3, '应精确命中 MVU 2 处 + 平级非 MVU 1 处（严防 stat_data 双计次）');
+  assert.strictEqual(varsMsgWriteCount, 1);
+
+  // 撤回时即使 replaceMvuData 触发 VARIABLE_UPDATE_ENDED，也不得立刻回弹复洗
+  const revShared = await rtShared.revertLast();
+  assert.strictEqual(revShared.reverted, true);
+  assert.strictEqual(mvuStore.stat_data.角色.说明, '掌柜递来玉佩', '撤回期间 VARIABLE_UPDATE_ENDED 不得把刚还原的 MVU 变量再次洗掉');
+  assert.strictEqual(msgVarsStore.自定义备注, '同僚到访');
+
   rtShared.destroy();
   const trimmedSnap = JSON.parse(legacySessionMap.get('anti_archaic_helper_session_v1'));
   assert.ok(trimmedSnap.rawOrigins.length <= 6, `旧会话 rawOrigins 应裁剪至 <=6 条，实际 ${trimmedSnap.rawOrigins.length}`);
   assert.ok(trimmedSnap.reverted.length <= 6, `旧会话 reverted 应裁剪至 <=6 条，实际 ${trimmedSnap.reverted.length}`);
+
+  // destroy() 幂等性验证：二次调用绝不得覆盖已被外部写入的新 sessionStorage
+  legacySessionMap.set('anti_archaic_helper_session_v1', '{"sentinel":true}');
+  rtShared.destroy();
+  assert.strictEqual(legacySessionMap.get('anti_archaic_helper_session_v1'), '{"sentinel":true}', '重复 destroy() 不得覆盖新实例会话');
 });
 
 test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈防刷新回退', async () => {
@@ -1710,28 +1740,35 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   // 缺少 fullSource 时，非 detectOnly 绝不能破坏内嵌源码注释
   assert.strictEqual(mod.rewriteScriptImportContent(oldInlineWithDocComment, nextUrl, { onlyIfOlderThan: 'v1.2.1' }).changed, false);
 
+  // 史前无 SCRIPT_VERSION 但含 RAW_RULES + __ANTI_ARCHAIC_HELPER__ 的内嵌老版本也应走 inline 通道而非误改顶部注释
+  const legacyInlineNoVer = `// import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js';\nexport const RAW_RULES = [];\nconst k = '__ANTI_ARCHAIC_HELPER__';`;
+  const rwLegacyInline = mod.rewriteScriptImportContent(legacyInlineNoVer, nextUrl, { fullSource: newInline, onlyIfOlderThan: 'v1.2.1' });
+  assert.strictEqual(rwLegacyInline.changed, true);
+  assert.strictEqual(rwLegacyInline.mode, 'inline');
+  assert.strictEqual(rwLegacyInline.content, newInline);
+
   // URL 边界保护：带 ?query 紧跟 ) / ] / # 时不得误吞右括号
   const dynImport = `await import("https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js?v=1")`;
   assert.strictEqual(mod.rewriteScriptImportContent(dynImport, nextUrl).content, `await import("${nextUrl}")`);
   const bareParen = `load(https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.1.0/dist/anti-archaic.js?t=9)`;
   assert.strictEqual(mod.rewriteScriptImportContent(bareParen, nextUrl).content, `load(${nextUrl})`);
 
-  // raw.githubusercontent.com 绝不得被持久化进 ES Module import，必须回退到 jsDelivr
+  // raw.githubusercontent.com 绝不得被持久化进 ES Module import，且 @main 回退必须走 cdn.jsdelivr.net 并剥离 #hash
   assert.strictEqual(
     mod.pickPersistableModuleUrl(
       'https://raw.githubusercontent.com/yue-234/anti-archaic-regex/v1.2.3/dist/anti-archaic.js',
-      'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js',
+      'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js#frag',
       'v1.2.3'
     ),
     'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js'
   );
   assert.strictEqual(
     mod.pickPersistableModuleUrl(
-      'https://raw.githubusercontent.com/yue-234/anti-archaic-regex/v1.2.3/dist/anti-archaic.js',
+      'https://raw.githubusercontent.com/yue-234/anti-archaic-regex/main/dist/anti-archaic.js',
       '',
-      'v1.2.3'
+      'main'
     ),
-    'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.3/dist/anti-archaic.js'
+    'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
   );
 
   // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹、环路保护与精确 ID + 兜底匹配
@@ -1821,6 +1858,51 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   assert.strictEqual(typeof hasOlder, 'boolean');
   rtOld.destroy();
   rt.destroy();
+
+  // 4. 跨作用域两阶段隔离：当前运行脚本位于 character，global 中另有旧版/禁用副本时，绝不得误改 global 副本
+  let multiGlobal = [
+    { type: 'script', id: 'old-disabled-global', name: '古法杀古风', enabled: false, content: oldJs },
+    { type: 'script', id: 'old-backup-global', name: '古法杀古风', enabled: true, content: oldJs }
+  ];
+  let multiChar = [
+    { type: 'script', id: 'active-char-id', name: '角色卡内杀古风', enabled: true, content: oldJs }
+  ];
+  const touchedScopes = [];
+  const multiEnv = {
+    hasTavernHelper: true,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    getScriptId: () => 'active-char-id',
+    getScriptTrees: ({ type }) => (type === 'global' ? multiGlobal : type === 'character' ? multiChar : []),
+    updateScriptTreesWith: (updater, { type }) => {
+      touchedScopes.push(type);
+      if (type === 'global') {
+        multiGlobal = updater(multiGlobal);
+        return multiGlobal;
+      }
+      if (type === 'character') {
+        multiChar = updater(multiChar);
+        return multiChar;
+      }
+      return [];
+    },
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const rtMulti = mod.initTavernHelper(multiEnv);
+  const multiRes = await rtMulti.persistScriptUpdate(nextUrl);
+  assert.deepStrictEqual(multiRes.scopes, ['character'], '已通过 scriptId 精确定位到 character，绝不得顺手改写 global 副本');
+  assert.deepStrictEqual(touchedScopes, ['character']);
+  assert.strictEqual(multiChar[0].content, `// 注释保留\nimport '${nextUrl}';`);
+  assert.strictEqual(multiGlobal[0].content, oldJs, 'global 中的禁用旧副本必须原样保留');
+  assert.strictEqual(multiGlobal[1].content, oldJs, 'global 中的另一份旧副本绝不得被误改');
+  // 兜底扫描模式下（无 scriptId）也应自动跳过 enabled: false 的禁用副本
+  const fbSkipDisabled = mod.rewriteAntiArchaicInScriptTrees(multiGlobal, nextUrl, { scriptId: null });
+  assert.strictEqual(fbSkipDisabled.updatedCount, 1);
+  assert.strictEqual(fbSkipDisabled.trees[0].content, oldJs, '兜底模式不得改写已禁用的脚本副本');
+  assert.strictEqual(fbSkipDisabled.trees[1].content, `// 注释保留\nimport '${nextUrl}';`);
+  rtMulti.destroy();
 });
 
 (async () => {
