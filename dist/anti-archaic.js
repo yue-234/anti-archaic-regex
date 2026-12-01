@@ -1,14 +1,14 @@
 /**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
  * 仓库：https://github.com/yue-234/anti-archaic-regex
- * 版本：v1.2.0+dev（三段式版本规范：v大版本.小版本.维护号）
+ * 版本：v1.2.1（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：293 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
  *   import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
  */
 
-export const SCRIPT_VERSION = "v1.2.0+dev";
+export const SCRIPT_VERSION = "v1.2.1";
 export const VERSION_REPO = "yue-234/anti-archaic-regex";
 export const RULE_COUNT = 293;
 export const CONFIG_SCHEMA = 'anti-archaic-helper-config-v1';

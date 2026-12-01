@@ -13,6 +13,14 @@
 
 ## [Unreleased]
 
+（暂无未发布变更）
+
+---
+
+## [v1.2.1] - 2026-12-01
+
+> 维护更新（Patch）：内置正则规则集零变动，修复酒馆助手热更新仅内存生效导致刷新页面回退老版本的问题，并支持老版本热加载进入 `v1.2.1` 后自动升级固定宿主脚本地址。
+
 ### 酒馆助手修复
 - **修复热更新刷新页面后回退老版本的问题**：在 [tavern-helper/runtime.js](tavern-helper/runtime.js) 中接入酒馆助手 `getScriptId` / `getIframeName` / `getScriptTrees` / `updateScriptTreesWith` / `replaceScriptTrees` 接口，新增 `rewriteScriptImportContent`、`rewriteAntiArchaicInScriptTrees` 与 `persistScriptUpdate`：
   - 点击「立即热更新并固定新版」时，先安全验身并自动改写当前脚本在酒馆 `global` / `character` / `preset` 脚本库中的远程 `import` 地址（兼容 `jsDelivr`/`raw.githubusercontent.com`/内嵌源码与文件夹嵌套），再原地热加载，确保刷新页面后保持新版不回退；

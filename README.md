@@ -2,7 +2,7 @@
 
 面向 **SillyTavern** 的纯正则去古风与词风替换规则集（当前共 **293** 条规则），用于在西方奇幻、现代或异世界叙事中拦截并替换东方古风、修仙、中式官制及文言高频穿帮词，并同步通过提示词负反馈纠正模型文风。
 
-> 项目仓库：[yue-234/anti-archaic-regex](https://github.com/yue-234/anti-archaic-regex) ｜ 当前正式版本：**`v1.2.0`**（见 [CHANGELOG.md](CHANGELOG.md)）
+> 项目仓库：[yue-234/anti-archaic-regex](https://github.com/yue-234/anti-archaic-regex) ｜ 当前正式版本：**`v1.2.1`**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ---
 
@@ -11,13 +11,13 @@
 如果已安装 **酒馆助手（Tavern Helper / JS-Slash-Runner）**，无需导入 293 个正则文件，任选下面一种方式即可启用全部 **293** 条规则：
 
 1. **直接导入脚本文件**：下载 [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json)（或从 GitHub Releases 下载），在酒馆助手脚本库中直接导入即可；
-2. **手动粘贴一行代码**：在酒馆助手新建 **1 条脚本**，正文粘贴下面这一行（锁定稳定版 `v1.2.0`）：
+2. **手动粘贴一行代码**：在酒馆助手新建 **1 条脚本**，正文粘贴下面这一行（锁定稳定版 `v1.2.1`）：
 
 ```js
-import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.0/dist/anti-archaic.js'
+import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.2.1/dist/anti-archaic.js'
 ```
 
-> 建议优先锁定正式版本 Tag（如 `@v1.2.0`，不可变地址永无脏缓存）；后续有新正式版本时，面板内红点会自动提醒并支持一键复制新版代码或安全验身热加载。
+> 建议优先锁定正式版本 Tag（如 `@v1.2.1`，不可变地址永无脏缓存）；后续有新正式版本时，面板内红点会自动提醒并支持一键复制新版代码或安全验身热加载。
 
 **酒馆助手版自带能力：**
 - **仅占 1 条脚本位**：不污染原生正则面板，所有 293 条规则打包于 `dist/anti-archaic.js`。
