@@ -5,7 +5,7 @@
     "runOnEdit": true,
     "findRegex": "/茶马古道/g",
     "trimStrings": [],
-    "replaceString": "咖啡商道",
+    "replaceString": "古老商道",
     "placement": [
         2
     ],

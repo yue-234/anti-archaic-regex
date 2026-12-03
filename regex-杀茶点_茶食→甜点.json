@@ -3,7 +3,7 @@
     "scriptName": "杀茶点|茶食→甜点",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/茶点|茶食/g",
+    "findRegex": "/茶食/g",
     "trimStrings": [],
     "replaceString": "甜点",
     "placement": [

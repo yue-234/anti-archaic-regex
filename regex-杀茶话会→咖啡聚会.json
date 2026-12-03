@@ -5,7 +5,7 @@
     "runOnEdit": true,
     "findRegex": "/茶话会/g",
     "trimStrings": [],
-    "replaceString": "咖啡聚会",
+    "replaceString": "茶会",
     "placement": [
         2
     ],

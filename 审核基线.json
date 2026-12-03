@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T07:05:34.972Z",
+  "generatedAt": "2026-12-03T07:14:30.342Z",
   "count": 298,
   "rules": {
     "regex-0个人想看演武.json": {
@@ -3628,9 +3628,9 @@
       "scriptName": "杀茶宴|茶席|茶会→咖啡宴等",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/茶(?=[宴席])|(?<!午后|下午)茶(?=会)/g",
+      "findRegex": "/茶宴|茶席/g",
       "trimStrings": [],
-      "replaceString": "咖啡",
+      "replaceString": "宴席",
       "placement": [
         2
       ],
@@ -3679,7 +3679,7 @@
       "scriptName": "杀茶点|茶食→甜点",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/茶点|茶食/g",
+      "findRegex": "/茶食/g",
       "trimStrings": [],
       "replaceString": "甜点",
       "placement": [
@@ -3766,7 +3766,7 @@
       "runOnEdit": true,
       "findRegex": "/茶话会/g",
       "trimStrings": [],
-      "replaceString": "咖啡聚会",
+      "replaceString": "茶会",
       "placement": [
         2
       ],
@@ -3783,7 +3783,7 @@
       "runOnEdit": true,
       "findRegex": "/茶钱|茶资|茶费/g",
       "trimStrings": [],
-      "replaceString": "咖啡钱",
+      "replaceString": "饮品费",
       "placement": [
         2
       ],
@@ -3832,7 +3832,7 @@
       "scriptName": "杀茶馆|茶楼|茶肆等→咖啡店",
       "disabled": false,
       "runOnEdit": true,
-      "findRegex": "/(?<!奶|果|红|绿|花|冰|乌龙|普洱|龙井)(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶室|茶座|茶铺)(?:儿)?/g",
+      "findRegex": "/(?<!奶|果|红|绿|花|冰|乌龙|普洱|龙井)(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶座|茶铺)(?:儿)?/g",
       "trimStrings": [],
       "replaceString": "咖啡店",
       "placement": [
@@ -3851,7 +3851,7 @@
       "runOnEdit": true,
       "findRegex": "/茶马古道/g",
       "trimStrings": [],
-      "replaceString": "咖啡商道",
+      "replaceString": "古老商道",
       "placement": [
         2
       ],

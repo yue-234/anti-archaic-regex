@@ -5,7 +5,7 @@
     "runOnEdit": true,
     "findRegex": "/茶钱|茶资|茶费/g",
     "trimStrings": [],
-    "replaceString": "咖啡钱",
+    "replaceString": "饮品费",
     "placement": [
         2
     ],
