@@ -662,20 +662,57 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
     '跳过思考链应覆盖内置扩展的英文与中文思维链标签'
   );
 
-  // 自定义排除标签（支持 <小剧场> 自动规范化）+ 自定义排除正则 + 与 <JSONPatch> 并存时不串组
+  // 自定义排除标签（支持 <小剧场> 自动规范化）+ 自定义排除正则（含注释定界与内部含 <JSONPatch>）+ 显式排除 JSONPatch 本身
   const customExcludeRes = mod.applyAntiArchaic(
-    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试玉佩[/OOC]<JSONPatch>[{"op":"replace","path":"/a","value":"掌柜"}]</JSONPatch>掌柜收起玉佩',
+    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试<JSONPatch>[{"op":"replace","path":"/k","value":"玉佩"}]</JSONPatch>[/OOC]<!--OOC-->掌柜<!--/OOC--><JSONPatch>[{"op":"replace","path":"/a","value":"掌柜"}]</JSONPatch>掌柜收起玉佩',
     {
       skipThinkBlock: true,
       sanitizeVariables: true,
-      excludeBlocks: ['<小剧场>', '/\\[OOC\\][\\s\\S]*?\\[\\/OOC\\]/gi']
+      excludeBlocks: [
+        '<小剧场>',
+        '/\\[OOC\\][\\s\\S]*?\\[\\/OOC\\]/gi',
+        '/<!--OOC-->[\\s\\S]*?<!--\\/OOC-->/gi'
+      ]
     }
   );
   assert.strictEqual(
     customExcludeRes.text,
-    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试玉佩[/OOC]<JSONPatch>[{"op":"replace","path":"/a","value":"老板"}]</JSONPatch>老板收起吊坠',
-    '自定义排除标签/正则应整块跳过且不得干扰 <JSONPatch> 命名捕获组'
+    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试<JSONPatch>[{"op":"replace","path":"/k","value":"玉佩"}]</JSONPatch>[/OOC]<!--OOC-->掌柜<!--/OOC--><JSONPatch>[{"op":"replace","path":"/a","value":"老板"}]</JSONPatch>老板收起吊坠',
+    '自定义排除正则必须优先于注释/<JSONPatch> 掩码执行且不干扰后续正常 <JSONPatch>'
   );
+
+  // 用户显式将 JSONPatch 加入 excludeBlocks 时，应彻底跳过而不被净化 value
+  const excludeJpRes = mod.applyAntiArchaic(
+    '<JSONPatch>[{"op":"replace","path":"/a","value":"掌柜"}]</JSONPatch>掌柜',
+    { sanitizeVariables: true, excludeBlocks: ['JSONPatch'] }
+  );
+  assert.strictEqual(
+    excludeJpRes.text,
+    '<JSONPatch>[{"op":"replace","path":"/a","value":"掌柜"}]</JSONPatch>老板',
+    '显式排除 JSONPatch 标签时不得进入 JSONPatch 净化队列'
+  );
+
+  // parseRulePattern 禁止 y 粘连标志
+  assert.strictEqual(mod.parseRulePattern('/掌柜/y', true).ok, false, '必须拒绝 y（粘连）标志避免静默失效');
+
+  // 合并导入旧版缺字段配置（不含 sanitizeChatVariables / sanitizeVariables）不得重置本地已开启的布尔开关；同时支持仅含新字段的配置片段
+  const legacyMerge = mod.importConfigData(
+    JSON.stringify({ whitelist: ['旧备份词'] }),
+    { sanitizeVariables: true, sanitizeChatVariables: true, skipThinkBlock: true, whitelist: ['本地词'] },
+    { mode: 'merge' }
+  );
+  assert.strictEqual(legacyMerge.config.sanitizeVariables, true, '合并旧版缺字段配置不得重置本地 sanitizeVariables');
+  assert.strictEqual(legacyMerge.config.sanitizeChatVariables, true, '合并旧版缺字段配置不得重置本地 sanitizeChatVariables');
+  assert.strictEqual(legacyMerge.config.skipThinkBlock, true, '合并旧版缺字段配置不得重置本地 skipThinkBlock');
+  assert.deepStrictEqual(legacyMerge.config.whitelist.sort(), ['旧备份词', '本地词'].sort());
+
+  const newFieldOnlyPreview = mod.previewImportConfigData(
+    JSON.stringify({ excludeBlocks: ['summary'], excludeVarKeys: ['sys_*'] }),
+    { excludeBlocks: [], excludeVarKeys: [] },
+    { mode: 'merge' }
+  );
+  assert.deepStrictEqual(newFieldOnlyPreview.addedExcludeBlocks, ['summary']);
+  assert.deepStrictEqual(newFieldOnlyPreview.addedExcludeVarKeys, ['sys_*']);
 
   const wlRes = mod.applyAntiArchaic('药膏和玉佩都在老夫手里', { whitelist: ['药膏', '老夫'] });
   assert.strictEqual(wlRes.text, '药膏和吊坠都在老夫手里');
@@ -1809,20 +1846,36 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
     'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
   );
 
-  // 国内四节点 jsDelivr 轮询 + 节点记忆 + @main 严格跳过 gcore 脏缓存
-  const tagCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'v1.3.0', { preferredHost: 'fastly.jsdelivr.net' });
-  assert.strictEqual(tagCands[0], 'https://fastly.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.3.0/dist/anti-archaic.js');
+  // 国内四节点 jsDelivr 轮询 + 节点记忆（优先于硬编码 primaryUrl）+ @main 严格跳过 gcore 脏缓存 + 去重与非法 host 忽略
+  const tagCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'v1.3.0', {
+    preferredHost: 'fastly.jsdelivr.net',
+    primaryUrl: 'https://GCORE.JSDELIVR.NET/gh/yue-234/anti-archaic-regex@v1.3.0/dist/anti-archaic.js'
+  });
+  assert.strictEqual(
+    tagCands[0],
+    'https://fastly.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.3.0/dist/anti-archaic.js',
+    '已记忆的最快节点必须排在硬编码 gcore primaryUrl 之前'
+  );
+  assert.strictEqual(new Set(tagCands).size, tagCands.length, '大小写不同但同源的候选 URL 必须去重');
   assert.ok(tagCands.some(u => u.includes('testingcf.jsdelivr.net')), '不可变 Tag 候选列表应包含 testingcf 节点');
   assert.ok(tagCands.some(u => u.includes('gcore.jsdelivr.net')), '不可变 Tag 候选列表应包含 gcore 节点');
   assert.ok(tagCands[tagCands.length - 1].startsWith('https://raw.githubusercontent.com/'), '末位应为 GitHub Raw 兜底');
 
   const mainCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'main', {
     preferredHost: 'gcore.jsdelivr.net',
-    primaryUrl: 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
+    primaryUrl: '//gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
   });
-  assert.strictEqual(mainCands.some(u => u.includes('gcore.jsdelivr.net')), false, '@main 轮询必须严格跳过 gcore.jsdelivr.net');
+  assert.strictEqual(mainCands.some(u => u.includes('gcore.jsdelivr.net')), false, '@main 轮询必须严格跳过 gcore.jsdelivr.net（含协议相对地址）');
   assert.strictEqual(mainCands[0], 'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js');
   assert.ok(mainCands.some(u => u.includes('testingcf.jsdelivr.net')) && mainCands.some(u => u.includes('fastly.jsdelivr.net')));
+
+  // 非法 preferredHost 与指向其他 ref 的 primaryUrl 均应被安全忽略
+  const safeCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'v1.3.0', {
+    preferredHost: 'evil.example.com',
+    primaryUrl: 'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
+  });
+  assert.strictEqual(safeCands.some(u => u.includes('evil.example.com')), false);
+  assert.strictEqual(safeCands.some(u => u.includes('@main/')), false, '目标为 v1.3.0 时不得混入 @main 的 primaryUrl');
 
   // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹、环路保护与精确 ID + 兜底匹配
   const sampleTrees = [

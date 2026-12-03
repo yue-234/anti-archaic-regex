@@ -3,7 +3,7 @@
   "scriptName": "杀雕花→雕纹",
   "disabled": false,
   "runOnEdit": true,
-  "findRegex": "/(?<![果蔬萝卜菜瓜糖冰])雕花/g",
+  "findRegex": "/(?<![果蔬萝卜菜瓜糖冰霜油木石砖竹牙])雕花(?!纹)/g",
   "trimStrings": [],
   "replaceString": "雕纹",
   "placement": [

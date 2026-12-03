@@ -113,7 +113,10 @@ export function parseRulePattern(rawFind, isRegex = true) {
       const lastSlash = raw.lastIndexOf('/');
       source = raw.slice(1, lastSlash);
       const rawFlags = raw.slice(lastSlash + 1);
-      if (rawFlags && !/^[gimsuydv]+$/.test(rawFlags)) {
+      if (rawFlags && rawFlags.includes('y')) {
+        return { ok: false, error: '不支持 y（粘连）正则标志，请改用 g 或 i 等标志' };
+      }
+      if (rawFlags && !/^[gimsudv]+$/.test(rawFlags)) {
         return { ok: false, error: `非法正则标志: ${rawFlags}` };
       }
       flags = rawFlags.includes('g') ? rawFlags : rawFlags + 'g';
@@ -430,11 +433,14 @@ function parseIncomingPayload(rawInput) {
 
   if (
     'whitelist' in parsedObj ||
+    'excludeBlocks' in parsedObj ||
+    'excludeVarKeys' in parsedObj ||
     'disabledRules' in parsedObj ||
     'ruleOverrides' in parsedObj ||
     'customRules' in parsedObj ||
     'enabled' in parsedObj ||
-    'sanitizeVariables' in parsedObj
+    'sanitizeVariables' in parsedObj ||
+    'sanitizeChatVariables' in parsedObj
   ) {
     return { sourceKind: 'helper-config', incomingPartial: parsedObj };
   }
@@ -1008,14 +1014,21 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       }
     }
 
+    const pickBool = key =>
+      sourceKind !== 'studio-patch' &&
+      Object.prototype.hasOwnProperty.call(incomingPartial, key) &&
+      typeof incomingPartial[key] === 'boolean'
+        ? incoming[key]
+        : cur[key];
+
     merged = normalizeConfig({
-      enabled: sourceKind === 'studio-patch' ? cur.enabled : incoming.enabled,
-      protectCodeAndTags: sourceKind === 'studio-patch' ? cur.protectCodeAndTags : incoming.protectCodeAndTags,
-      skipThinkBlock: sourceKind === 'studio-patch' ? cur.skipThinkBlock : incoming.skipThinkBlock,
-      handleSwipe: sourceKind === 'studio-patch' ? cur.handleSwipe : incoming.handleSwipe,
-      showToast: sourceKind === 'studio-patch' ? cur.showToast : incoming.showToast,
-      sanitizeVariables: sourceKind === 'studio-patch' ? cur.sanitizeVariables : incoming.sanitizeVariables,
-      sanitizeChatVariables: sourceKind === 'studio-patch' ? cur.sanitizeChatVariables : incoming.sanitizeChatVariables,
+      enabled: pickBool('enabled'),
+      protectCodeAndTags: pickBool('protectCodeAndTags'),
+      skipThinkBlock: pickBool('skipThinkBlock'),
+      handleSwipe: pickBool('handleSwipe'),
+      showToast: pickBool('showToast'),
+      sanitizeVariables: pickBool('sanitizeVariables'),
+      sanitizeChatVariables: pickBool('sanitizeChatVariables'),
       whitelist: [...cur.whitelist, ...incoming.whitelist],
       excludeBlocks: [...cur.excludeBlocks, ...incoming.excludeBlocks],
       excludeVarKeys: [...cur.excludeVarKeys, ...incoming.excludeVarKeys],
@@ -1101,19 +1114,7 @@ function protectSegments(text, config) {
     blockParts.push('<(?<aaJpTag>JSONPatch|UpdateVariable)\\b[^>]*>[\\s\\S]*?<\\/\\k<aaJpTag>>');
   }
 
-  if (blockParts.length > 0) {
-    const combinedBlockRe = new RegExp(blockParts.join('|'), 'gi');
-    cur = cur.replace(combinedBlockRe, match => {
-      const id = tokens.length;
-      const placeholder = `${prefix}${id}\uE001`;
-      tokens.push([placeholder, match]);
-      if (/^<(?:JSONPatch|UpdateVariable)\b/i.test(match)) {
-        jsonPatchTokenIndices.push(id);
-      }
-      return placeholder;
-    });
-  }
-
+  // 用户自定义排除正则优先于代码块/注释/<JSONPatch> 掩码执行，避免被前置占位符破坏或被 <JSONPatch> 击穿
   for (const re of customRegexBlocks) {
     try {
       re.lastIndex = 0;
@@ -1121,6 +1122,22 @@ function protectSegments(text, config) {
     } catch {
       // ignore
     }
+  }
+
+  if (blockParts.length > 0) {
+    const combinedBlockRe = new RegExp(blockParts.join('|'), 'gi');
+    cur = cur.replace(combinedBlockRe, (...args) => {
+      const match = args[0];
+      const groups = args[args.length - 1];
+      const id = tokens.length;
+      const placeholder = `${prefix}${id}\uE001`;
+      tokens.push([placeholder, match]);
+      // 仅当真正命中 aaJpTag 分支（而非用户显式加入 excludeBlocks 的 aaExTag）时才进入 JSONPatch 净化队列
+      if (groups && typeof groups === 'object' && groups.aaJpTag) {
+        jsonPatchTokenIndices.push(id);
+      }
+      return placeholder;
+    });
   }
 
   if (config.protectCodeAndTags) {
@@ -2555,7 +2572,7 @@ function getSessionStorage() {
 
 export function extractJsDelivrHost(url) {
   if (typeof url !== 'string') return null;
-  const m = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.jsdelivr\.net)\/gh\//i.exec(url.trim());
+  const m = /^(?:https?:)?\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.jsdelivr\.net)\/gh\//i.exec(url.trim());
   return m ? m[1].toLowerCase() : null;
 }
 
@@ -2584,7 +2601,7 @@ function rememberPreferredCdnHost(url, storage = null) {
 
 /**
  * 构建国内四节点 jsDelivr 轮询 + GitHub Raw 兜底候选列表：
- * - 优先使用上次实测成功的 jsDelivr 节点（记于 localStorage）；
+ * - 优先使用上次实测成功的 jsDelivr 节点（记于 localStorage），不被默认硬编码 primaryUrl 抢位；
  * - 可变分支 @main 严格跳过 gcore.jsdelivr.net（规避陈年边缘缓存）。
  */
 export function buildCdnCandidateUrls(
@@ -2599,29 +2616,45 @@ export function buildCdnCandidateUrls(
     ? ['cdn.jsdelivr.net', 'testingcf.jsdelivr.net', 'fastly.jsdelivr.net']
     : [...JSDELIVR_CDN_HOSTS];
 
-  const orderedHosts = [];
   const normPref = typeof preferredHost === 'string' ? preferredHost.trim().toLowerCase() : '';
-  if (normPref && baseHosts.includes(normPref)) {
-    orderedHosts.push(normPref);
-  }
-  for (const h of baseHosts) {
-    if (!orderedHosts.includes(h)) orderedHosts.push(h);
-  }
+  const hasValidPref = Boolean(normPref && baseHosts.includes(normPref));
+
+  const normalizeOriginCase = raw =>
+    String(raw || '')
+      .trim()
+      .replace(/[?#].*$/, '')
+      .replace(/^\/\//, 'https://')
+      .replace(/^(https?:\/\/[^/]+)/i, m => m.toLowerCase());
 
   const urls = [];
+  const pushUnique = u => {
+    if (u && !urls.includes(u)) urls.push(u);
+  };
+
+  // 1) 若存在合法的已记忆最快节点，始终排在第一位
+  if (hasValidPref) {
+    pushUnique(`https://${normPref}/gh/${repo}@${safeRef}/${cleanRel}`);
+  }
+
+  // 2) 再接 primaryUrl（校验 @main 不得走 gcore，且若为 jsDelivr 则仅在指向当前 repo@safeRef 时准入）
   if (typeof primaryUrl === 'string' && primaryUrl.trim()) {
-    const pUrl = primaryUrl.trim().replace(/[?#].*$/, '');
+    const pUrl = normalizeOriginCase(primaryUrl);
     const pHost = extractJsDelivrHost(pUrl);
-    if (!isMain || pHost !== 'gcore.jsdelivr.net') {
-      urls.push(pUrl);
+    const matchesTargetRef = pUrl.includes(`/gh/${repo}@${safeRef}/`);
+    if (pHost) {
+      if ((!isMain || pHost !== 'gcore.jsdelivr.net') && matchesTargetRef) {
+        pushUnique(pUrl);
+      }
+    } else if (!isMain || !/gcore\.jsdelivr\.net/i.test(pUrl)) {
+      pushUnique(pUrl);
     }
   }
-  for (const h of orderedHosts) {
-    const u = `https://${h}/gh/${repo}@${safeRef}/${cleanRel}`;
-    if (!urls.includes(u)) urls.push(u);
+
+  // 3) 依次补齐其余 jsDelivr 节点与 GitHub Raw 兜底
+  for (const h of baseHosts) {
+    pushUnique(`https://${h}/gh/${repo}@${safeRef}/${cleanRel}`);
   }
-  const rawUrl = `https://raw.githubusercontent.com/${repo}/${safeRef}/${cleanRel}`;
-  if (!urls.includes(rawUrl)) urls.push(rawUrl);
+  pushUnique(`https://raw.githubusercontent.com/${repo}/${safeRef}/${cleanRel}`);
   return urls;
 }
 
@@ -3273,6 +3306,7 @@ function resolveTavernEnv(customEnv = null) {
       try {
         const next = cur.parent;
         if (!next || next === cur) break;
+        if (!next.document) break;
         ancestorWins.push(next);
         cur = next;
       } catch {
@@ -4853,7 +4887,7 @@ export function initTavernHelper(customEnv = null) {
               <div class="aa-row" style="justify-content:space-between;">
                 <div class="aa-row">
                   <button type="button" class="aa-btn primary" data-aa-action="run-latest">${ic.sync} 重配最新回复</button>
-                  <button type="button" class="aa-btn" data-aa-action="sanitize-vars" title="立刻扫描并净化当前楼层与聊天变量中的古风词（仅改文本值，不动键名与结构），并刷新状态栏显示">${ic.wand} 净化当前变量</button>
+                  <button type="button" class="aa-btn" data-aa-action="sanitize-vars" title="立刻扫描并净化当前楼层变量中的古风词（默认不碰聊天级变量，仅改文本值，不动键名与结构），并刷新状态栏显示">${ic.wand} 净化当前变量</button>
                   <button type="button" class="aa-btn danger" data-aa-action="revert">${ic.undo} 撤回上次替换</button>
                 </div>
                 <div class="aa-row" style="flex:1;min-width:240px;justify-content:flex-end;">
@@ -5776,6 +5810,46 @@ export function initTavernHelper(customEnv = null) {
               <div class="aa-pv-sec-title">白名单保护词</div>
               <div class="aa-pv-card add" style="margin-bottom:0;">
                 <div class="aa-pv-note" style="margin-top:0;margin-bottom:6px;">绿色为新增保护词（命中时原样保留不被替换），红色删除线为覆盖模式将移除的词：</div>
+                <div class="aa-chip-box">${chips.join('')}</div>
+              </div>
+            </div>
+          `);
+        }
+
+        if ((pv.addedExcludeBlocks && pv.addedExcludeBlocks.length > 0) || (pv.removedExcludeBlocks && pv.removedExcludeBlocks.length > 0)) {
+          const chips = [
+            ...(pv.addedExcludeBlocks || []).map(
+              item => `<span class="aa-pv-pill add" style="font-size:12px;">+ ${escHtml(item.startsWith('/') ? item : `<${item}>`)}</span>`
+            ),
+            ...(pv.removedExcludeBlocks || []).map(
+              item => `<span class="aa-pv-pill del" style="font-size:12px;text-decoration:line-through;">- ${escHtml(item.startsWith('/') ? item : `<${item}>`)}</span>`
+            )
+          ];
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">自定义排除标签 / 正则块</div>
+              <div class="aa-pv-card add" style="margin-bottom:0;">
+                <div class="aa-pv-note" style="margin-top:0;margin-bottom:6px;">命中这些标签或正则的整块内容将原样跳过（请核对新增的正则表达式）：</div>
+                <div class="aa-chip-box">${chips.join('')}</div>
+              </div>
+            </div>
+          `);
+        }
+
+        if ((pv.addedExcludeVarKeys && pv.addedExcludeVarKeys.length > 0) || (pv.removedExcludeVarKeys && pv.removedExcludeVarKeys.length > 0)) {
+          const chips = [
+            ...(pv.addedExcludeVarKeys || []).map(
+              item => `<span class="aa-pv-pill add" style="font-size:12px;">+ ${escHtml(item)}</span>`
+            ),
+            ...(pv.removedExcludeVarKeys || []).map(
+              item => `<span class="aa-pv-pill del" style="font-size:12px;text-decoration:line-through;">- ${escHtml(item)}</span>`
+            )
+          ];
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">排除变量键名 / 前缀</div>
+              <div class="aa-pv-card add" style="margin-bottom:0;">
+                <div class="aa-pv-note" style="margin-top:0;margin-bottom:6px;">净化变量时将跳过以下键名或前缀：</div>
                 <div class="aa-chip-box">${chips.join('')}</div>
               </div>
             </div>
