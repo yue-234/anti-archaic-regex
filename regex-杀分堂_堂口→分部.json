@@ -1,0 +1,17 @@
+{
+  "id": "32087832-9386-471e-929a-a1d15db6bced",
+  "scriptName": "杀分堂|堂口→分部",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/(?<![部十几划过满])分堂(?![食皇兄弟姐妹哥表叔伯姑婶舅姨亲])|(?<![教礼食澡灵大讲祠课公厅中前后门弄学佛禅医药])堂口/g",
+  "trimStrings": [],
+  "replaceString": "分部",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

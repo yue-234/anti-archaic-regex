@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T15:54:28.877Z",
-  "count": 293,
+  "generatedAt": "2026-12-03T06:34:49.725Z",
+  "count": 298,
   "rules": {
     "regex-0个人想看演武.json": {
       "id": "785ffbe6-915d-4274-b08d-0cd958f09337",
@@ -1030,6 +1030,23 @@
       "findRegex": "/刀客(?!塔)/g",
       "trimStrings": [],
       "replaceString": "冒险者",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀分堂_堂口→分部.json": {
+      "id": "32087832-9386-471e-929a-a1d15db6bced",
+      "scriptName": "杀分堂|堂口→分部",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?<![部十几划过满])分堂(?![食皇兄弟姐妹哥表叔伯姑婶舅姨亲])|(?<![教礼食澡灵大讲祠课公厅中前后门弄学佛禅医药])堂口/g",
+      "trimStrings": [],
+      "replaceString": "分部",
       "placement": [
         2
       ],
@@ -4150,6 +4167,23 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀贵妃榻→躺椅.json": {
+      "id": "66432e49-2e16-46a2-bb54-057c90d7253a",
+      "scriptName": "杀贵妃榻→躺椅",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/贵妃榻/g",
+      "trimStrings": [],
+      "replaceString": "躺椅",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀躬身_抱拳.json": {
       "id": "8bb73180-72c2-4d8a-b545-934a13bf32ed",
       "scriptName": "杀躬身|抱拳",
@@ -4371,6 +4405,40 @@
       "markdownOnly": true,
       "promptOnly": true
     },
+    "regex-杀闭关→闭门研习.json": {
+      "id": "bfafe191-0178-4584-9d0b-433e1d98ea5d",
+      "scriptName": "杀闭关→闭门研习",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?<![关紧封启开])闭关(?!(?:锁国|自守|政策|排外|绝市|口|卡|隘|键|注|联|系|于|门|修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|不出|谢客))/g",
+      "trimStrings": [],
+      "replaceString": "闭门研习",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀闭关（接动词）→闭门.json": {
+      "id": "1c068898-de1f-4bbd-ae66-a6d94033b0ba",
+      "scriptName": "杀闭关（接动词）→闭门",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?<![关紧封启开])闭关(?=(?:修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|不出|谢客))/g",
+      "trimStrings": [],
+      "replaceString": "闭门",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
     "regex-杀阵法_阵眼.json": {
       "id": "639ace52-d52f-4970-9118-c14bf9b13a39",
       "scriptName": "杀阵法|阵眼",
@@ -4396,6 +4464,23 @@
       "findRegex": "/障眼法/g",
       "trimStrings": [],
       "replaceString": "幻象",
+      "placement": [
+        2
+      ],
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null,
+      "markdownOnly": true,
+      "promptOnly": true
+    },
+    "regex-杀雕花→雕纹.json": {
+      "id": "cfdc86ee-8034-4bdb-8cea-d0f927908bbc",
+      "scriptName": "杀雕花→雕纹",
+      "disabled": false,
+      "runOnEdit": true,
+      "findRegex": "/(?<![果蔬萝卜菜瓜糖冰])雕花/g",
+      "trimStrings": [],
+      "replaceString": "雕纹",
       "placement": [
         2
       ],

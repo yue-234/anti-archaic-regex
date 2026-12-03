@@ -31,7 +31,14 @@ export const DEFAULT_CONFIG = Object.freeze({
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
 const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v4';
+const CDN_HOST_CACHE_KEY = 'anti_archaic_helper_cdn_host_v1';
 const SESSION_STATE_KEY = 'anti_archaic_helper_session_v1';
+const JSDELIVR_CDN_HOSTS = [
+  'gcore.jsdelivr.net',
+  'testingcf.jsdelivr.net',
+  'fastly.jsdelivr.net',
+  'cdn.jsdelivr.net'
+];
 const SESSION_HANDOFF_KEY = '__ANTI_ARCHAIC_HELPER_SESSION__';
 const UPDATE_CACHE_TTL_MS = 5 * 60 * 1000;
 const BUTTON_NAME = '古法杀古风';
@@ -2390,13 +2397,31 @@ export function buildInlineDiffSegments(beforeText, afterText) {
 // 存储、版本号规范与远端规则库差异检查（静默红点更新机制）
 // ===========================================================================
 
-function getStorage() {
-  try {
-    if (typeof window !== 'undefined' && window.parent && window.parent.localStorage) {
-      return window.parent.localStorage;
+function resolveTopSameOriginWindow() {
+  if (typeof window === 'undefined') return null;
+  let cur = window;
+  for (let i = 0; i < 16; i++) {
+    try {
+      const next = cur.parent;
+      if (!next || next === cur) break;
+      if (!next.document) break;
+      cur = next;
+    } catch {
+      break;
     }
-  } catch {
-    // 跨域沙箱回退
+  }
+  return cur;
+}
+
+function getStorage() {
+  const topWin = resolveTopSameOriginWindow();
+  const candidates = topWin && topWin !== window ? [topWin, window] : (typeof window !== 'undefined' ? [window] : []);
+  for (const w of candidates) {
+    try {
+      if (w && w.localStorage) return w.localStorage;
+    } catch {
+      // 跨域或隐私模式回退
+    }
   }
   try {
     if (typeof localStorage !== 'undefined') return localStorage;
@@ -2407,19 +2432,14 @@ function getStorage() {
 }
 
 function getSessionStorage() {
-  try {
-    if (typeof window !== 'undefined' && window.top && window.top.sessionStorage) {
-      return window.top.sessionStorage;
+  const topWin = resolveTopSameOriginWindow();
+  const candidates = topWin && topWin !== window ? [topWin, window] : (typeof window !== 'undefined' ? [window] : []);
+  for (const w of candidates) {
+    try {
+      if (w && w.sessionStorage) return w.sessionStorage;
+    } catch {
+      // 跨域或隐私模式回退
     }
-  } catch {
-    // 跨域沙箱回退
-  }
-  try {
-    if (typeof window !== 'undefined' && window.parent && window.parent.sessionStorage) {
-      return window.parent.sessionStorage;
-    }
-  } catch {
-    // 跨域沙箱回退
   }
   try {
     if (typeof sessionStorage !== 'undefined') return sessionStorage;
@@ -2427,6 +2447,78 @@ function getSessionStorage() {
     return null;
   }
   return null;
+}
+
+export function extractJsDelivrHost(url) {
+  if (typeof url !== 'string') return null;
+  const m = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.jsdelivr\.net)\/gh\//i.exec(url.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+function loadPreferredCdnHost(storage = null) {
+  const store = storage || getStorage();
+  if (!store) return null;
+  try {
+    const host = String(store.getItem(CDN_HOST_CACHE_KEY) || '').trim().toLowerCase();
+    return JSDELIVR_CDN_HOSTS.includes(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPreferredCdnHost(url, storage = null) {
+  const host = extractJsDelivrHost(url);
+  if (!host || !JSDELIVR_CDN_HOSTS.includes(host)) return;
+  const store = storage || getStorage();
+  if (!store) return;
+  try {
+    store.setItem(CDN_HOST_CACHE_KEY, host);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * 构建国内四节点 jsDelivr 轮询 + GitHub Raw 兜底候选列表：
+ * - 优先使用上次实测成功的 jsDelivr 节点（记于 localStorage）；
+ * - 可变分支 @main 严格跳过 gcore.jsdelivr.net（规避陈年边缘缓存）。
+ */
+export function buildCdnCandidateUrls(
+  relPath,
+  ref = 'main',
+  { repo = VERSION_REPO, preferredHost = null, primaryUrl = null } = {}
+) {
+  const safeRef = String(ref || 'main').trim() || 'main';
+  const cleanRel = String(relPath || '').replace(/^\/+/, '');
+  const isMain = safeRef === 'main';
+  const baseHosts = isMain
+    ? ['cdn.jsdelivr.net', 'testingcf.jsdelivr.net', 'fastly.jsdelivr.net']
+    : [...JSDELIVR_CDN_HOSTS];
+
+  const orderedHosts = [];
+  const normPref = typeof preferredHost === 'string' ? preferredHost.trim().toLowerCase() : '';
+  if (normPref && baseHosts.includes(normPref)) {
+    orderedHosts.push(normPref);
+  }
+  for (const h of baseHosts) {
+    if (!orderedHosts.includes(h)) orderedHosts.push(h);
+  }
+
+  const urls = [];
+  if (typeof primaryUrl === 'string' && primaryUrl.trim()) {
+    const pUrl = primaryUrl.trim().replace(/[?#].*$/, '');
+    const pHost = extractJsDelivrHost(pUrl);
+    if (!isMain || pHost !== 'gcore.jsdelivr.net') {
+      urls.push(pUrl);
+    }
+  }
+  for (const h of orderedHosts) {
+    const u = `https://${h}/gh/${repo}@${safeRef}/${cleanRel}`;
+    if (!urls.includes(u)) urls.push(u);
+  }
+  const rawUrl = `https://raw.githubusercontent.com/${repo}/${safeRef}/${cleanRel}`;
+  if (!urls.includes(rawUrl)) urls.push(rawUrl);
+  return urls;
 }
 
 function loadConfig() {
@@ -2997,22 +3089,16 @@ export async function checkForUpdates({
   const targetRef = hasTagUpdate ? latestTag : resolvedMainRef || 'main';
   const encodedFile = encodeURIComponent('审核基线.json');
   let remoteBaseline = null;
-  const baselineUrls =
-    targetRef === 'main'
-      ? [
-          `https://cdn.jsdelivr.net/gh/${repo}@main/${encodedFile}`,
-          `https://raw.githubusercontent.com/${repo}/main/${encodedFile}`
-        ]
-      : [
-          `https://gcore.jsdelivr.net/gh/${repo}@${targetRef}/${encodedFile}`,
-          `https://cdn.jsdelivr.net/gh/${repo}@${targetRef}/${encodedFile}`,
-          `https://raw.githubusercontent.com/${repo}/${targetRef}/${encodedFile}`
-        ];
+  const baselineUrls = buildCdnCandidateUrls(encodedFile, targetRef, {
+    repo,
+    preferredHost: loadPreferredCdnHost(store)
+  });
   for (const url of baselineUrls) {
     try {
       const data = await fetchJson(url);
       if (data && data.rules && typeof data.rules === 'object') {
         remoteBaseline = data;
+        rememberPreferredCdnHost(url, store);
         break;
       }
     } catch {
@@ -3039,15 +3125,9 @@ export async function checkForUpdates({
 
 function getUiDocument() {
   try {
-    if (typeof window !== 'undefined' && window.top && window.top.document && window.top.document.documentElement) {
-      return window.top.document;
-    }
-  } catch {
-    // 跨域回退
-  }
-  try {
-    if (typeof window !== 'undefined' && window.parent && window.parent.document && window.parent.document.documentElement) {
-      return window.parent.document;
+    const topWin = resolveTopSameOriginWindow();
+    if (topWin && topWin.document && (topWin.document.documentElement || topWin.document.body)) {
+      return topWin.document;
     }
   } catch {
     // 跨域回退
@@ -3081,20 +3161,36 @@ function triggerDownloadJson(doc, obj, filename) {
 function resolveTavernEnv(customEnv = null) {
   if (customEnv) return customEnv;
   const g = typeof globalThis !== 'undefined' ? globalThis : {};
-  let parentG = null;
-  try {
-    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-      parentG = window.parent;
+  const topWin = resolveTopSameOriginWindow();
+  const ancestorWins = [];
+  if (typeof window !== 'undefined') {
+    let cur = window;
+    for (let i = 0; i < 16; i++) {
+      try {
+        const next = cur.parent;
+        if (!next || next === cur) break;
+        ancestorWins.push(next);
+        cur = next;
+      } catch {
+        break;
+      }
     }
-  } catch {
-    parentG = null;
+  }
+  if (topWin && topWin !== window && !ancestorWins.includes(topWin)) {
+    ancestorWins.push(topWin);
   }
 
   const pick = key => {
     if (g.TavernHelper && g.TavernHelper[key] !== undefined) return g.TavernHelper[key];
     if (g[key] !== undefined) return g[key];
-    if (parentG && parentG.TavernHelper && parentG.TavernHelper[key] !== undefined) return parentG.TavernHelper[key];
-    if (parentG && parentG[key] !== undefined) return parentG[key];
+    for (const w of ancestorWins) {
+      try {
+        if (w && w.TavernHelper && w.TavernHelper[key] !== undefined) return w.TavernHelper[key];
+        if (w && w[key] !== undefined) return w[key];
+      } catch {
+        // ignore cross-origin
+      }
+    }
     return undefined;
   };
   const pickLocal = key => {
@@ -3173,16 +3269,8 @@ export function initTavernHelper(customEnv = null) {
   const g = typeof globalThis !== 'undefined' ? globalThis : {};
   let hostGlobal = null;
   if (!customEnv && typeof window !== 'undefined') {
-    try {
-      const topWin = window.top || window.parent;
-      if (topWin && topWin !== window && topWin.document) hostGlobal = topWin;
-    } catch {
-      try {
-        if (window.parent && window.parent !== window && window.parent.document) hostGlobal = window.parent;
-      } catch {
-        hostGlobal = null;
-      }
-    }
+    const topWin = resolveTopSameOriginWindow();
+    if (topWin && topWin !== window) hostGlobal = topWin;
   }
   const destroyGlobalInstance = holder => {
     if (holder && holder[GLOBAL_KEY] && typeof holder[GLOBAL_KEY].destroy === 'function') {
@@ -6344,14 +6432,12 @@ export function initTavernHelper(customEnv = null) {
         }
         btn.disabled = true;
         try {
-          // 先拉取源码做安全验身，杜绝 CDN 返回史前无版本缓存或旧版脚本
-          const candidateUrls = Array.from(
-            new Set([
-              lastUpdateInfo.moduleUrl,
-              `https://cdn.jsdelivr.net/gh/${VERSION_REPO}@${targetRef}/dist/anti-archaic.js`,
-              `https://raw.githubusercontent.com/${VERSION_REPO}/${targetRef}/dist/anti-archaic.js`
-            ])
-          );
+          // 先拉取源码做安全验身，国内四节点 jsDelivr 轮询 + 节点记忆，杜绝 CDN 返回史前无版本缓存或旧版脚本
+          const candidateUrls = buildCdnCandidateUrls('dist/anti-archaic.js', targetRef, {
+            repo: VERSION_REPO,
+            preferredHost: loadPreferredCdnHost(),
+            primaryUrl: lastUpdateInfo.moduleUrl
+          });
           let verifiedCode = null;
           let verifiedUrl = null;
           let lastRejectMsg = '';
@@ -6367,6 +6453,7 @@ export function initTavernHelper(customEnv = null) {
               if (check.ok) {
                 verifiedCode = code;
                 verifiedUrl = candidate;
+                rememberPreferredCdnHost(candidate);
                 break;
               }
               lastRejectMsg = check.message;
@@ -6456,11 +6543,11 @@ export function initTavernHelper(customEnv = null) {
           if (destroyed) return;
           if (scan.anyChanged && scan.modes.includes('inline')) {
             needsInlineSource = true;
-            const fetchCandidates = [
-              canonicalSelfUrl,
-              `https://cdn.jsdelivr.net/gh/${VERSION_REPO}@${selfSem.normalized}/dist/anti-archaic.js`,
-              `https://raw.githubusercontent.com/${VERSION_REPO}/${selfSem.normalized}/dist/anti-archaic.js`
-            ];
+            const fetchCandidates = buildCdnCandidateUrls('dist/anti-archaic.js', selfSem.normalized, {
+              repo: VERSION_REPO,
+              preferredHost: loadPreferredCdnHost(),
+              primaryUrl: canonicalSelfUrl
+            });
             for (const u of fetchCandidates) {
               try {
                 const fetched = await fetchTextWithTimeout(`${u}?t=${Date.now()}`, 8000);
@@ -6469,6 +6556,7 @@ export function initTavernHelper(customEnv = null) {
                 const m = /\bexport\s+const\s+SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(txt);
                 if (m && parseSemver(m[1])?.normalized === selfSem.normalized && txt.includes('__ANTI_ARCHAIC_HELPER__')) {
                   selfFullSource = txt;
+                  rememberPreferredCdnHost(u);
                   break;
                 }
               } catch {

@@ -1,0 +1,17 @@
+{
+  "id": "66432e49-2e16-46a2-bb54-057c90d7253a",
+  "scriptName": "杀贵妃榻→躺椅",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/贵妃榻/g",
+  "trimStrings": [],
+  "replaceString": "躺椅",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

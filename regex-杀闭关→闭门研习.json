@@ -1,0 +1,17 @@
+{
+  "id": "bfafe191-0178-4584-9d0b-433e1d98ea5d",
+  "scriptName": "杀闭关→闭门研习",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/(?<![关紧封启开])闭关(?!(?:锁国|自守|政策|排外|绝市|口|卡|隘|键|注|联|系|于|门|修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|不出|谢客))/g",
+  "trimStrings": [],
+  "replaceString": "闭门研习",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

@@ -11,6 +11,21 @@
 
 ---
 
+## [Unreleased]
+
+### 规则集更新（293 → 298 条）
+- **新增 5 条去古风正则规则**并补充正反例回归用例（全库 `1057` 条用例，`298/298` 规则 100% 触发覆盖）：
+  - [regex-杀雕花→雕纹.json](regex-杀雕花→雕纹.json)：将建筑、器物装饰性“雕花”替换为西幻通顺词「雕纹」，避开“萝卜雕花 / 果蔬雕花 / 冰雕花”等食材与冰雕术语；
+  - [regex-杀贵妃榻→躺椅.json](regex-杀贵妃榻→躺椅.json)：将中式家具“贵妃榻”替换为「躺椅」；
+  - [regex-杀闭关（接动词）→闭门.json](regex-杀闭关（接动词）→闭门.json) 与 [regex-杀闭关→闭门研习.json](regex-杀闭关→闭门研习.json)：双档互斥设计，接动作词时替换成「闭门」（如“闭关修炼 / 闭关研究 / 闭关不出 → 闭门修炼 / 闭门研究 / 闭门不出”），独立使用时替换成「闭门研习」（如“宣布闭关三年 → 宣布闭门研习三年”），并严格保护“闭关锁国 / 闭关自守 / 闭关政策 / 关闭关卡 / 紧闭关口”等现代词汇；
+  - [regex-杀分堂_堂口→分部.json](regex-杀分堂_堂口→分部.json)：响应玩家反馈，将公会/教会等组织的“分堂 / 堂口”统一替换为「分部」（如“炼金公会分堂 / 圣灵教会堂口 → 炼金公会分部 / 圣灵教会分部”），并严格避开“部分堂食 / 十分堂皇 / 划分堂区 / 教堂口 / 食堂口 / 大堂口”等日常表达。
+
+### 酒馆助手优化
+- **多层嵌套同源窗口爬升（兼容移动端壳 / TauriTavern / 套娃反代）**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 新增 `resolveTopSameOriginWindow()`，沿 `cur.parent` 循环爬升至最高可访问同源窗口，统一供 `getStorage`、`getSessionStorage`、`getUiDocument`、`resolveTavernEnv` 与 `hostGlobal` 使用。
+- **国内四节点 jsDelivr CDN 轮询与节点记忆**：新增 `buildCdnCandidateUrls()` 与 `extractJsDelivrHost()`，远端基线检查、热更新与内嵌源码拉取统一支持 `gcore` / `testingcf` / `fastly` / `cdn` 四节点轮询（`@main` 严格排除 `gcore` 防脏缓存）并记忆上次成功节点至 `localStorage`，在 [test-scripts.js](test-scripts.js) 补齐单元测试；同时同步 [README.md](README.md) 版本与规则计数说明。
+
+---
+
 ## [v1.2.3] - 2026-12-01
 
 > 维护更新（Patch）：内置正则规则集零变动。精简「本轮精准替换记录」仅展示最新 1 楼释放面板空间，并完成两轮全链路代码审查加固（修复内嵌源码热更新、禁止持久化 `raw.githubusercontent.com`、跨作用域防误改、实例级祖先链卸载监听及多楼层变量撤回防回弹）。

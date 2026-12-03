@@ -617,7 +617,7 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   withTempDir(dir => {
     const tmpOut = path.join(dir, 'anti-archaic.js');
     const built = buildTavernHelper(REPO_ROOT, tmpOut);
-    assert.strictEqual(built.ruleCount, 293);
+    assert.strictEqual(built.ruleCount, 298);
     assert.strictEqual(
       fs.readFileSync(tmpOut, 'utf8'),
       fs.readFileSync(distPath, 'utf8'),
@@ -627,7 +627,7 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
 
   // 2. 动态 ESM 导入并跑全量 test-cases.json 的 __ALL__ 用例
   const mod = await import(pathToFileURL(distPath).href);
-  assert.strictEqual(mod.RULE_COUNT, 293);
+  assert.strictEqual(mod.RULE_COUNT, 298);
   assert.strictEqual(typeof mod.applyAntiArchaic, 'function');
   assert.strictEqual(globalThis.__ANTI_ARCHAIC_HELPER__, undefined, 'Node 环境下不应自动挂载酒馆助手实例');
 
@@ -1770,6 +1770,21 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
     ),
     'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
   );
+
+  // 国内四节点 jsDelivr 轮询 + 节点记忆 + @main 严格跳过 gcore 脏缓存
+  const tagCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'v1.3.0', { preferredHost: 'fastly.jsdelivr.net' });
+  assert.strictEqual(tagCands[0], 'https://fastly.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.3.0/dist/anti-archaic.js');
+  assert.ok(tagCands.some(u => u.includes('testingcf.jsdelivr.net')), '不可变 Tag 候选列表应包含 testingcf 节点');
+  assert.ok(tagCands.some(u => u.includes('gcore.jsdelivr.net')), '不可变 Tag 候选列表应包含 gcore 节点');
+  assert.ok(tagCands[tagCands.length - 1].startsWith('https://raw.githubusercontent.com/'), '末位应为 GitHub Raw 兜底');
+
+  const mainCands = mod.buildCdnCandidateUrls('dist/anti-archaic.js', 'main', {
+    preferredHost: 'gcore.jsdelivr.net',
+    primaryUrl: 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
+  });
+  assert.strictEqual(mainCands.some(u => u.includes('gcore.jsdelivr.net')), false, '@main 轮询必须严格跳过 gcore.jsdelivr.net');
+  assert.strictEqual(mainCands[0], 'https://cdn.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js');
+  assert.ok(mainCands.some(u => u.includes('testingcf.jsdelivr.net')) && mainCands.some(u => u.includes('fastly.jsdelivr.net')));
 
   // 2. rewriteAntiArchaicInScriptTrees 支持嵌套文件夹、环路保护与精确 ID + 兜底匹配
   const sampleTrees = [

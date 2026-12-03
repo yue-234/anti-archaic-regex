@@ -4,7 +4,7 @@
 
 ## 核心结构
 
-- **规则本体**：根目录下的 `regex-*.json`（293 条），统一遵循 13 个规范字段、`placement: [2]`、`/pattern/g`。
+- **规则本体**：根目录下的 `regex-*.json`（298 条），统一遵循 13 个规范字段、`placement: [2]`、`/pattern/g`。
 - **静态审计与测试工具**：
   - [rules-common.js](rules-common.js)：13 字段校验、UUID 唯一性、空串匹配、完全重复与同正则冲突、`replaceString` 二次命中检查、单轮正逆序引擎。
   - [check-new-rules.js](check-new-rules.js)：对比 [审核基线.json](审核基线.json) 变更并校验全量规则。
@@ -12,7 +12,7 @@
   - [test-scripts.js](test-scripts.js)：工具脚本单元测试与工作台 HTTP 安全端到端测试（`node test-scripts.js`）。
   - [snapshot-rules.js](snapshot-rules.js)：先跑 `test-regex.js` 门禁，通过后才更新 [审核基线.json](审核基线.json)、[已审核规则清单.md](已审核规则清单.md) 与 [dist/anti-archaic.js](dist/anti-archaic.js)。
 - **酒馆助手单文件构建与交付**：
-  - [tavern-helper/runtime.js](tavern-helper/runtime.js) + [build-tavern-helper.js](build-tavern-helper.js) -> [dist/anti-archaic.js](dist/anti-archaic.js) & [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json)：零依赖编译全部 293 条启用规则为单个 ESM 脚本及酒馆助手一键导入壳，内置精准替换明细展开、原文回溯重配、正文误杀原句反推、单条规则历史栈、两步确认防误触、导入差异预览二次确认及远端版本与规则库红点热更新。
+  - [tavern-helper/runtime.js](tavern-helper/runtime.js) + [build-tavern-helper.js](build-tavern-helper.js) -> [dist/anti-archaic.js](dist/anti-archaic.js) & [⭐导入这个-古法杀古风酒馆助手脚本.json](⭐导入这个-古法杀古风酒馆助手脚本.json)：零依赖编译全部 298 条启用规则为单个 ESM 脚本及酒馆助手一键导入壳，内置精准替换明细展开、原文回溯重配、正文误杀原句反推、单条规则历史栈、两步确认防误触、导入差异预览二次确认及远端版本与规则库红点热更新。
   - [tools/purge-cdn.mjs](tools/purge-cdn.mjs)：发版或推送 `main` 后按需刷新 jsDelivr CDN 缓存。
 - **角色卡部署与本地覆盖工作台**：
   - [card-lib.js](card-lib.js) + [local-store.js](local-store.js) + [card-tool.js](card-tool.js) + [card-studio.js](card-studio.js)：提供 PNG (V2/V3) 与 JSON 角色卡一键部署/剔除、正文可疑词原句反推、本地覆盖存档优先（`local-overrides.json`，已忽略）、单正则历史与还原、三方冲突裁决、官方更新预览拉取以及可分享补丁导入导出能力。
@@ -20,7 +20,7 @@
 
 ## 规则改动铁律
 
-1. 每次新增、修改或删除 `regex-*.json` 时，必须在 [test-cases.json](test-cases.json) 中保证 `"__ALL__"` 单轮正序与逆序结果一致，且维持 `293/293`（100%）规则触发覆盖。
+1. 每次新增、修改或删除 `regex-*.json` 时，必须在 [test-cases.json](test-cases.json) 中保证 `"__ALL__"` 单轮正序与逆序结果一致，且维持 `298/298`（100%）规则触发覆盖。
 2. 所有规则改动后必须依次执行：
    - `node test-regex.js`（必须 `0 invalid`、`fail=0`）
    - `node snapshot-rules.js`（同步基线与清单）

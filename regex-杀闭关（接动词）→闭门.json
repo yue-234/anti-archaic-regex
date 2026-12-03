@@ -1,0 +1,17 @@
+{
+  "id": "1c068898-de1f-4bbd-ae66-a6d94033b0ba",
+  "scriptName": "杀闭关（接动词）→闭门",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/(?<![关紧封启开])闭关(?=(?:修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|不出|谢客))/g",
+  "trimStrings": [],
+  "replaceString": "闭门",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}

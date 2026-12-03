@@ -1,0 +1,17 @@
+{
+  "id": "cfdc86ee-8034-4bdb-8cea-d0f927908bbc",
+  "scriptName": "杀雕花→雕纹",
+  "disabled": false,
+  "runOnEdit": true,
+  "findRegex": "/(?<![果蔬萝卜菜瓜糖冰])雕花/g",
+  "trimStrings": [],
+  "replaceString": "雕纹",
+  "placement": [
+    2
+  ],
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "markdownOnly": true,
+  "promptOnly": true
+}
