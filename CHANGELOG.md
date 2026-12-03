@@ -21,6 +21,12 @@
   - [regex-杀分堂_堂口→分部.json](regex-杀分堂_堂口→分部.json)：响应玩家反馈，将公会/教会等组织的“分堂 / 堂口”统一替换为「分部」（如“炼金公会分堂 / 圣灵教会堂口 → 炼金公会分部 / 圣灵教会分部”），并严格避开“部分堂食 / 十分堂皇 / 划分堂区 / 教堂口 / 食堂口 / 大堂口”等日常表达。
 
 ### 酒馆助手优化
+- **思维链跳过扩充与自定义排除接口（标签/正则块 + 变量键名）**：
+  - 扩充「跳过思考链」内置覆盖范围至 `<think>` / `<thinking>` / `<thought>` / `<thoughts>` / `<reasoning>` / `<reflection>` / `<cot>` / `<scratchpad>` / `<思考>` / `<思维链>`，并改用命名捕获组彻底杜绝与 `<JSONPatch>`/`<UpdateVariable>` 捕获组序号冲突；
+  - 新增「高级排除项」折叠配置区（支持导入导出预览与合并）：可自定义**排除标签 / 正则块**（如 `summary`、`小剧场` 或 `/\[OOC\][\s\S]*?\[\/OOC\]/gi`，整块原样跳过）及**排除变量名 / 前缀**（如 `prompt`、`sys_*`）。
+- **变量净化安全收口（修复误伤 `chat.VOID2` 等预设聊天级变量的问题）**：
+  - `sanitizeVariablesNow` 默认仅净化当前楼层变量（MVU / 楼层变量），新增默认关闭的「含聊天级变量（`sanitizeChatVariables`）」开关，防止预设通过 `{{setvar}}` 存入聊天级变量的反古风提示词被误洗；
+  - 即使显式开启聊天级变量，变量净化引擎仍内置跳过 `VOID` / `VOID1` / `VOID2` 等预设隐藏槽位键名（`/^VOID\d*$/i`），并支持自定义排除变量键名/前缀。
 - **多层嵌套同源窗口爬升（兼容移动端壳 / TauriTavern / 套娃反代）**：[tavern-helper/runtime.js](tavern-helper/runtime.js) 新增 `resolveTopSameOriginWindow()`，沿 `cur.parent` 循环爬升至最高可访问同源窗口，统一供 `getStorage`、`getSessionStorage`、`getUiDocument`、`resolveTavernEnv` 与 `hostGlobal` 使用。
 - **国内四节点 jsDelivr CDN 轮询与节点记忆**：新增 `buildCdnCandidateUrls()` 与 `extractJsDelivrHost()`，远端基线检查、热更新与内嵌源码拉取统一支持 `gcore` / `testingcf` / `fastly` / `cdn` 四节点轮询（`@main` 严格排除 `gcore` 防脏缓存）并记忆上次成功节点至 `localStorage`，在 [test-scripts.js](test-scripts.js) 补齐单元测试；同时同步 [README.md](README.md) 版本与规则计数说明。
 

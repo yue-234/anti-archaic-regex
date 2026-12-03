@@ -652,8 +652,30 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   const mathRes = mod.applyAntiArchaic('如果 a<b 且老夫说 c>d');
   assert.strictEqual(mathRes.text, '如果 a<b 且我说 c>d');
 
-  const thinkSkip = mod.applyAntiArchaic('<think>老夫思考玉佩</think>老夫收起玉佩', { skipThinkBlock: true });
-  assert.strictEqual(thinkSkip.text, '<think>老夫思考玉佩</think>我收起吊坠');
+  const thinkSkip = mod.applyAntiArchaic(
+    '<think>老夫思考玉佩</think><thought>掌柜盘算</thought><思考>闭关修炼</思考><思维链>炼金公会分堂</思维链>老夫收起玉佩',
+    { skipThinkBlock: true }
+  );
+  assert.strictEqual(
+    thinkSkip.text,
+    '<think>老夫思考玉佩</think><thought>掌柜盘算</thought><思考>闭关修炼</思考><思维链>炼金公会分堂</思维链>我收起吊坠',
+    '跳过思考链应覆盖内置扩展的英文与中文思维链标签'
+  );
+
+  // 自定义排除标签（支持 <小剧场> 自动规范化）+ 自定义排除正则 + 与 <JSONPatch> 并存时不串组
+  const customExcludeRes = mod.applyAntiArchaic(
+    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试玉佩[/OOC]<JSONPatch>[{"op":"replace","path":"/a","value":"掌柜"}]</JSONPatch>掌柜收起玉佩',
+    {
+      skipThinkBlock: true,
+      sanitizeVariables: true,
+      excludeBlocks: ['<小剧场>', '/\\[OOC\\][\\s\\S]*?\\[\\/OOC\\]/gi']
+    }
+  );
+  assert.strictEqual(
+    customExcludeRes.text,
+    '<小剧场>掌柜在贵妃榻上闭关</小剧场>[OOC]老夫测试玉佩[/OOC]<JSONPatch>[{"op":"replace","path":"/a","value":"老板"}]</JSONPatch>老板收起吊坠',
+    '自定义排除标签/正则应整块跳过且不得干扰 <JSONPatch> 命名捕获组'
+  );
 
   const wlRes = mod.applyAntiArchaic('药膏和玉佩都在老夫手里', { whitelist: ['药膏', '老夫'] });
   assert.strictEqual(wlRes.text, '药膏和吊坠都在老夫手里');
@@ -1251,6 +1273,8 @@ test('酒馆助手方案A：JSONPatch value 定向净化与变量树/MVU同步�
   };
   let chatVars = {
     当前场景: '老夫正在客栈前',
+    VOID2: '禁止任何角色自称“老夫、老朽、在下”',
+    sys_prompt: '系统提示：老夫不该被替换',
     数值: 42
   };
   const mvuMock = {
@@ -1298,12 +1322,25 @@ test('酒馆助手方案A：JSONPatch value 定向净化与变量树/MVU同步�
   };
 
   const rt = mod.initTavernHelper(rtEnv);
-  // 手动点击“净化当前变量”应立即清理 MVU + chat 变量并触发 refresh: 'affected'
+  // 1) 默认关闭 sanitizeChatVariables：只净化当前楼层 MVU，绝不误伤聊天级变量（如 chat.VOID2 预设提示词）
+  const defaultManRes = await rt.sanitizeVariablesNow();
+  assert.strictEqual(defaultManRes.changed, true);
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '老板拿着吊坠');
+  assert.strictEqual(chatVars.当前场景, '老夫正在客栈前', '默认关闭含聊天级变量时不得修改 chatVars');
+  assert.strictEqual(chatVars.VOID2, '禁止任何角色自称“老夫、老朽、在下”', '预设宏槽位 VOID2 必须原样保留');
+  await rt.revertLast();
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '掌柜拿着玉佩');
+  refreshCalls.length = 0;
+
+  // 2) 显式开启 sanitizeChatVariables + excludeVarKeys：净化普通 chat 变量，但仍内置跳过 VOID* 且跳过用户排除前缀 sys_*
+  rt.setConfig({ sanitizeChatVariables: true, excludeVarKeys: ['sys_*'] });
   const manRes = await rt.sanitizeVariablesNow();
   assert.strictEqual(manRes.changed, true);
   assert.strictEqual(msgVars.stat_data['掌柜'].说明, '老板拿着吊坠');
   assert.deepStrictEqual(msgVars.initialized_lorebooks, { '测试书': ['掌柜'] });
   assert.strictEqual(chatVars.当前场景, '我正在客栈前');
+  assert.strictEqual(chatVars.VOID2, '禁止任何角色自称“老夫、老朽、在下”', '即使开启聊天级变量，内置 VOID* 宏槽位也绝不得误洗');
+  assert.strictEqual(chatVars.sys_prompt, '系统提示：老夫不该被替换', '命中 excludeVarKeys 前缀通配的变量必须原样保留');
   assert.strictEqual(chatVars.数值, 42);
   assert.strictEqual(refreshCalls.length, 1);
   assert.deepStrictEqual(refreshCalls[0], { updates: [{ message_id: 0 }], opts: { refresh: 'affected' } });
@@ -1517,7 +1554,8 @@ test('酒馆助手方案A：边界防护、嵌套保护、DAG/JSON串、状态�
   assert.strictEqual(histAfterClear[0].entryType, 'variables');
   assert.strictEqual(histAfterClear[0].varBackups.length, 1);
 
-  // 4c. 随后对同一楼层修改 chatVars 后再点一次净化，既保留原 vars-message 备份，又追加 vars-chat 备份
+  // 4c. 随后开启含聊天级变量并对同一楼层修改 chatVars 后再点一次净化，既保留原 vars-message 备份，又追加 vars-chat 备份
+  rt1.setConfig({ sanitizeChatVariables: true });
   st1.setChatVars({ 全局摘要: '同僚到访' });
   await rt1.sanitizeVariablesNow({ messageId: 0 });
   assert.strictEqual(st1.getChatVars().全局摘要, '同事到访');

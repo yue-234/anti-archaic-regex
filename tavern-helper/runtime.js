@@ -22,12 +22,28 @@ export const DEFAULT_CONFIG = Object.freeze({
   handleSwipe: true,
   showToast: true,
   sanitizeVariables: false,
+  sanitizeChatVariables: false,
   whitelist: [],
+  excludeBlocks: [],
+  excludeVarKeys: [],
   disabledRules: [],
   ruleOverrides: {},
   ruleHistory: {},
   customRules: []
 });
+
+const BUILTIN_THINK_TAGS = [
+  'think',
+  'thinking',
+  'thought',
+  'thoughts',
+  'reasoning',
+  'reflection',
+  'cot',
+  'scratchpad',
+  '思考',
+  '思维链'
+];
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
 const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v4';
@@ -205,12 +221,30 @@ function normalizeRuleHistory(rawHistory) {
   return out;
 }
 
+function normalizeExcludeBlockEntry(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (s.startsWith('/') && s.lastIndexOf('/') > 0) {
+    const parsed = parseRulePattern(s, true);
+    return parsed.ok ? parsed.normalizedRegex : null;
+  }
+  // 兼容用户直接输入 <tag> / </tag> / <tag>...</tag>，统一提取干净标签名
+  const tagWrap = /^<\/?\s*([^\s<>\/"'=]+)(?:\s[^>]*)?\/?>/.exec(s);
+  const tagName = (tagWrap ? tagWrap[1] : s).trim();
+  if (!tagName || /[\s<>\/"'=]/.test(tagName)) return null;
+  return tagName;
+}
+
 export function normalizeConfig(input) {
   const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   const toStrArray = val =>
     Array.isArray(val)
       ? Array.from(new Set(val.map(s => String(s ?? '').trim()).filter(Boolean)))
       : [];
+  const excludeBlocks = Array.isArray(src.excludeBlocks)
+    ? Array.from(new Set(src.excludeBlocks.map(normalizeExcludeBlockEntry).filter(Boolean)))
+    : [];
+  const excludeVarKeys = toStrArray(src.excludeVarKeys);
 
   const disabledRules = toStrArray(src.disabledRules).filter(name => BUILTIN_MAP.has(name));
   const ruleOverrides = normalizeRuleOverrides(src.ruleOverrides);
@@ -234,7 +268,10 @@ export function normalizeConfig(input) {
     handleSwipe: src.handleSwipe !== false,
     showToast: src.showToast !== false,
     sanitizeVariables: Boolean(src.sanitizeVariables),
+    sanitizeChatVariables: Boolean(src.sanitizeChatVariables),
     whitelist: toStrArray(src.whitelist),
+    excludeBlocks,
+    excludeVarKeys,
     disabledRules,
     ruleOverrides,
     ruleHistory,
@@ -820,6 +857,16 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
   const addedWhitelist = incoming.whitelist.filter(w => !curWl.has(w));
   const removedWhitelist = mode === 'replace' ? cur.whitelist.filter(w => !incoming.whitelist.includes(w)) : [];
 
+  const curExBlocks = new Set(cur.excludeBlocks);
+  const addedExcludeBlocks = incoming.excludeBlocks.filter(x => !curExBlocks.has(x));
+  const removedExcludeBlocks =
+    mode === 'replace' ? cur.excludeBlocks.filter(x => !incoming.excludeBlocks.includes(x)) : [];
+
+  const curExVars = new Set(cur.excludeVarKeys);
+  const addedExcludeVarKeys = incoming.excludeVarKeys.filter(x => !curExVars.has(x));
+  const removedExcludeVarKeys =
+    mode === 'replace' ? cur.excludeVarKeys.filter(x => !incoming.excludeVarKeys.includes(x)) : [];
+
   const curDis = new Set(cur.disabledRules);
   const incDis = new Set(incoming.disabledRules);
   const addedDisabled = incoming.disabledRules.filter(d => !curDis.has(d));
@@ -872,9 +919,10 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     ['enabled', '启用自动杀古风'],
     ['protectCodeAndTags', '保护代码块与 HTML 标签'],
     ['handleSwipe', '切换 Swipe 自动处理'],
-    ['skipThinkBlock', '跳过 <think> 思维链'],
+    ['skipThinkBlock', '跳过思考链（含常见思维链标签）'],
     ['showToast', '替换后弹出轻提示'],
-    ['sanitizeVariables', '同步净化变量文本']
+    ['sanitizeVariables', '同步净化楼层变量文本'],
+    ['sanitizeChatVariables', '变量净化包含聊天级变量']
   ];
   const result = importConfigData(rawInput, cur, { mode });
   const flagChanges = flagLabels
@@ -887,6 +935,10 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     flagChanges,
     addedWhitelist,
     removedWhitelist,
+    addedExcludeBlocks,
+    removedExcludeBlocks,
+    addedExcludeVarKeys,
+    removedExcludeVarKeys,
     addedDisabled,
     removedDisabled,
     overrideChanges,
@@ -963,7 +1015,10 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       handleSwipe: sourceKind === 'studio-patch' ? cur.handleSwipe : incoming.handleSwipe,
       showToast: sourceKind === 'studio-patch' ? cur.showToast : incoming.showToast,
       sanitizeVariables: sourceKind === 'studio-patch' ? cur.sanitizeVariables : incoming.sanitizeVariables,
+      sanitizeChatVariables: sourceKind === 'studio-patch' ? cur.sanitizeChatVariables : incoming.sanitizeChatVariables,
       whitelist: [...cur.whitelist, ...incoming.whitelist],
+      excludeBlocks: [...cur.excludeBlocks, ...incoming.excludeBlocks],
+      excludeVarKeys: [...cur.excludeVarKeys, ...incoming.excludeVarKeys],
       disabledRules: [...cur.disabledRules, ...incoming.disabledRules],
       ruleOverrides: { ...cur.ruleOverrides, ...incoming.ruleOverrides },
       ruleHistory: mergedHistory,
@@ -1011,8 +1066,26 @@ function protectSegments(text, config) {
   };
 
   const blockParts = [];
+  const customRegexBlocks = [];
+  const excludeTagNames = [];
   if (config.skipThinkBlock) {
-    blockParts.push('<(?:think|thinking)\\b[^>]*>[\\s\\S]*?<\\/(?:think|thinking)>');
+    excludeTagNames.push(...BUILTIN_THINK_TAGS);
+  }
+  if (Array.isArray(config.excludeBlocks) && config.excludeBlocks.length > 0) {
+    for (const item of config.excludeBlocks) {
+      if (typeof item !== 'string' || !item) continue;
+      if (item.startsWith('/') && item.lastIndexOf('/') > 0) {
+        const parsed = parseRulePattern(item, true);
+        if (parsed.ok) customRegexBlocks.push(parsed.re);
+      } else {
+        excludeTagNames.push(item);
+      }
+    }
+  }
+  if (excludeTagNames.length > 0) {
+    const uniqTags = Array.from(new Set(excludeTagNames)).sort((a, b) => b.length - a.length);
+    const tagAlternation = uniqTags.map(escapeRegExp).join('|');
+    blockParts.push(`<(?<aaExTag>${tagAlternation})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\k<aaExTag>>`);
   }
   if (config.protectCodeAndTags) {
     blockParts.push(
@@ -1025,7 +1098,7 @@ function protectSegments(text, config) {
     );
   }
   if (config.protectCodeAndTags || config.sanitizeVariables) {
-    blockParts.push('<(JSONPatch|UpdateVariable)\\b[^>]*>[\\s\\S]*?<\\/\\1>');
+    blockParts.push('<(?<aaJpTag>JSONPatch|UpdateVariable)\\b[^>]*>[\\s\\S]*?<\\/\\k<aaJpTag>>');
   }
 
   if (blockParts.length > 0) {
@@ -1039,6 +1112,15 @@ function protectSegments(text, config) {
       }
       return placeholder;
     });
+  }
+
+  for (const re of customRegexBlocks) {
+    try {
+      re.lastIndex = 0;
+      maskPattern(re);
+    } catch {
+      // ignore
+    }
   }
 
   if (config.protectCodeAndTags) {
@@ -1251,6 +1333,28 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
   }
 
   const protectedKeys = skipKeys instanceof Set ? skipKeys : DEFAULT_PROTECTED_VAR_KEYS;
+  const userExcludeVarExact = new Set();
+  const userExcludeVarPrefixes = [];
+  for (const rawKey of config.excludeVarKeys || []) {
+    const norm = String(rawKey || '').trim().toLowerCase();
+    if (!norm) continue;
+    if (norm.endsWith('*') && norm.length > 1) {
+      userExcludeVarPrefixes.push(norm.slice(0, -1));
+    } else {
+      userExcludeVarExact.add(norm);
+    }
+  }
+  const isSkippedVarKey = key => {
+    if (protectedKeys.has(key) || key.startsWith('__')) return true;
+    // 默认保护常见预设宏隐藏变量槽位（如 chat.VOID / VOID1 / VOID2），避免洗坏预设提示词
+    if (/^VOID\d*$/i.test(key)) return true;
+    const lower = key.toLowerCase();
+    if (userExcludeVarExact.has(lower)) return true;
+    for (const p of userExcludeVarPrefixes) {
+      if (lower.startsWith(p)) return true;
+    }
+    return false;
+  };
   const textConfig = { ...config, enabled: true, sanitizeVariables: false };
   const hitMap = new Map();
   const details = [];
@@ -1328,7 +1432,7 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
       const out = localInPlace ? node : {};
       if (!localInPlace) clonedMap.set(node, out);
       for (const k of keys) {
-        if (protectedKeys.has(k) || k.startsWith('__')) {
+        if (isSkippedVarKey(k)) {
           if (!localInPlace) out[k] = node[k];
           continue;
         }
@@ -3721,12 +3825,14 @@ export function initTavernHelper(customEnv = null) {
     force = true,
     silent = false,
     skipRefresh = false,
-    recordUndo = true
+    recordUndo = true,
+    includeChatVars = undefined
   } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed', hitCount: 0, hits: [], details: [], backups: [] };
     if (!force && !config.enabled) {
       return { changed: false, reason: 'disabled', hitCount: 0, hits: [], details: [], backups: [] };
     }
+    const shouldScanChatVars = includeChatVars !== undefined ? Boolean(includeChatVars) : Boolean(config.sanitizeChatVariables);
 
     if (!mvuApi && !customEnv) {
       const latestMvu = resolveTavernEnv().Mvu;
@@ -3859,7 +3965,7 @@ export function initTavernHelper(customEnv = null) {
         }
       }
 
-      if (hasVars) {
+      if (hasVars && shouldScanChatVars) {
         const holdsChatLock = lockKeys.includes('vars:chat');
         const acquiredLocalChatLock = !holdsChatLock && !sanitizingKeys.has('vars:chat');
         if (holdsChatLock || acquiredLocalChatLock) {
@@ -3912,7 +4018,7 @@ export function initTavernHelper(customEnv = null) {
           notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
         }
       } else if (!silent) {
-        notify('info', '当前楼层与聊天变量中未命中古风词');
+        notify('info', shouldScanChatVars ? '当前楼层与聊天变量中未命中古风词' : '当前楼层变量中未命中古风词');
       }
 
       return result;
@@ -4690,7 +4796,7 @@ export function initTavernHelper(customEnv = null) {
                   <span class="aa-switch-label">切分支自动处理</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-swipe" /><span class="aa-slider"></span></span>
                 </label>
-                <label class="aa-switch-card" title="跳过 <think> / <thinking> 思考过程，仅处理正式正文">
+                <label class="aa-switch-card" title="跳过 <think>/<thinking>/<thought>/<reasoning>/<cot>/<思考>/<思维链> 等思考过程，仅处理正式正文">
                   <span class="aa-switch-label">跳过思考链</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-think" /><span class="aa-slider"></span></span>
                 </label>
@@ -4698,9 +4804,13 @@ export function initTavernHelper(customEnv = null) {
                   <span class="aa-switch-label">替换轻提示</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-toast" /><span class="aa-slider"></span></span>
                 </label>
-                <label class="aa-switch-card" title="同步净化楼层/聊天变量与 <JSONPatch> 的文本值（仅改字符串值，绝不改键名与路径）并自动刷新显示">
+                <label class="aa-switch-card" title="同步净化当前楼层变量（MVU/楼层变量）与 <JSONPatch> 的文本值，仅改字符串值，绝不改键名与路径">
                   <span class="aa-switch-label">同步净化变量</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-sanitize-vars" /><span class="aa-slider"></span></span>
+                </label>
+                <label class="aa-switch-card" title="默认关闭以防误伤预设存入聊天变量的提示词（如 VOID2）；仅当你的旧卡状态栏存在聊天级变量时才需开启">
+                  <span class="aa-switch-label">含聊天级变量</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-sanitize-chat-vars" /><span class="aa-slider"></span></span>
                 </label>
               </div>
 
@@ -4713,6 +4823,31 @@ export function initTavernHelper(customEnv = null) {
                   </div>
                 </div>
                 <div id="aa-wl-chips" class="aa-chip-box"></div>
+                <details id="aa-ex-details" class="aa-tech-details" style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,0.06);">
+                  <summary id="aa-ex-summary">高级排除项（自定义排除标签/正则块 · 排除变量名）</summary>
+                  <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+                    <div>
+                      <div class="aa-row" style="justify-content:space-between;margin-bottom:5px;">
+                        <span class="aa-muted" style="font-size:11.5px;color:#cbd5e1;"><b>排除标签 / 块</b>（填标签名如 <code>summary</code>、<code>小剧场</code> 或 <code>/正则/</code>，整块原样跳过）</span>
+                        <div class="aa-row" style="gap:6px;">
+                          <input id="aa-exblock-input" class="aa-input" style="width:190px;padding:3px 8px;font-size:11.5px;" type="text" placeholder="标签名或 /正则/ 回车..." />
+                          <button type="button" class="aa-btn sm" data-aa-action="add-exblock-chip">添加</button>
+                        </div>
+                      </div>
+                      <div id="aa-exblock-chips" class="aa-chip-box"></div>
+                    </div>
+                    <div>
+                      <div class="aa-row" style="justify-content:space-between;margin-bottom:5px;">
+                        <span class="aa-muted" style="font-size:11.5px;color:#cbd5e1;"><b>排除变量名</b>（净化变量时跳过指定键名或前缀如 <code>prompt</code>、<code>sys_*</code>；已内置跳过 <code>VOID*</code>）</span>
+                        <div class="aa-row" style="gap:6px;">
+                          <input id="aa-exvar-input" class="aa-input" style="width:190px;padding:3px 8px;font-size:11.5px;" type="text" placeholder="变量名或前缀* 回车..." />
+                          <button type="button" class="aa-btn sm" data-aa-action="add-exvar-chip">添加</button>
+                        </div>
+                      </div>
+                      <div id="aa-exvar-chips" class="aa-chip-box"></div>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <div class="aa-row" style="justify-content:space-between;">
@@ -4924,6 +5059,39 @@ export function initTavernHelper(customEnv = null) {
         .join('');
     };
 
+    const renderExcludeChips = () => {
+      const sum = overlay.querySelector('#aa-ex-summary');
+      if (sum) {
+        sum.textContent = `高级排除项（排除块/标签 ${config.excludeBlocks.length} · 排除变量名 ${config.excludeVarKeys.length}）`;
+      }
+      const bBox = overlay.querySelector('#aa-exblock-chips');
+      if (bBox) {
+        if (config.excludeBlocks.length === 0) {
+          bBox.innerHTML = '<span class="aa-muted" style="font-size:11px;">暂无自定义排除块（已内置思考链标签，支持填标签名如 summary / 小剧场 或 /正则/）</span>';
+        } else {
+          bBox.innerHTML = config.excludeBlocks
+            .map(
+              item =>
+                `<span class="aa-chip">${escHtml(item.startsWith('/') ? item : `<${item}>`)}<button type="button" class="aa-chip-x" data-aa-action="remove-exblock-chip" data-aa-val="${escHtml(item)}" title="移除">×</button></span>`
+            )
+            .join('');
+        }
+      }
+      const vBox = overlay.querySelector('#aa-exvar-chips');
+      if (vBox) {
+        if (config.excludeVarKeys.length === 0) {
+          vBox.innerHTML = '<span class="aa-muted" style="font-size:11px;">暂无额外排除变量名（已默认关闭聊天级变量扫描并内置跳过 VOID*）</span>';
+        } else {
+          vBox.innerHTML = config.excludeVarKeys
+            .map(
+              item =>
+                `<span class="aa-chip">${escHtml(item)}<button type="button" class="aa-chip-x" data-aa-action="remove-exvar-chip" data-aa-val="${escHtml(item)}" title="移除">×</button></span>`
+            )
+            .join('');
+        }
+      }
+    };
+
     const syncGeneralInputs = () => {
       overlay.querySelector('#aa-enabled').checked = config.enabled;
       const ml = overlay.querySelector('#aa-master-label');
@@ -4936,7 +5104,10 @@ export function initTavernHelper(customEnv = null) {
       overlay.querySelector('#aa-think').checked = config.skipThinkBlock;
       overlay.querySelector('#aa-toast').checked = config.showToast;
       overlay.querySelector('#aa-sanitize-vars').checked = config.sanitizeVariables;
+      const chatVarEl = overlay.querySelector('#aa-sanitize-chat-vars');
+      if (chatVarEl) chatVarEl.checked = config.sanitizeChatVariables;
       renderWhitelistChips();
+      renderExcludeChips();
     };
 
     const readGeneralDraft = () => ({
@@ -4947,8 +5118,52 @@ export function initTavernHelper(customEnv = null) {
       skipThinkBlock: Boolean(overlay.querySelector('#aa-think')?.checked),
       showToast: Boolean(overlay.querySelector('#aa-toast')?.checked),
       sanitizeVariables: Boolean(overlay.querySelector('#aa-sanitize-vars')?.checked),
-      whitelist: [...config.whitelist]
+      sanitizeChatVariables: Boolean(overlay.querySelector('#aa-sanitize-chat-vars')?.checked),
+      whitelist: [...config.whitelist],
+      excludeBlocks: [...config.excludeBlocks],
+      excludeVarKeys: [...config.excludeVarKeys]
     });
+
+    const addExcludeBlocksFromInput = () => {
+      const inp = overlay.querySelector('#aa-exblock-input');
+      if (!inp) return;
+      const raw = String(inp.value || '').trim();
+      if (!raw) return;
+      // 若整段像 /regex/flags 字面量，按单条解析，否则按逗号/换行拆分多个标签名
+      const items = raw.startsWith('/') && raw.lastIndexOf('/') > 0
+        ? [raw]
+        : raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
+      const valid = [];
+      const invalid = [];
+      for (const it of items) {
+        const norm = normalizeExcludeBlockEntry(it);
+        if (norm) valid.push(norm);
+        else invalid.push(it);
+      }
+      if (invalid.length > 0) {
+        showActionFeedback('warn', `以下排除块格式无效（标签名不得含空格/引号，正则须合法且不匹配空串）：${invalid.join('、')}`);
+      }
+      if (valid.length === 0) return;
+      const nextList = Array.from(new Set([...config.excludeBlocks, ...valid]));
+      config = saveConfig({ ...readGeneralDraft(), excludeBlocks: nextList });
+      inp.value = '';
+      renderExcludeChips();
+      flashSaved();
+    };
+
+    const addExcludeVarKeysFromInput = () => {
+      const inp = overlay.querySelector('#aa-exvar-input');
+      if (!inp) return;
+      const raw = String(inp.value || '').trim();
+      if (!raw) return;
+      const keys = raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
+      if (keys.length === 0) return;
+      const nextList = Array.from(new Set([...config.excludeVarKeys, ...keys]));
+      config = saveConfig({ ...readGeneralDraft(), excludeVarKeys: nextList });
+      inp.value = '';
+      renderExcludeChips();
+      flashSaved();
+    };
 
     const addWhitelistWordsFromInput = () => {
       const inp = overlay.querySelector('#aa-wl-input');
@@ -5414,7 +5629,7 @@ export function initTavernHelper(customEnv = null) {
     renderAll();
     runUpdateCheck(false);
 
-    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars'].forEach(sel => {
+    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars', '#aa-sanitize-chat-vars'].forEach(sel => {
       const el = overlay.querySelector(sel);
       if (el) {
         el.addEventListener('change', () => {
@@ -5429,6 +5644,18 @@ export function initTavernHelper(customEnv = null) {
       if (ev.key === 'Enter') {
         ev.preventDefault();
         addWhitelistWordsFromInput();
+      }
+    });
+    overlay.querySelector('#aa-exblock-input')?.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addExcludeBlocksFromInput();
+      }
+    });
+    overlay.querySelector('#aa-exvar-input')?.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addExcludeVarKeysFromInput();
       }
     });
     overlay.querySelector('#aa-test-input').addEventListener('keydown', ev => {
@@ -5493,6 +5720,10 @@ export function initTavernHelper(customEnv = null) {
           pv.flagChanges.length +
           pv.addedWhitelist.length +
           pv.removedWhitelist.length +
+          (pv.addedExcludeBlocks?.length || 0) +
+          (pv.removedExcludeBlocks?.length || 0) +
+          (pv.addedExcludeVarKeys?.length || 0) +
+          (pv.removedExcludeVarKeys?.length || 0) +
           pv.addedDisabled.length +
           pv.removedDisabled.length +
           pv.overrideChanges.length +
@@ -5504,6 +5735,10 @@ export function initTavernHelper(customEnv = null) {
         const pills = [];
         if (pv.addedWhitelist.length) pills.push(`<span class="aa-pv-pill add">+ 白名单 ${pv.addedWhitelist.length} 个</span>`);
         if (pv.removedWhitelist.length) pills.push(`<span class="aa-pv-pill del">- 移除白名单 ${pv.removedWhitelist.length} 个</span>`);
+        if (pv.addedExcludeBlocks?.length) pills.push(`<span class="aa-pv-pill add">+ 排除块 ${pv.addedExcludeBlocks.length} 项</span>`);
+        if (pv.removedExcludeBlocks?.length) pills.push(`<span class="aa-pv-pill del">- 移除排除块 ${pv.removedExcludeBlocks.length} 项</span>`);
+        if (pv.addedExcludeVarKeys?.length) pills.push(`<span class="aa-pv-pill add">+ 排除变量 ${pv.addedExcludeVarKeys.length} 项</span>`);
+        if (pv.removedExcludeVarKeys?.length) pills.push(`<span class="aa-pv-pill del">- 移除排除变量 ${pv.removedExcludeVarKeys.length} 项</span>`);
         if (pv.overrideChanges.length) pills.push(`<span class="aa-pv-pill ${pv.conflicts.length ? 'warn' : 'add'}">调整内置规则 ${pv.overrideChanges.length} 条</span>`);
         if (pv.removedOverrides.length) pills.push(`<span class="aa-pv-pill del">清空内置改写 ${pv.removedOverrides.length} 条</span>`);
         if (pv.addedDisabled.length) pills.push(`<span class="aa-pv-pill warn">停用内置规则 ${pv.addedDisabled.length} 条</span>`);
@@ -5811,6 +6046,34 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'add-exblock-chip') {
+        addExcludeBlocksFromInput();
+        return;
+      }
+
+      if (action === 'remove-exblock-chip') {
+        const val = String(btn.getAttribute('data-aa-val') || '');
+        const nextList = config.excludeBlocks.filter(x => x !== val);
+        config = saveConfig({ ...readGeneralDraft(), excludeBlocks: nextList });
+        renderExcludeChips();
+        flashSaved();
+        return;
+      }
+
+      if (action === 'add-exvar-chip') {
+        addExcludeVarKeysFromInput();
+        return;
+      }
+
+      if (action === 'remove-exvar-chip') {
+        const val = String(btn.getAttribute('data-aa-val') || '');
+        const nextList = config.excludeVarKeys.filter(x => x !== val);
+        config = saveConfig({ ...readGeneralDraft(), excludeVarKeys: nextList });
+        renderExcludeChips();
+        flashSaved();
+        return;
+      }
+
       if (action === 'run-latest') {
         config = saveConfig(readGeneralDraft());
         const r = await processLatestAssistant();
@@ -5839,8 +6102,12 @@ export function initTavernHelper(customEnv = null) {
             showActionFeedback(
               'info',
               vRes.messageId >= 0
-                ? `已扫描第 ${vRes.messageId} 楼与聊天变量，未命中古风词。`
-                : '已扫描当前聊天变量，未命中古风词。'
+                ? (config.sanitizeChatVariables
+                    ? `已扫描第 ${vRes.messageId} 楼与聊天变量，未命中古风词。`
+                    : `已扫描第 ${vRes.messageId} 楼变量，未命中古风词（默认不扫聊天级变量）。`)
+                : (config.sanitizeChatVariables
+                    ? '已扫描当前聊天变量，未命中古风词。'
+                    : '未找到可扫描的楼层变量（如需扫描聊天级变量请先开启「含聊天级变量」）。')
             );
           }
         } finally {
