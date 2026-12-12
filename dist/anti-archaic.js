@@ -1,14 +1,14 @@
 /**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
  * 仓库：https://github.com/yue-234/anti-archaic-regex
- * 版本：v1.3.0（三段式版本规范：v大版本.小版本.维护号）
+ * 版本：v1.3.0+dev（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：298 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
  *   import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
  */
 
-export const SCRIPT_VERSION = "v1.3.0";
+export const SCRIPT_VERSION = "v1.3.0+dev";
 export const VERSION_REPO = "yue-234/anti-archaic-regex";
 export const RULE_COUNT = 298;
 export const CONFIG_SCHEMA = 'anti-archaic-helper-config-v1';
@@ -17,6 +17,7 @@ export const RAW_RULES = [["regex-0个人想看演武.json","0个人想看演武
 
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
+  builtinEnabled: true,
   protectCodeAndTags: true,
   skipThinkBlock: false,
   handleSwipe: true,
@@ -266,6 +267,7 @@ export function normalizeConfig(input) {
 
   return {
     enabled: src.enabled !== false,
+    builtinEnabled: src.builtinEnabled !== false,
     protectCodeAndTags: src.protectCodeAndTags !== false,
     skipThinkBlock: Boolean(src.skipThinkBlock),
     handleSwipe: src.handleSwipe !== false,
@@ -437,8 +439,14 @@ function parseIncomingPayload(rawInput) {
     'excludeVarKeys' in parsedObj ||
     'disabledRules' in parsedObj ||
     'ruleOverrides' in parsedObj ||
+    'ruleHistory' in parsedObj ||
     'customRules' in parsedObj ||
     'enabled' in parsedObj ||
+    'builtinEnabled' in parsedObj ||
+    'protectCodeAndTags' in parsedObj ||
+    'skipThinkBlock' in parsedObj ||
+    'handleSwipe' in parsedObj ||
+    'showToast' in parsedObj ||
     'sanitizeVariables' in parsedObj ||
     'sanitizeChatVariables' in parsedObj
   ) {
@@ -923,6 +931,7 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
 
   const flagLabels = [
     ['enabled', '启用自动杀古风'],
+    ['builtinEnabled', '启用内置规则'],
     ['protectCodeAndTags', '保护代码块与 HTML 标签'],
     ['handleSwipe', '切换 Swipe 自动处理'],
     ['skipThinkBlock', '跳过思考链（含常见思维链标签）'],
@@ -1023,6 +1032,7 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
 
     merged = normalizeConfig({
       enabled: pickBool('enabled'),
+      builtinEnabled: pickBool('builtinEnabled'),
       protectCodeAndTags: pickBool('protectCodeAndTags'),
       skipThinkBlock: pickBool('skipThinkBlock'),
       handleSwipe: pickBool('handleSwipe'),
@@ -1243,16 +1253,18 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
     }
   };
 
-  for (const rule of COMPILED_RULES) {
-    if (disabledSet.has(rule.name)) continue;
-    const ov = config.ruleOverrides[rule.name];
-    if (ov) {
-      const parsed = parseRulePattern(ov.findRegex, true);
-      if (parsed.ok) {
-        runCompiled(rule.name, parsed.re, ov.replaceString, false);
+  if (config.builtinEnabled) {
+    for (const rule of COMPILED_RULES) {
+      if (disabledSet.has(rule.name)) continue;
+      const ov = config.ruleOverrides[rule.name];
+      if (ov) {
+        const parsed = parseRulePattern(ov.findRegex, true);
+        if (parsed.ok) {
+          runCompiled(rule.name, parsed.re, ov.replaceString, false);
+        }
+      } else {
+        runCompiled(rule.name, rule.re, rule.replaceString, false);
       }
-    } else {
-      runCompiled(rule.name, rule.re, rule.replaceString, false);
     }
   }
 
@@ -1717,6 +1729,7 @@ function expandPatternToSamples(findRegex, limit = 24) {
 
 function getEffectiveBuiltinList(userConfig) {
   const cfg = normalizeConfig(userConfig);
+  if (!cfg.builtinEnabled) return [];
   const disabledSet = new Set(cfg.disabledRules);
   const list = [];
   for (const r of COMPILED_RULES) {
@@ -4683,6 +4696,8 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-tab.active { background:linear-gradient(135deg,rgba(91,140,255,0.24),rgba(124,92,255,0.2)); color:#ffffff; border-color:rgba(91,140,255,0.42); font-weight:600; box-shadow:0 2px 10px rgba(76,110,245,0.2); }
         #${PANEL_ID} .aa-tab-cnt { font-size:11px; padding:0 6px; border-radius:999px; background:rgba(255,255,255,0.08); color:#cbd5e1; line-height:17px; }
         #${PANEL_ID} .aa-tab.active .aa-tab-cnt { background:rgba(91,140,255,0.35); color:#fff; }
+        #${PANEL_ID} .aa-tab-cnt.off { background:rgba(248,113,113,0.22); color:#fca5a5; }
+        #${PANEL_ID} .aa-tab.active .aa-tab-cnt.off { background:rgba(248,113,113,0.34); color:#fecaca; }
         #${PANEL_ID} .aa-red-dot { position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141a26; display:none; }
 
         #${PANEL_ID} .aa-body { flex:1 1 auto; min-height:0; padding:14px 18px 16px; overflow:hidden; display:flex; flex-direction:column; }
@@ -4822,6 +4837,10 @@ export function initTavernHelper(customEnv = null) {
           <div class="aa-sec aa-sec-split" data-aa-sec="general">
             <div class="aa-gen-top">
               <div class="aa-switch-grid">
+                <label class="aa-switch-card" title="关闭后将一键停用全部内置规则，仅保留自定义规则生效（原有的单条禁用、改写与历史记录均完好保留）">
+                  <span class="aa-switch-label">启用内置规则</span>
+                  <span class="aa-switch"><input type="checkbox" id="aa-builtin-enabled" /><span class="aa-slider"></span></span>
+                </label>
                 <label class="aa-switch-card" title="自动保护 Markdown 代码块、状态栏 HTML 标签与样式不被替换">
                   <span class="aa-switch-label">保护代码与标签</span>
                   <span class="aa-switch"><input type="checkbox" id="aa-protect" /><span class="aa-slider"></span></span>
@@ -4949,6 +4968,13 @@ export function initTavernHelper(customEnv = null) {
                   <option value="modified">仅看已修改</option>
                   <option value="has-history">仅看有修改历史</option>
                 </select>
+                <button type="button" class="aa-btn danger" id="aa-btn-toggle-all-builtin" data-aa-action="toggle-all-builtin">一键关闭内置规则</button>
+              </div>
+              <div id="aa-builtin-closed-banner" class="aa-subbox" style="display:none;margin-top:0;margin-bottom:8px;border-color:rgba(251,191,36,0.36);background:rgba(251,191,36,0.09);color:#fde68a;font-size:12px;">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <span>当前已一键关闭全部内置规则，仅保留「自定义」规则生效（原有的单条禁用、改写与历史记录均完好保留）。</span>
+                  <button type="button" class="aa-btn sm primary" data-aa-action="toggle-all-builtin">恢复开启内置规则</button>
+                </div>
               </div>
               <div id="aa-builtin-stats" class="aa-muted" style="margin-bottom:6px;"></div>
             </div>
@@ -4957,7 +4983,10 @@ export function initTavernHelper(customEnv = null) {
 
           <div class="aa-sec" data-aa-sec="custom">
             <div class="aa-item" style="margin-bottom:12px;">
-              <div class="aa-sec-title" style="margin-bottom:10px;" id="aa-custom-form-title">新增自定义规则</div>
+              <div class="aa-row" style="justify-content:space-between;margin-bottom:10px;">
+                <div class="aa-sec-title" id="aa-custom-form-title">新增自定义规则</div>
+                <button type="button" class="aa-btn sm danger" id="aa-custom-toggle-builtin-btn" data-aa-action="toggle-all-builtin">一键关闭内置规则</button>
+              </div>
               <div class="aa-grid-2" style="margin-bottom:8px;">
                 <div>
                   <div class="aa-muted" style="margin-bottom:4px;">匹配词或正则（如 <code>九转金丹</code> 或 <code>/炼丹炉|丹炉/g</code>）</div>
@@ -4979,6 +5008,12 @@ export function initTavernHelper(customEnv = null) {
                 <button type="button" class="aa-btn primary" data-aa-action="custom-submit" id="aa-cf-submit-btn">添加自定义规则</button>
                 <button type="button" class="aa-btn" data-aa-action="custom-cancel" id="aa-cf-cancel-btn" style="display:none;">取消编辑</button>
                 <span id="aa-cf-msg" class="aa-muted"></span>
+              </div>
+            </div>
+            <div id="aa-custom-mode-banner" class="aa-subbox" style="display:none;margin-top:0;margin-bottom:10px;border-color:rgba(52,211,153,0.32);background:rgba(52,211,153,0.09);color:#6ee7b7;font-size:12px;">
+              <div class="aa-row" style="justify-content:space-between;">
+                <span>当前仅运行自定义规则（全部 ${RULE_COUNT} 条内置规则已关闭）</span>
+                <button type="button" class="aa-btn sm primary" data-aa-action="toggle-all-builtin">恢复开启内置规则</button>
               </div>
             </div>
             <div id="aa-custom-list"></div>
@@ -5133,6 +5168,8 @@ export function initTavernHelper(customEnv = null) {
         ml.textContent = config.enabled ? '运行中' : '已暂停';
         ml.style.color = config.enabled ? '#6ee7b7' : '#93a1b8';
       }
+      const biEl = overlay.querySelector('#aa-builtin-enabled');
+      if (biEl) biEl.checked = config.builtinEnabled;
       overlay.querySelector('#aa-protect').checked = config.protectCodeAndTags;
       overlay.querySelector('#aa-swipe').checked = config.handleSwipe;
       overlay.querySelector('#aa-think').checked = config.skipThinkBlock;
@@ -5147,6 +5184,9 @@ export function initTavernHelper(customEnv = null) {
     const readGeneralDraft = () => ({
       ...config,
       enabled: Boolean(overlay.querySelector('#aa-enabled')?.checked),
+      builtinEnabled: overlay.querySelector('#aa-builtin-enabled')
+        ? Boolean(overlay.querySelector('#aa-builtin-enabled').checked)
+        : config.builtinEnabled,
       protectCodeAndTags: Boolean(overlay.querySelector('#aa-protect')?.checked),
       handleSwipe: Boolean(overlay.querySelector('#aa-swipe')?.checked),
       skipThinkBlock: Boolean(overlay.querySelector('#aa-think')?.checked),
@@ -5217,11 +5257,18 @@ export function initTavernHelper(customEnv = null) {
     const renderHeaderAndTabs = () => {
       const disabledCount = config.disabledRules.length;
       const overrideCount = Object.keys(config.ruleOverrides).length;
-      const enabledBuiltin = RULE_COUNT - disabledCount;
+      const activeBuiltin = config.builtinEnabled ? RULE_COUNT - disabledCount : 0;
       const enabledCustom = config.customRules.filter(r => r.enabled).length;
+      const builtinSummary = config.builtinEnabled
+        ? `内置 ${activeBuiltin}/${RULE_COUNT}`
+        : `内置 已全关(0/${RULE_COUNT})`;
       overlay.querySelector('#aa-summary-badge').textContent =
-        `${config.enabled ? '生效中' : '已暂停'} · 共 ${enabledBuiltin + enabledCustom} 条（内置 ${enabledBuiltin}/${RULE_COUNT} · 自定义 ${enabledCustom} · 改写 ${overrideCount} · 白名单 ${config.whitelist.length}）`;
-      overlay.querySelector('#aa-tab-builtin-cnt').textContent = String(RULE_COUNT);
+        `${config.enabled ? '生效中' : '已暂停'} · 共 ${activeBuiltin + enabledCustom} 条（${builtinSummary} · 自定义 ${enabledCustom} · 改写 ${overrideCount} · 白名单 ${config.whitelist.length}）`;
+      const builtinCntEl = overlay.querySelector('#aa-tab-builtin-cnt');
+      if (builtinCntEl) {
+        builtinCntEl.textContent = config.builtinEnabled ? String(RULE_COUNT) : '已关';
+        builtinCntEl.classList.toggle('off', !config.builtinEnabled);
+      }
       overlay.querySelector('#aa-tab-custom-cnt').textContent = String(config.customRules.length);
 
       overlay.querySelectorAll('.aa-tab').forEach(btn => {
@@ -5301,9 +5348,34 @@ export function initTavernHelper(customEnv = null) {
     };
 
     const renderBuiltinList = () => {
+      const toggleAllBtn = overlay.querySelector('#aa-btn-toggle-all-builtin');
+      if (toggleAllBtn) {
+        toggleAllBtn.textContent = config.builtinEnabled ? '一键关闭内置规则' : '恢复开启内置规则';
+        toggleAllBtn.classList.toggle('danger', config.builtinEnabled);
+        toggleAllBtn.classList.toggle('primary', !config.builtinEnabled);
+      }
+      const closedBanner = overlay.querySelector('#aa-builtin-closed-banner');
+      if (closedBanner) {
+        closedBanner.style.display = config.builtinEnabled ? 'none' : 'block';
+      }
+
       const listBox = overlay.querySelector('#aa-builtin-list');
       const statsBox = overlay.querySelector('#aa-builtin-stats');
       if (!listBox || !statsBox) return;
+
+      const prevScrollTop = listBox.scrollTop;
+      let editDraft = null;
+      if (editingBuiltinName) {
+        const curItem = listBox.querySelector('.aa-bi-regex')?.closest('.aa-item');
+        if (curItem && curItem.getAttribute('data-aa-rule') === editingBuiltinName) {
+          editDraft = {
+            ruleName: editingBuiltinName,
+            regex: curItem.querySelector('.aa-bi-regex')?.value ?? null,
+            replace: curItem.querySelector('.aa-bi-replace')?.value ?? null,
+            err: curItem.querySelector('.aa-bi-err')?.textContent ?? ''
+          };
+        }
+      }
 
       const disabledSet = new Set(config.disabledRules);
       const kw = builtinSearch.trim().toLowerCase();
@@ -5329,10 +5401,13 @@ export function initTavernHelper(customEnv = null) {
       });
 
       const limit = kw || builtinFilter !== 'all' ? matched.length : Math.min(matched.length, 100);
-      statsBox.textContent =
+      const baseStats =
         limit < matched.length
           ? `共匹配 ${matched.length} 条（当前展示前 ${limit} 条，输入关键词可即时检索全部 ${RULE_COUNT} 条）`
           : `共匹配 ${matched.length} 条`;
+      statsBox.textContent = config.builtinEnabled
+        ? baseStats
+        : `${baseStats} ｜ 内置规则总开关已关闭（仅自定义规则生效）`;
 
       if (matched.length === 0) {
         listBox.innerHTML = '<div class="aa-muted">没有匹配的内置规则。</div>';
@@ -5350,11 +5425,17 @@ export function initTavernHelper(customEnv = null) {
           const isEditing = editingBuiltinName === r.name;
           const isHistOpen = expandedHistoryRule === r.name;
 
-          const statusBadge = isDisabled
-            ? '<span class="aa-badge off">已禁用</span>'
-            : ov
-              ? '<span class="aa-badge warn">已修改</span>'
-              : '<span class="aa-badge">默认启用</span>';
+          const statusBadge = !config.builtinEnabled
+            ? isDisabled
+              ? '<span class="aa-badge off">已禁用 · 总关</span>'
+              : ov
+                ? '<span class="aa-badge warn">已修改</span><span class="aa-badge off">内置总关</span>'
+                : '<span class="aa-badge off">内置总关（暂不生效）</span>'
+            : isDisabled
+              ? '<span class="aa-badge off">已禁用</span>'
+              : ov
+                ? '<span class="aa-badge warn">已修改</span>'
+                : '<span class="aa-badge">默认启用</span>';
 
           const editBlock = isEditing
             ? `
@@ -5411,6 +5492,21 @@ export function initTavernHelper(customEnv = null) {
           `;
         })
         .join('');
+
+      if (editDraft) {
+        const nextItem = [...listBox.querySelectorAll('.aa-item')].find(
+          el => el.getAttribute('data-aa-rule') === editDraft.ruleName
+        );
+        if (nextItem) {
+          const reInp = nextItem.querySelector('.aa-bi-regex');
+          const repInp = nextItem.querySelector('.aa-bi-replace');
+          const errEl = nextItem.querySelector('.aa-bi-err');
+          if (reInp && editDraft.regex !== null) reInp.value = editDraft.regex;
+          if (repInp && editDraft.replace !== null) repInp.value = editDraft.replace;
+          if (errEl && editDraft.err) errEl.textContent = editDraft.err;
+        }
+      }
+      listBox.scrollTop = prevScrollTop;
     };
 
     const resetCustomForm = () => {
@@ -5426,6 +5522,17 @@ export function initTavernHelper(customEnv = null) {
     };
 
     const renderCustomList = () => {
+      const customToggleBtn = overlay.querySelector('#aa-custom-toggle-builtin-btn');
+      if (customToggleBtn) {
+        customToggleBtn.textContent = config.builtinEnabled ? '一键关闭内置规则' : '恢复开启内置规则';
+        customToggleBtn.classList.toggle('danger', config.builtinEnabled);
+        customToggleBtn.classList.toggle('primary', !config.builtinEnabled);
+      }
+      const customBanner = overlay.querySelector('#aa-custom-mode-banner');
+      if (customBanner) {
+        customBanner.style.display = config.builtinEnabled ? 'none' : 'block';
+      }
+
       const box = overlay.querySelector('#aa-custom-list');
       if (!box) return;
       if (config.customRules.length === 0) {
@@ -5631,9 +5738,14 @@ export function initTavernHelper(customEnv = null) {
           ? '当前视图：可疑替换词盲猜扫描（点右上切换按钮可切回 Git 红绿 Diff）'
           : '当前视图：可疑替换词扫描（未命中本会话替换原文；在右框修改任意文字后将自动显示 Git 红绿 Diff）';
       }
+      const expEl = overlay.querySelector('#aa-mk-expected');
+      if (expEl && !expEl.value.trim()) expEl.value = mistaken;
       lastSuspects = scanSuspectsInText(mistaken, config);
       if (lastSuspects.length === 0) {
-        box.textContent = '未扫描到高匹配可疑替换词（仍可直接在右侧框手动修正期望文本，再点「分析差异」）。';
+        box.classList.add('aa-muted');
+        box.textContent = config.builtinEnabled
+          ? '未扫描到高匹配可疑替换词（仍可直接在右侧框手动修正期望文本，再点「分析差异」）。'
+          : '当前已关闭内置规则，仅自定义规则生效，因此不扫描内置替换可疑词（仍可在右侧框修正后点「分析差异」生成自定义规则）。';
         return;
       }
       box.classList.remove('aa-muted');
@@ -5647,8 +5759,12 @@ export function initTavernHelper(customEnv = null) {
       });
       if (cursor < mistaken.length) html += escHtml(mistaken.slice(cursor));
       box.innerHTML = html;
-      const expEl = overlay.querySelector('#aa-mk-expected');
-      if (expEl && !expEl.value.trim()) expEl.value = mistaken;
+    };
+
+    const refreshLoadedMistakePreview = () => {
+      if (overlay.querySelector('#aa-mk-mistaken')?.value) {
+        renderSuspectPreview();
+      }
     };
 
     const renderAll = () => {
@@ -5657,19 +5773,25 @@ export function initTavernHelper(customEnv = null) {
       renderBuiltinList();
       renderCustomList();
       renderUpdateStatus(lastUpdateInfo);
+      refreshLoadedMistakePreview();
     };
 
     syncGeneralInputs();
     renderAll();
     runUpdateCheck(false);
 
-    ['#aa-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars', '#aa-sanitize-chat-vars'].forEach(sel => {
+    ['#aa-enabled', '#aa-builtin-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars', '#aa-sanitize-chat-vars'].forEach(sel => {
       const el = overlay.querySelector(sel);
       if (el) {
         el.addEventListener('change', () => {
           config = saveConfig(readGeneralDraft());
           syncGeneralInputs();
           renderHeaderAndTabs();
+          if (sel === '#aa-builtin-enabled') {
+            renderBuiltinList();
+            renderCustomList();
+            refreshLoadedMistakePreview();
+          }
           flashSaved();
         });
       }
@@ -6089,10 +6211,13 @@ export function initTavernHelper(customEnv = null) {
 
       const tabBtn = ev.target && ev.target.closest ? ev.target.closest('[data-aa-tab]') : null;
       if (tabBtn) {
-        activeTab = tabBtn.getAttribute('data-aa-tab');
+        const nextTab = tabBtn.getAttribute('data-aa-tab');
+        const changed = nextTab !== activeTab;
+        activeTab = nextTab;
         renderHeaderAndTabs();
         if (activeTab === 'builtin') renderBuiltinList();
         if (activeTab === 'custom') renderCustomList();
+        if (activeTab === 'mistake' && changed) refreshLoadedMistakePreview();
         return;
       }
 
@@ -6152,7 +6277,14 @@ export function initTavernHelper(customEnv = null) {
         config = saveConfig(readGeneralDraft());
         const r = await processLatestAssistant();
         renderHistory();
-        if (r && r.changed) {
+        if (r && r.restoredToRaw) {
+          showActionFeedback(
+            'ok',
+            r.varChanged
+              ? `已重配第 ${r.messageId} 楼：正文已恢复原文，变量净化 ${r.hitCount} 处。`
+              : `已重配第 ${r.messageId} 楼：已按当前配置恢复原文。`
+          );
+        } else if (r && r.changed) {
           showActionFeedback('ok', `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
         } else if (r && r.reason === 'no-assistant') {
           showActionFeedback('warn', '最近楼层中未找到 AI 回复。');
@@ -6214,7 +6346,10 @@ export function initTavernHelper(customEnv = null) {
         const res = applyAntiArchaic(sample, { ...draft, enabled: true });
         outBox.style.display = 'block';
         if (!res.changed) {
-          outBox.innerHTML = '<div class="aa-subbox aa-muted" style="margin-top:0;">未命中任何规则（原样保留）</div>';
+          const emptyHint = !draft.builtinEnabled && !draft.customRules.some(r => r.enabled)
+            ? '未命中任何规则（当前内置规则已总关，且暂无已启用的自定义规则，原样保留）'
+            : '未命中任何规则（原样保留）';
+          outBox.innerHTML = `<div class="aa-subbox aa-muted" style="margin-top:0;">${emptyHint}</div>`;
         } else {
           outBox.innerHTML = `
             <div class="aa-subbox" style="margin-top:0;">
@@ -6437,7 +6572,11 @@ export function initTavernHelper(customEnv = null) {
             <div class="aa-subbox">
               <div style="margin-bottom:6px;">
                 差异：<span class="aa-from">${escHtml(hunk.oldPart || '(空)')}</span> → <span class="aa-to">${escHtml(hunk.newPart || '（删除）')}</span>
-                <span class="aa-muted" style="margin-left:6px;">未直接命中现有内置规则，已自动补全防误杀上下文生成新规则方案：</span>
+                <span class="aa-muted" style="margin-left:6px;">${
+                  config.builtinEnabled
+                    ? '未直接命中现有内置规则，已自动补全防误杀上下文生成新规则方案：'
+                    : '当前已关闭内置规则，已自动补全防误杀上下文生成新自定义规则方案：'
+                }</span>
               </div>
               ${
                 sugList.length > 0
@@ -6566,6 +6705,20 @@ export function initTavernHelper(customEnv = null) {
         config = saveConfig({ ...config, customRules: nextList });
         renderAll();
         notify('success', `已添加自定义规则「${name}」`);
+        return;
+      }
+
+      if (action === 'toggle-all-builtin') {
+        config = saveConfig({ ...readGeneralDraft(), builtinEnabled: !config.builtinEnabled });
+        syncGeneralInputs();
+        renderAll();
+        flashSaved();
+        notify(
+          config.builtinEnabled ? 'success' : 'info',
+          config.builtinEnabled
+            ? '已恢复开启内置规则（原有的单条禁用与改写记录已保留）'
+            : '已一键关闭全部内置规则，当前仅保留自定义规则生效'
+        );
         return;
       }
 
@@ -7002,7 +7155,7 @@ export function initTavernHelper(customEnv = null) {
         renderAll();
         const msgBox = overlay.querySelector('#aa-import-msg');
         msgBox.style.color = '#6ee7b7';
-        msgBox.textContent = `导入已生效（白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
+        msgBox.textContent = `导入已生效（${config.builtinEnabled ? '' : '内置已总关 ｜ '}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
         notify('success', '配置导入成功');
         return;
       }

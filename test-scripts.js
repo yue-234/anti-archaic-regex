@@ -788,6 +788,114 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   assert.throws(() => mod.importConfigData('not json'), /JSON 解析失败/);
   assert.throws(() => mod.importConfigData('{}'), /无法识别/);
 
+  // 3d. 一键关闭内置规则（builtinEnabled: false）：仅保留自定义规则、保留单条禁用/改写状态、误杀反推退回自定义建议、导入兼容
+  assert.strictEqual(mod.DEFAULT_CONFIG.builtinEnabled, true);
+  const onlyCustomCfg = {
+    builtinEnabled: false,
+    disabledRules: ['杀同僚→同事'],
+    ruleOverrides: { '杀玉佩→吊坠': { findRegex: '/玉佩/g', replaceString: '护符' } },
+    customRules: [
+      { id: 'oc1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true },
+      { id: 'oc2', name: '停用项', find: '掌柜', replace: '店长', isRegex: false, enabled: false }
+    ]
+  };
+  const onlyCustomRes = mod.applyAntiArchaic(
+    '掌柜递出九转金丹与玉佩<JSONPatch>[{"op":"replace","path":"/item","value":"掌柜的九转金丹"}]</JSONPatch>',
+    { ...onlyCustomCfg, sanitizeVariables: true }
+  );
+  assert.strictEqual(
+    onlyCustomRes.text,
+    '掌柜递出高阶魔药与玉佩<JSONPatch>[{"op":"replace","path":"/item","value":"掌柜的高阶魔药"}]</JSONPatch>',
+    '关闭内置规则后，正文与 JSONPatch 均不得触发任何内置规则或内置覆写，仅生效启用的自定义规则'
+  );
+  assert.strictEqual(onlyCustomRes.hitCount, 2);
+  assert.ok(onlyCustomRes.details.every(d => d.isCustom === true && d.rule === '金丹'));
+
+  // 仅关闭内置且无任何自定义规则时原样保留
+  const allOffRes = mod.applyAntiArchaic('掌柜拿着玉佩和九转金丹', { builtinEnabled: false, customRules: [] });
+  assert.strictEqual(allOffRes.changed, false);
+  assert.strictEqual(allOffRes.text, '掌柜拿着玉佩和九转金丹');
+
+  // 误杀反推与可疑词扫描在 builtinEnabled=false 时必须跳过内置命中与源头拼接建议（对照 builtinEnabled=true 必然命中组）
+  assert.ok(mod.scanSuspectsInText('我今天我面钓了一条鱼', { builtinEnabled: true }).length > 0, '对照组：开启内置时应扫出可疑词');
+  assert.deepStrictEqual(mod.scanSuspectsInText('我今天我面钓了一条鱼', { builtinEnabled: false }), []);
+
+  const builtinHitRef = mod.analyzeMistakeDiff('老板笑着收起吊坠', '老板笑着收起玉佩', { builtinEnabled: true });
+  assert.ok(builtinHitRef.hunks[0].hitRules.some(h => h.ruleName === '杀玉佩→吊坠'), '对照组：开启内置时应命中杀玉佩→吊坠');
+  const customOnlyAna = mod.analyzeMistakeDiff('老板笑着收起吊坠', '老板笑着收起玉佩', { builtinEnabled: false });
+  assert.strictEqual(customOnlyAna.hunks[0].hitRules.length, 0, '关闭内置后不应命中任何内置规则');
+  assert.ok(customOnlyAna.hunks[0].newRuleSuggestions.length > 0, '关闭内置后应直接给出新规则建议');
+
+  const sourceSkipAna = mod.analyzeMistakeDiff(
+    '一个戴着厚圆框眼镜的老老板正趴在账簿上',
+    '一个戴着厚圆框眼镜的老板正趴在账簿上',
+    {
+      builtinEnabled: false,
+      ruleOverrides: { '杀掌柜的|掌柜': { findRegex: '/掌柜的|掌柜/g', replaceString: '老板' } }
+    }
+  );
+  assert.strictEqual(sourceSkipAna.hunks[0].hitRules.length, 0);
+  assert.strictEqual(sourceSkipAna.hunks[0].adjacentSourceRules.length, 0, '关闭内置后不应再建议升级内置源头规则');
+
+  // 恢复开启内置规则后，原有的 disabledRules、ruleOverrides 与 ruleHistory 必须完好保留
+  const cfgWithHist = {
+    ...onlyCustomCfg,
+    ruleHistory: {
+      '杀玉佩→吊坠': [
+        { findRegex: '/玉佩/g', replaceString: '吊饰', savedAt: '2026-12-01T00:00:00.000Z', note: '历史快照' }
+      ]
+    }
+  };
+  const restoredBuiltinCfg = { ...cfgWithHist, builtinEnabled: true };
+  assert.strictEqual(
+    mod.applyAntiArchaic('我的同僚与掌柜拿出九转金丹和玉佩', restoredBuiltinCfg).text,
+    '我的同僚与老板拿出高阶魔药和护符',
+    '恢复开启内置规则后，此前单条禁用（同僚）与改写（玉佩→护符）必须完好生效'
+  );
+  const revertedAfterRestore = mod.revertBuiltinToHistory(restoredBuiltinCfg, '杀玉佩→吊坠', 0);
+  assert.strictEqual(revertedAfterRestore.ruleOverrides['杀玉佩→吊坠'].replaceString, '吊饰', 'ruleHistory 应完好保留并可回退');
+
+  // 导入导出、差异预览与旧配置/工作台补丁兼容矩阵
+  const exportedOnlyCustom = mod.exportConfigData(cfgWithHist);
+  assert.strictEqual(exportedOnlyCustom.config.builtinEnabled, false);
+  const flagPreview = mod.previewImportConfigData(JSON.stringify(exportedOnlyCustom), mod.DEFAULT_CONFIG, { mode: 'merge' });
+  assert.ok(flagPreview.flagChanges.some(f => f.key === 'builtinEnabled' && f.from === true && f.to === false));
+  const reverseFlagPreview = mod.previewImportConfigData(
+    JSON.stringify({ builtinEnabled: true }),
+    cfgWithHist,
+    { mode: 'merge' }
+  );
+  assert.ok(reverseFlagPreview.flagChanges.some(f => f.key === 'builtinEnabled' && f.from === false && f.to === true));
+
+  const legacyMergeKeepBuiltinOff = mod.importConfigData(
+    JSON.stringify({ whitelist: ['测试保留'] }),
+    cfgWithHist,
+    { mode: 'merge' }
+  );
+  assert.strictEqual(legacyMergeKeepBuiltinOff.config.builtinEnabled, false, '合并旧版缺字段配置绝不得重置本地 builtinEnabled=false');
+  assert.strictEqual(legacyMergeKeepBuiltinOff.config.ruleHistory['杀玉佩→吊坠'].length, 1);
+
+  const legacyReplaceResetBuiltin = mod.importConfigData(
+    JSON.stringify({ whitelist: ['测试覆盖'] }),
+    cfgWithHist,
+    { mode: 'replace' }
+  );
+  assert.strictEqual(legacyReplaceResetBuiltin.config.builtinEnabled, true, '覆盖导入缺 builtinEnabled 旧配置应复位为默认 true');
+  const legacyReplacePreview = mod.previewImportConfigData(
+    JSON.stringify({ whitelist: ['测试覆盖'] }),
+    cfgWithHist,
+    { mode: 'replace' }
+  );
+  assert.ok(legacyReplacePreview.flagChanges.some(f => f.key === 'builtinEnabled' && f.from === false && f.to === true));
+
+  const studioKeepOffMerge = mod.importConfigData(studioPatch, cfgWithHist, { mode: 'merge' });
+  assert.strictEqual(studioKeepOffMerge.config.builtinEnabled, false, 'merge 导入工作台补丁必须保留本地 builtinEnabled=false');
+  const studioKeepOffReplace = mod.importConfigData(studioPatch, cfgWithHist, { mode: 'replace' });
+  assert.strictEqual(studioKeepOffReplace.config.builtinEnabled, false, 'replace 导入工作台补丁也必须保留本地 builtinEnabled=false');
+
+  const snippetImport = mod.importConfigData(JSON.stringify({ builtinEnabled: false }), mod.DEFAULT_CONFIG, { mode: 'merge' });
+  assert.strictEqual(snippetImport.config.builtinEnabled, false);
+
   // 4. 模拟酒馆助手运行时：仅改 assistant、支持撤回、尊重撤回不复改、支持强制重洗与卸载
   const messages = [
     { message_id: 0, role: 'user', message: '老夫来买玉佩' },
@@ -892,6 +1000,36 @@ test('tavern-helper: 构建产物与规则库同步、全量 __ALL__ 用例 0 �
   const reUser = await runtime.processLatestAssistant();
   assert.strictEqual(reUser.changed, true);
   assert.strictEqual(messages[2].message, '用户手改后的同事与吊坠');
+
+  // 运行时一键关闭内置规则，仅保留自定义规则后重配，然后再恢复开启内置规则
+  messages.push({ message_id: 3, role: 'assistant', message: '掌柜拿着九转金丹和玉佩。' });
+  runtime.setConfig({
+    builtinEnabled: true,
+    customRules: [{ id: 'rt-c1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true }]
+  });
+  await emit('MESSAGE_RECEIVED', 3);
+  assert.strictEqual(messages[3].message, '老板拿着高阶魔药和吊坠。');
+  runtime.setConfig({ builtinEnabled: false });
+  const reOnlyCustom = await runtime.processLatestAssistant();
+  assert.strictEqual(reOnlyCustom.changed, true);
+  assert.strictEqual(reOnlyCustom.fromRaw, true);
+  assert.strictEqual(messages[3].message, '掌柜拿着高阶魔药和玉佩。', '关闭内置规则并重配后，应仅保留自定义规则替换');
+  runtime.setConfig({ builtinEnabled: true, customRules: [] });
+  const reRestoreBuiltin = await runtime.processLatestAssistant();
+  assert.strictEqual(reRestoreBuiltin.changed, true);
+  assert.strictEqual(messages[3].message, '老板拿着九转金丹和吊坠。', '恢复开启内置规则并重配后，应重新恢复内置替换');
+
+  // 无自定义规则且关闭内置规则时，重配必须彻底恢复原文（restoredToRaw）并清理正文历史，再开内置可再次生效
+  runtime.setConfig({ builtinEnabled: false, customRules: [] });
+  const reRestoredRaw = await runtime.processLatestAssistant();
+  assert.strictEqual(reRestoredRaw.changed, true);
+  assert.strictEqual(reRestoredRaw.restoredToRaw, true);
+  assert.strictEqual(messages[3].message, '掌柜拿着九转金丹和玉佩。');
+  assert.strictEqual(runtime.getHistory().length, 0, '恢复原文后应清理对应正文历史');
+  runtime.setConfig({ builtinEnabled: true });
+  const reBuiltinAgain = await runtime.processLatestAssistant();
+  assert.strictEqual(reBuiltinAgain.changed, true);
+  assert.strictEqual(messages[3].message, '老板拿着九转金丹和吊坠。');
 
   // 5. 三段式版本比较与静默更新检查（GitHub 失败回退 jsDelivr + 5 分钟缓存冷却 + +dev 开发版防降级）
   assert.strictEqual(mod.compareSemver('v1.2.10', 'v1.2.2'), 1);
@@ -1401,6 +1539,37 @@ test('酒馆助手方案A：JSONPatch value 定向净化与变量树/MVU同步�
   await emit('mag_variable_update_ended', asyncMvuPayload);
   assert.ok(Object.prototype.hasOwnProperty.call(asyncMvuPayload.stat_data, '同僚'), 'MVU 回调中也不得改动键名');
   assert.strictEqual(asyncMvuPayload.stat_data['同僚'].评价, '同事赠予吊坠');
+
+  // 纯变量树函数 & 运行时变量净化在 builtinEnabled: false 时仅执行自定义规则，无自定义规则不改动
+  const varTreeInput = { 角色: { 说明: '掌柜递出九转金丹与玉佩' } };
+  const varOnlyCustom = mod.sanitizeVariableTree(varTreeInput, {
+    builtinEnabled: false,
+    customRules: [{ id: 'vt1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true }]
+  });
+  assert.strictEqual(varOnlyCustom.changed, true);
+  assert.strictEqual(varOnlyCustom.data.角色.说明, '掌柜递出高阶魔药与玉佩');
+
+  const varTreeNoCustom = { 角色: { 说明: '掌柜递出玉佩' } };
+  const varInPlaceOff = mod.sanitizeVariableTreeInPlace(varTreeNoCustom, { builtinEnabled: false, customRules: [] });
+  assert.strictEqual(varInPlaceOff.changed, false);
+  assert.strictEqual(varTreeNoCustom.角色.说明, '掌柜递出玉佩');
+
+  await rt.revertLast();
+  msgVars.stat_data['掌柜'].说明 = '掌柜拿着九转金丹与玉佩';
+  rt.setConfig({
+    builtinEnabled: false,
+    sanitizeVariables: true,
+    customRules: [{ id: 'rtv1', name: '金丹', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true }]
+  });
+  const rtVarOnlyCustom = await rt.sanitizeVariablesNow();
+  assert.strictEqual(rtVarOnlyCustom.changed, true);
+  assert.strictEqual(msgVars.stat_data['掌柜'].说明, '掌柜拿着高阶魔药与玉佩', '运行时关闭内置后 sanitizeVariablesNow 应仅执行自定义规则');
+  await rt.revertLast();
+  rt.setConfig({ customRules: [] });
+  const mvuPayloadOff = { stat_data: { 掌柜: { 描述: '掌柜拿着玉佩' } } };
+  await emit('mag_variable_update_ended', mvuPayloadOff);
+  assert.strictEqual(mvuPayloadOff.stat_data['掌柜'].描述, '掌柜拿着玉佩', '关闭内置且无自定义规则时 MVU 回调不应改动变量');
+  rt.setConfig({ builtinEnabled: true });
 
   // 配置导入预览应识别 sanitizeVariables 开关差异
   const preview = mod.previewImportConfigData(
