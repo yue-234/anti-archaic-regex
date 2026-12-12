@@ -2456,6 +2456,193 @@ test('tavern-helper: 配置持久化、跨实例防覆写同步、写失败告�
   rtNoop.destroy();
 });
 
+test('tavern-helper: 自定义规则搜索与状态筛选纯逻辑与面板锚点回归', async () => {
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+  assert.strictEqual(typeof mod.filterCustomRules, 'function');
+
+  const sampleRules = [
+    { id: 'c1', name: '炼丹替换', find: '/炼丹炉|丹炉/g', replace: '炼金炉', isRegex: true, enabled: true },
+    { id: 'c2', name: '金丹改魔药', find: '九转金丹', replace: 'High-Tier Potion', isRegex: false, enabled: true },
+    { id: 'c3', name: '删掉废词', find: '/(?<!魔)法宝/g', replace: '', isRegex: true, enabled: false },
+    { id: 'c4', name: '禁用字面量', find: '储物袋', replace: '空间囊', isRegex: false, enabled: false }
+  ];
+
+  assert.deepStrictEqual(mod.filterCustomRules(null, '炼丹', 'all'), []);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '  ', 'all').map(r => r.id), ['c1', 'c2', 'c3', 'c4']);
+
+  // 按规则名、匹配词/正则、替换词（含英文大小写不敏感与正则元字符字面搜索）
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '金丹改', 'all').map(r => r.id), ['c2']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '丹炉', 'all').map(r => r.id), ['c1']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, 'potion', 'all').map(r => r.id), ['c2']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '(?<!', 'all').map(r => r.id), ['c3']);
+
+  // 5 档筛选条件独立及与关键词组合
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '', 'enabled').map(r => r.id), ['c1', 'c2']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '', 'disabled').map(r => r.id), ['c3', 'c4']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '', 'regex').map(r => r.id), ['c1', 'c3']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '', 'literal').map(r => r.id), ['c2', 'c4']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '炼', 'enabled').map(r => r.id), ['c1']);
+  assert.deepStrictEqual(mod.filterCustomRules(sampleRules, '炼', 'disabled'), []);
+
+  // 兼容未标准化对象字段（findRegex / replaceString / disabled）及非法元素 / 未知 filterMode 容错
+  const rawCompat = [
+    { id: 'raw1', name: '原始结构', findRegex: '/灵石/g', replaceString: 'Mana Stone', isRegex: true, disabled: true }
+  ];
+  assert.deepStrictEqual(mod.filterCustomRules(rawCompat, 'mana', 'disabled').map(r => r.id), ['raw1']);
+  assert.deepStrictEqual(mod.filterCustomRules(rawCompat, 'mana', 'enabled'), []);
+  assert.deepStrictEqual(
+    mod.filterCustomRules([null, undefined, 'bad', { id: 'onlyName', name: '仅名称' }], '', 'unknown-mode').map(r => r.id),
+    ['onlyName']
+  );
+
+  // 构建产物面板模板含自定义搜索栏、筛选下拉、清空按钮、统计条与替换明细跳转锚点
+  const distSource = fs.readFileSync(distPath, 'utf8');
+  for (const token of [
+    'id="aa-custom-search"',
+    'id="aa-custom-filter"',
+    'id="aa-custom-clear-search"',
+    'id="aa-custom-stats"',
+    'data-aa-action="custom-clear-search"',
+    'data-aa-action="jump-custom"',
+    'id="aa-custom-enabled"',
+    'id="aa-btn-toggle-all-custom"',
+    'id="aa-custom-closed-banner"',
+    'data-aa-action="toggle-all-custom"'
+  ]) {
+    assert.ok(distSource.includes(token), `dist/anti-archaic.js 缺少预期锚点: ${token}`);
+  }
+  assert.strictEqual(distSource.includes('id="aa-custom-toggle-builtin-btn"'), false, '自定义页右上角不应再残留内置规则开关按钮');
+});
+
+test('tavern-helper: 一键关闭自定义规则（customEnabled）正文/变量隔离、单条状态保留与导入兼容', async () => {
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+
+  assert.strictEqual(mod.DEFAULT_CONFIG.customEnabled, true);
+  assert.strictEqual(mod.normalizeConfig({}).customEnabled, true);
+  assert.strictEqual(mod.normalizeConfig({ customEnabled: false }).customEnabled, false);
+
+  const customList = [
+    { id: 'ce1', name: '金丹改魔药', find: '九转金丹', replace: '高阶魔药', isRegex: false, enabled: true },
+    { id: 'ce2', name: '禁用条保留', find: '灵石', replace: '魔石', isRegex: false, enabled: false }
+  ];
+
+  // customEnabled: false 时仅执行内置规则，自定义规则（正文 + JSONPatch + 变量树）均不生效
+  const offCfg = mod.normalizeConfig({
+    builtinEnabled: true,
+    customEnabled: false,
+    sanitizeVariables: true,
+    customRules: customList
+  });
+  const textWithPatch = '掌柜拿着九转金丹和灵石<JSONPatch>[{"op":"replace","path":"/道具","value":"掌柜的九转金丹"}]</JSONPatch>';
+  const offRes = mod.applyAntiArchaic(textWithPatch, offCfg);
+  assert.strictEqual(offRes.text, '老板拿着九转金丹和灵石<JSONPatch>[{"op":"replace","path":"/道具","value":"老板九转金丹"}]</JSONPatch>');
+  assert.strictEqual(offRes.details.some(d => d.isCustom), false, '关闭自定义规则后不得命中任何自定义规则');
+
+  const varTree = { stat_data: { 描述: '掌柜拿着九转金丹' } };
+  const varOffRes = mod.sanitizeVariableTree(varTree, offCfg);
+  assert.strictEqual(varOffRes.data.stat_data.描述, '老板拿着九转金丹');
+
+  // 双总关（builtinEnabled: false 且 customEnabled: false）时不产生任何替换
+  const bothOff = mod.applyAntiArchaic(textWithPatch, { ...offCfg, builtinEnabled: false });
+  assert.strictEqual(bothOff.changed, false);
+  assert.strictEqual(bothOff.text, textWithPatch);
+
+  // 恢复开启 customEnabled 后，单条 enabled/disabled 状态必须完好保留
+  const restoredCfg = mod.normalizeConfig({ ...offCfg, customEnabled: true });
+  assert.deepStrictEqual(restoredCfg.customRules.map(r => r.enabled), [true, false]);
+  const onRes = mod.applyAntiArchaic('掌柜拿着九转金丹和灵石', restoredCfg);
+  assert.strictEqual(onRes.text, '老板拿着高阶魔药和灵石');
+
+  // 导入导出与预览兼容：支持单开关片段，且合并旧版缺字段配置时不覆盖本地 customEnabled: false
+  const snippetPreview = mod.previewImportConfigData(
+    JSON.stringify({ customEnabled: false }),
+    mod.DEFAULT_CONFIG,
+    { mode: 'merge' }
+  );
+  assert.strictEqual(snippetPreview.sourceKind, 'helper-config');
+  assert.deepStrictEqual(
+    snippetPreview.flagChanges.map(f => ({ key: f.key, from: f.from, to: f.to })),
+    [{ key: 'customEnabled', from: true, to: false }]
+  );
+
+  const legacyPreview = mod.previewImportConfigData(
+    JSON.stringify({ whitelist: ['茶会'] }),
+    { customEnabled: false, customRules: customList },
+    { mode: 'merge' }
+  );
+  assert.strictEqual(legacyPreview.flagChanges.length, 0, '预览合并缺少 customEnabled 的旧配置时不应触发开关变更');
+
+  const legacyImport = mod.importConfigData(
+    JSON.stringify({ whitelist: ['茶会'] }),
+    { customEnabled: false, customRules: customList },
+    { mode: 'merge' }
+  );
+  assert.strictEqual(legacyImport.config.customEnabled, false, '合并缺少 customEnabled 的旧版配置时应保留本地关闭状态');
+  assert.strictEqual(legacyImport.config.customRules.length, 2);
+
+  const patchMerge = mod.importConfigData(
+    JSON.stringify({
+      schema: 'anti-archaic-patch-v1',
+      disabledRules: [],
+      overrides: {},
+      customRules: {
+        'regex-测试补丁.json': { scriptName: '测试补丁', findRegex: '/修仙/g', replaceString: '魔法', disabled: false }
+      }
+    }),
+    { customEnabled: false, customRules: customList },
+    { mode: 'merge' }
+  );
+  assert.strictEqual(patchMerge.sourceKind, 'studio-patch');
+  assert.strictEqual(patchMerge.config.customEnabled, false, '合并工作台补丁包时必须保留本地 customEnabled 关闭状态');
+
+  const legacyReplace = mod.importConfigData(
+    JSON.stringify({ whitelist: ['茶会'] }),
+    { customEnabled: false, customRules: customList },
+    { mode: 'replace' }
+  );
+  assert.strictEqual(legacyReplace.config.customEnabled, true, '覆盖导入缺字段配置时 customEnabled 应按默认 true 重置');
+
+  // 运行时跨实例同步 customEnabled: false 并作用于 processMessage 与 sanitizeVariablesNow
+  const syncMap = new Map();
+  const syncStorage = {
+    getItem: k => (syncMap.has(k) ? syncMap.get(k) : null),
+    setItem: (k, v) => syncMap.set(k, String(v))
+  };
+  const syncMsgs = [{ message_id: 0, role: 'assistant', message: '掌柜拿着九转金丹。' }];
+  let syncVars = { stat_data: { 道具: '掌柜的九转金丹' } };
+  const makeSyncEnv = () => ({
+    hasTavernHelper: true,
+    localStorage: syncStorage,
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: id => syncMsgs.filter(m => m.message_id === id).map(m => ({ ...m })),
+    setChatMessages: async updates => {
+      for (const u of updates) {
+        const m = syncMsgs.find(x => x.message_id === u.message_id);
+        if (m && typeof u.message === 'string') m.message = u.message;
+      }
+    },
+    getVariables: async ({ type }) => (type === 'message' ? JSON.parse(JSON.stringify(syncVars)) : {}),
+    replaceVariables: async (next, { type }) => {
+      if (type === 'message') syncVars = JSON.parse(JSON.stringify(next));
+    },
+    getLastMessageId: () => 0,
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  const instA = mod.initTavernHelper(makeSyncEnv());
+  const instB = mod.initTavernHelper(makeSyncEnv());
+  instA.setConfig({ builtinEnabled: true, customEnabled: false, sanitizeVariables: true, customRules: customList });
+  assert.strictEqual(instB.getConfig().customEnabled, false);
+  await instB.processMessage(0);
+  await instB.sanitizeVariablesNow({ messageId: 0 });
+  assert.strictEqual(syncMsgs[0].message, '老板拿着九转金丹。', '跨实例关闭 customEnabled 后仅执行内置规则');
+  assert.strictEqual(syncVars.stat_data.道具, '老板九转金丹', '跨实例关闭 customEnabled 后变量净化仅执行内置规则');
+  instA.destroy();
+  instB.destroy();
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;
