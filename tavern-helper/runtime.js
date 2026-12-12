@@ -47,6 +47,7 @@ const BUILTIN_THINK_TAGS = [
 ];
 
 const STORAGE_KEY = 'anti_archaic_helper_config_v1';
+const STORAGE_CORRUPT_BACKUP_KEY = 'anti_archaic_helper_config_v1_corrupt_backup';
 const UPDATE_CACHE_KEY = 'anti_archaic_helper_update_cache_v4';
 const CDN_HOST_CACHE_KEY = 'anti_archaic_helper_cdn_host_v1';
 const SESSION_STATE_KEY = 'anti_archaic_helper_session_v1';
@@ -185,18 +186,28 @@ function normalizeRuleOverrides(rawOverrides) {
   const out = {};
   if (!rawOverrides || typeof rawOverrides !== 'object' || Array.isArray(rawOverrides)) return out;
   for (const [name, ov] of Object.entries(rawOverrides)) {
-    if (!BUILTIN_MAP.has(name)) continue;
     if (!ov || typeof ov !== 'object' || Array.isArray(ov)) continue;
     const base = BUILTIN_MAP.get(name);
-    const findRegex = typeof ov.findRegex === 'string' && ov.findRegex.trim() ? ov.findRegex.trim() : base.findRegex;
-    const replaceString = typeof ov.replaceString === 'string' ? ov.replaceString : base.replaceString;
-    const parsed = parseRulePattern(findRegex, true);
-    if (!parsed.ok) continue;
-    if (parsed.normalizedRegex === base.findRegex && replaceString === base.replaceString) continue;
-    out[name] = {
-      findRegex: parsed.normalizedRegex,
-      replaceString
-    };
+    if (base) {
+      const findRegex = typeof ov.findRegex === 'string' && ov.findRegex.trim() ? ov.findRegex.trim() : base.findRegex;
+      const replaceString = typeof ov.replaceString === 'string' ? ov.replaceString : base.replaceString;
+      const parsed = parseRulePattern(findRegex, true);
+      if (!parsed.ok) continue;
+      if (parsed.normalizedRegex === base.findRegex && replaceString === base.replaceString) continue;
+      out[name] = {
+        findRegex: parsed.normalizedRegex,
+        replaceString
+      };
+    } else {
+      // 跨版本透传未知内置规则改写，避免旧版脚本运行或保存时洗掉新版规则记录
+      if (typeof ov.findRegex !== 'string' || !ov.findRegex.trim() || typeof ov.replaceString !== 'string') continue;
+      const parsed = parseRulePattern(ov.findRegex.trim(), true);
+      if (!parsed.ok) continue;
+      out[name] = {
+        findRegex: parsed.normalizedRegex,
+        replaceString: ov.replaceString
+      };
+    }
   }
   return out;
 }
@@ -205,7 +216,7 @@ function normalizeRuleHistory(rawHistory) {
   const out = {};
   if (!rawHistory || typeof rawHistory !== 'object' || Array.isArray(rawHistory)) return out;
   for (const [name, list] of Object.entries(rawHistory)) {
-    if (!BUILTIN_MAP.has(name) || !Array.isArray(list)) continue;
+    if (!Array.isArray(list)) continue;
     const clean = [];
     for (const entry of list) {
       if (!entry || typeof entry !== 'object') continue;
@@ -250,7 +261,7 @@ export function normalizeConfig(input) {
     : [];
   const excludeVarKeys = toStrArray(src.excludeVarKeys);
 
-  const disabledRules = toStrArray(src.disabledRules).filter(name => BUILTIN_MAP.has(name));
+  const disabledRules = toStrArray(src.disabledRules);
   const ruleOverrides = normalizeRuleOverrides(src.ruleOverrides);
   const ruleHistory = normalizeRuleHistory(src.ruleHistory);
   const seenCustomIds = new Set();
@@ -2547,7 +2558,8 @@ function resolveTopSameOriginWindow() {
   return cur;
 }
 
-function getStorage() {
+function getStorage(customEnv = null) {
+  if (customEnv && customEnv.localStorage) return customEnv.localStorage;
   const topWin = resolveTopSameOriginWindow();
   const candidates = topWin && topWin !== window ? [topWin, window] : (typeof window !== 'undefined' ? [window] : []);
   for (const w of candidates) {
@@ -2671,29 +2683,76 @@ export function buildCdnCandidateUrls(
   return urls;
 }
 
-function loadConfig() {
-  const storage = getStorage();
-  if (!storage) return normalizeConfig(DEFAULT_CONFIG);
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return normalizeConfig(DEFAULT_CONFIG);
-    return normalizeConfig(JSON.parse(raw));
-  } catch {
-    return normalizeConfig(DEFAULT_CONFIG);
+function loadConfigDetailed(storage = null) {
+  const store = storage || getStorage();
+  if (!store) {
+    return { config: normalizeConfig(DEFAULT_CONFIG), raw: null, ok: false, reason: 'no-storage' };
   }
-}
-
-function saveConfig(cfg) {
-  const normalized = normalizeConfig(cfg);
-  const storage = getStorage();
-  if (storage) {
+  let raw = null;
+  try {
+    raw = store.getItem(STORAGE_KEY);
+  } catch (e) {
+    return {
+      config: normalizeConfig(DEFAULT_CONFIG),
+      raw: null,
+      ok: false,
+      reason: 'read-error',
+      error: e && e.message ? e.message : String(e)
+    };
+  }
+  if (!raw) {
+    return { config: normalizeConfig(DEFAULT_CONFIG), raw: null, ok: true, reason: 'empty' };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('config payload is not an object');
+    }
+    return { config: normalizeConfig(parsed), raw, ok: true, reason: 'loaded' };
+  } catch (e) {
+    // 仅在读到非空内容但解析或结构校验失败时备份损坏原串，避免瞬时读错误覆盖
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      store.setItem(STORAGE_CORRUPT_BACKUP_KEY, raw);
     } catch {
       // ignore
     }
+    return {
+      config: normalizeConfig(DEFAULT_CONFIG),
+      raw: null,
+      ok: false,
+      reason: 'parse-error',
+      error: e && e.message ? e.message : String(e)
+    };
   }
-  return normalized;
+}
+
+function loadConfig(storage = null) {
+  return loadConfigDetailed(storage).config;
+}
+
+function saveConfigDetailed(cfg, storage = null) {
+  const normalized = normalizeConfig(cfg);
+  const store = storage || getStorage();
+  if (!store) {
+    return { config: normalized, raw: null, saved: false, reason: 'no-storage', error: '当前环境无可用 localStorage' };
+  }
+  const serialized = JSON.stringify(normalized);
+  try {
+    store.setItem(STORAGE_KEY, serialized);
+    return { config: normalized, raw: serialized, saved: true, reason: 'ok', error: null };
+  } catch (e) {
+    return {
+      config: normalized,
+      raw: null,
+      saved: false,
+      reason: 'write-error',
+      error: e && e.message ? e.message : String(e)
+    };
+  }
+}
+
+function saveConfig(cfg, storage = null) {
+  return saveConfigDetailed(cfg, storage).config;
 }
 
 export function parseSemver(raw) {
@@ -3448,7 +3507,13 @@ export function initTavernHelper(customEnv = null) {
     }
   }
 
-  let config = loadConfig();
+  const configStore = getStorage(customEnv);
+  const initLoaded = loadConfigDetailed(configStore);
+  let config = initLoaded.config;
+  let lastConfigRaw = initLoaded.raw;
+  let configLoadCorrupted = !initLoaded.ok && initLoaded.reason === 'parse-error';
+  let activePanelSyncUi = null;
+
   const processingIds = new Set();
   const sanitizingKeys = new Set();
   const historyList = [];
@@ -3676,6 +3741,52 @@ export function initTavernHelper(customEnv = null) {
     }
   };
 
+  const syncConfigFromStorage = () => {
+    if (destroyed || !configStore) return false;
+    let raw = null;
+    try {
+      raw = configStore.getItem(STORAGE_KEY);
+    } catch {
+      return false;
+    }
+    if (raw === lastConfigRaw) return false;
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+      config = normalizeConfig(parsed);
+      lastConfigRaw = raw;
+      configLoadCorrupted = false;
+      if (typeof activePanelSyncUi === 'function') activePanelSyncUi();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const mutateConfig = (updater, { silentWriteError = false } = {}) => {
+    syncConfigFromStorage();
+    const nextInput = typeof updater === 'function' ? updater(config) : updater;
+    const normalizedNext = normalizeConfig(nextInput);
+    const nextSerialized = JSON.stringify(normalizedNext);
+    if (lastConfigRaw !== null && nextSerialized === lastConfigRaw) {
+      config = normalizedNext;
+      return { config: normalizedNext, raw: lastConfigRaw, saved: true, unchanged: true, reason: 'unchanged', error: null };
+    }
+    const res = saveConfigDetailed(normalizedNext, configStore);
+    config = res.config;
+    if (res.saved) {
+      lastConfigRaw = res.raw;
+      configLoadCorrupted = false;
+    } else if (!silentWriteError && (res.reason === 'write-error' || !customEnv)) {
+      notify(
+        'warning',
+        `配置仅在当前页面生效，写入本地存储失败（可能浏览器存储空间已满或处于受限模式）：${res.error || res.reason}`
+      );
+    }
+    return res;
+  };
+
   const trackRawOrigin = (messageId, rawText, lastWrittenText) => {
     if (rawOriginMap.has(messageId)) {
       const prev = rawOriginMap.get(messageId);
@@ -3876,6 +3987,7 @@ export function initTavernHelper(customEnv = null) {
     includeChatVars = undefined
   } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed', hitCount: 0, hits: [], details: [], backups: [] };
+    syncConfigFromStorage();
     if (!force && !config.enabled) {
       return { changed: false, reason: 'disabled', hitCount: 0, hits: [], details: [], backups: [] };
     }
@@ -4076,6 +4188,7 @@ export function initTavernHelper(customEnv = null) {
 
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed' };
+    syncConfigFromStorage();
     if (!force && !config.enabled) return { changed: false, reason: 'disabled' };
     if (typeof messageId !== 'number' || Number.isNaN(messageId) || messageId < 0) {
       return { changed: false, reason: 'invalid-id' };
@@ -4342,7 +4455,9 @@ export function initTavernHelper(customEnv = null) {
     if (mvu.events && mvu.events.VARIABLE_UPDATE_ENDED) {
       mvuHooked = true;
       registerListener(mvu.events.VARIABLE_UPDATE_ENDED, async variables => {
-        if (destroyed || revertingVarsDepth > 0 || !config.enabled || !config.sanitizeVariables) return;
+        if (destroyed || revertingVarsDepth > 0) return;
+        syncConfigFromStorage();
+        if (!config.enabled || !config.sanitizeVariables) return;
         if (!variables || typeof variables !== 'object') return;
         const prevSnapshot = clonePlainData(variables);
         const res = sanitizeVariableTreeInPlace(variables, { ...config, enabled: true }, { pathPrefix: 'mvu' });
@@ -4376,6 +4491,7 @@ export function initTavernHelper(customEnv = null) {
   });
   if (env.tavern_events.MESSAGE_SWIPED) {
     registerListener(env.tavern_events.MESSAGE_SWIPED, async messageId => {
+      syncConfigFromStorage();
       if (config.handleSwipe && typeof messageId === 'number') await processMessage(messageId);
     });
   }
@@ -4588,6 +4704,7 @@ export function initTavernHelper(customEnv = null) {
     const doc = getUiDocument();
     if (!doc) return;
     closePanel();
+    syncConfigFromStorage();
 
     let activeTab = initialTab;
     let builtinSearch = '';
@@ -4599,6 +4716,7 @@ export function initTavernHelper(customEnv = null) {
     let expandedRuleDiff = false;
     let cachedOlderHost = null;
     let pendingImportPreview = null;
+    let pendingImportMeta = null;
     let lastSuspects = [];
     let lastAnalysis = null;
     let loadedDiffBase = null;
@@ -4688,17 +4806,17 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-tabs-wrap { flex-shrink:0; padding:10px 18px; border-bottom:1px solid var(--aa-border); background:rgba(0,0,0,0.18); }
         #${PANEL_ID}.aa-mobile .aa-tabs-wrap { padding:8px 10px; }
         #${PANEL_ID} .aa-tabs { display:flex; gap:4px; padding:4px; border-radius:11px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.06); flex-wrap:wrap; }
-        #${PANEL_ID}.aa-mobile .aa-tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
-        #${PANEL_ID}.aa-mobile .aa-tabs::-webkit-scrollbar { display:none; }
+        #${PANEL_ID}.aa-mobile .aa-tabs { flex-wrap:wrap; overflow-x:visible; gap:4px; }
         #${PANEL_ID} .aa-tab { position:relative; flex-shrink:0; white-space:nowrap; display:inline-flex; align-items:center; gap:6px; background:transparent; color:var(--aa-muted); border:1px solid transparent; border-radius:8px; padding:7px 12px; font-size:12.5px; font-weight:500; cursor:pointer; transition:all 0.15s; }
         #${PANEL_ID} .aa-tab:hover { color:#eef2f8; background:rgba(255,255,255,0.045); }
-        #${PANEL_ID}.aa-mobile .aa-tab { padding:6px 10px; font-size:12px; }
+        #${PANEL_ID}.aa-mobile .aa-tab { flex:1 0 auto; justify-content:center; padding:6px 8px; font-size:12px; gap:4px; background:rgba(255,255,255,0.025); }
         #${PANEL_ID} .aa-tab.active { background:linear-gradient(135deg,rgba(91,140,255,0.24),rgba(124,92,255,0.2)); color:#ffffff; border-color:rgba(91,140,255,0.42); font-weight:600; box-shadow:0 2px 10px rgba(76,110,245,0.2); }
         #${PANEL_ID} .aa-tab-cnt { font-size:11px; padding:0 6px; border-radius:999px; background:rgba(255,255,255,0.08); color:#cbd5e1; line-height:17px; }
         #${PANEL_ID} .aa-tab.active .aa-tab-cnt { background:rgba(91,140,255,0.35); color:#fff; }
         #${PANEL_ID} .aa-tab-cnt.off { background:rgba(248,113,113,0.22); color:#fca5a5; }
         #${PANEL_ID} .aa-tab.active .aa-tab-cnt.off { background:rgba(248,113,113,0.34); color:#fecaca; }
         #${PANEL_ID} .aa-red-dot { position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141a26; display:none; }
+        #${PANEL_ID}.aa-mobile .aa-red-dot { position:static; flex-shrink:0; margin-left:1px; box-shadow:none; }
 
         #${PANEL_ID} .aa-body { flex:1 1 auto; min-height:0; padding:14px 18px 16px; overflow:hidden; display:flex; flex-direction:column; }
         #${PANEL_ID}.aa-mobile .aa-body { padding:10px 12px; padding-bottom:max(14px, env(safe-area-inset-bottom, 14px)); overflow-y:auto; -webkit-overflow-scrolling:touch; display:block; }
@@ -5218,11 +5336,13 @@ export function initTavernHelper(customEnv = null) {
         showActionFeedback('warn', `以下排除块格式无效（标签名不得含空格/引号，正则须合法且不匹配空串）：${invalid.join('、')}`);
       }
       if (valid.length === 0) return;
-      const nextList = Array.from(new Set([...config.excludeBlocks, ...valid]));
-      config = saveConfig({ ...readGeneralDraft(), excludeBlocks: nextList });
+      const res = mutateConfig(latest => ({
+        ...latest,
+        excludeBlocks: Array.from(new Set([...latest.excludeBlocks, ...valid]))
+      }));
       inp.value = '';
       renderExcludeChips();
-      flashSaved();
+      if (res.saved) flashSaved();
     };
 
     const addExcludeVarKeysFromInput = () => {
@@ -5232,11 +5352,13 @@ export function initTavernHelper(customEnv = null) {
       if (!raw) return;
       const keys = raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
       if (keys.length === 0) return;
-      const nextList = Array.from(new Set([...config.excludeVarKeys, ...keys]));
-      config = saveConfig({ ...readGeneralDraft(), excludeVarKeys: nextList });
+      const res = mutateConfig(latest => ({
+        ...latest,
+        excludeVarKeys: Array.from(new Set([...latest.excludeVarKeys, ...keys]))
+      }));
       inp.value = '';
       renderExcludeChips();
-      flashSaved();
+      if (res.saved) flashSaved();
     };
 
     const addWhitelistWordsFromInput = () => {
@@ -5246,17 +5368,19 @@ export function initTavernHelper(customEnv = null) {
       if (!raw) return;
       const words = raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
       if (words.length === 0) return;
-      const nextWl = Array.from(new Set([...config.whitelist, ...words]));
-      config = saveConfig({ ...readGeneralDraft(), whitelist: nextWl });
+      const res = mutateConfig(latest => ({
+        ...latest,
+        whitelist: Array.from(new Set([...latest.whitelist, ...words]))
+      }));
       inp.value = '';
       renderWhitelistChips();
       renderHeaderAndTabs();
-      flashSaved();
+      if (res.saved) flashSaved();
     };
 
     const renderHeaderAndTabs = () => {
-      const disabledCount = config.disabledRules.length;
-      const overrideCount = Object.keys(config.ruleOverrides).length;
+      const disabledCount = config.disabledRules.filter(name => BUILTIN_MAP.has(name)).length;
+      const overrideCount = Object.keys(config.ruleOverrides).filter(name => BUILTIN_MAP.has(name)).length;
       const activeBuiltin = config.builtinEnabled ? RULE_COUNT - disabledCount : 0;
       const enabledCustom = config.customRules.filter(r => r.enabled).length;
       const builtinSummary = config.builtinEnabled
@@ -5365,13 +5489,24 @@ export function initTavernHelper(customEnv = null) {
 
       const prevScrollTop = listBox.scrollTop;
       let editDraft = null;
+      let focusState = null;
       if (editingBuiltinName) {
         const curItem = listBox.querySelector('.aa-bi-regex')?.closest('.aa-item');
         if (curItem && curItem.getAttribute('data-aa-rule') === editingBuiltinName) {
+          const reEl = curItem.querySelector('.aa-bi-regex');
+          const repEl = curItem.querySelector('.aa-bi-replace');
+          const activeEl = doc.activeElement;
+          if (activeEl === reEl || activeEl === repEl) {
+            focusState = {
+              selector: activeEl === reEl ? '.aa-bi-regex' : '.aa-bi-replace',
+              start: typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null,
+              end: typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null
+            };
+          }
           editDraft = {
             ruleName: editingBuiltinName,
-            regex: curItem.querySelector('.aa-bi-regex')?.value ?? null,
-            replace: curItem.querySelector('.aa-bi-replace')?.value ?? null,
+            regex: reEl?.value ?? null,
+            replace: repEl?.value ?? null,
             err: curItem.querySelector('.aa-bi-err')?.textContent ?? ''
           };
         }
@@ -5504,6 +5639,23 @@ export function initTavernHelper(customEnv = null) {
           if (reInp && editDraft.regex !== null) reInp.value = editDraft.regex;
           if (repInp && editDraft.replace !== null) repInp.value = editDraft.replace;
           if (errEl && editDraft.err) errEl.textContent = editDraft.err;
+          if (focusState) {
+            const targetInp = nextItem.querySelector(focusState.selector);
+            if (targetInp && typeof targetInp.focus === 'function') {
+              targetInp.focus();
+              if (
+                focusState.start !== null &&
+                focusState.end !== null &&
+                typeof targetInp.setSelectionRange === 'function'
+              ) {
+                try {
+                  targetInp.setSelectionRange(focusState.start, focusState.end);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
         }
       }
       listBox.scrollTop = prevScrollTop;
@@ -5767,10 +5919,10 @@ export function initTavernHelper(customEnv = null) {
       }
     };
 
-    const renderAll = () => {
+    const renderAll = ({ skipBuiltin = false } = {}) => {
       renderHeaderAndTabs();
       renderHistory();
-      renderBuiltinList();
+      if (!skipBuiltin) renderBuiltinList();
       renderCustomList();
       renderUpdateStatus(lastUpdateInfo);
       refreshLoadedMistakePreview();
@@ -5778,13 +5930,45 @@ export function initTavernHelper(customEnv = null) {
 
     syncGeneralInputs();
     renderAll();
+    let panelSyncingFromStorage = false;
+    activePanelSyncUi = () => {
+      if (panelSyncingFromStorage) return;
+      panelSyncingFromStorage = true;
+      try {
+        const activeEl = doc.activeElement;
+        const isEditingBuiltinInput = Boolean(
+          activeEl &&
+          overlay.contains(activeEl) &&
+          activeEl.classList &&
+          (activeEl.classList.contains('aa-bi-regex') || activeEl.classList.contains('aa-bi-replace'))
+        );
+        syncGeneralInputs();
+        renderAll({ skipBuiltin: isEditingBuiltinInput });
+      } finally {
+        panelSyncingFromStorage = false;
+      }
+    };
+    if (configLoadCorrupted) {
+      showActionFeedback('warn', '检测到本地配置 JSON 损坏，已自动备份至浏览器存储并暂时载入默认设置。');
+    }
     runUpdateCheck(false);
 
-    ['#aa-enabled', '#aa-builtin-enabled', '#aa-protect', '#aa-swipe', '#aa-think', '#aa-toast', '#aa-sanitize-vars', '#aa-sanitize-chat-vars'].forEach(sel => {
+    const CHECKBOX_FIELD_MAP = {
+      '#aa-enabled': 'enabled',
+      '#aa-builtin-enabled': 'builtinEnabled',
+      '#aa-protect': 'protectCodeAndTags',
+      '#aa-swipe': 'handleSwipe',
+      '#aa-think': 'skipThinkBlock',
+      '#aa-toast': 'showToast',
+      '#aa-sanitize-vars': 'sanitizeVariables',
+      '#aa-sanitize-chat-vars': 'sanitizeChatVariables'
+    };
+    Object.entries(CHECKBOX_FIELD_MAP).forEach(([sel, field]) => {
       const el = overlay.querySelector(sel);
       if (el) {
         el.addEventListener('change', () => {
-          config = saveConfig(readGeneralDraft());
+          const checked = Boolean(el.checked);
+          const res = mutateConfig(latest => ({ ...latest, [field]: checked }));
           syncGeneralInputs();
           renderHeaderAndTabs();
           if (sel === '#aa-builtin-enabled') {
@@ -5792,7 +5976,7 @@ export function initTavernHelper(customEnv = null) {
             renderCustomList();
             refreshLoadedMistakePreview();
           }
-          flashSaved();
+          if (res.saved) flashSaved();
         });
       }
     });
@@ -5855,6 +6039,7 @@ export function initTavernHelper(customEnv = null) {
       const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
       if (!rawText.trim()) {
         pendingImportPreview = null;
+        pendingImportMeta = null;
         if (confirmBtn) {
           confirmBtn.disabled = true;
           confirmBtn.style.display = 'none';
@@ -5868,8 +6053,10 @@ export function initTavernHelper(customEnv = null) {
       }
 
       try {
-        const pv = previewImportConfigData(rawText, readGeneralDraft(), { mode });
+        syncConfigFromStorage();
+        const pv = previewImportConfigData(rawText, config, { mode });
         pendingImportPreview = pv;
+        pendingImportMeta = { rawText, mode };
         if (collapseRaw) setImportRawVisible(false);
 
         const totalChanges =
@@ -6148,6 +6335,7 @@ export function initTavernHelper(customEnv = null) {
         return true;
       } catch (e) {
         pendingImportPreview = null;
+        pendingImportMeta = null;
         if (confirmBtn) {
           confirmBtn.disabled = true;
           confirmBtn.style.display = 'none';
@@ -6163,6 +6351,7 @@ export function initTavernHelper(customEnv = null) {
 
     overlay.querySelector('#aa-import-text').addEventListener('input', () => {
       pendingImportPreview = null;
+      pendingImportMeta = null;
       loadedImportFileName = '';
       const ftag = overlay.querySelector('#aa-import-file-tag');
       if (ftag) ftag.style.display = 'none';
@@ -6178,6 +6367,7 @@ export function initTavernHelper(customEnv = null) {
         runImportPreview({ collapseRaw: false, scrollIntoView: false });
       } else {
         pendingImportPreview = null;
+        pendingImportMeta = null;
         const btn = overlay.querySelector('#aa-import-confirm-btn');
         if (btn) {
           btn.disabled = true;
@@ -6237,11 +6427,13 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-wl-chip') {
         const word = String(btn.getAttribute('data-aa-word') || '');
-        const nextWl = config.whitelist.filter(w => w !== word);
-        config = saveConfig({ ...readGeneralDraft(), whitelist: nextWl });
+        const res = mutateConfig(latest => ({
+          ...latest,
+          whitelist: latest.whitelist.filter(w => w !== word)
+        }));
         renderWhitelistChips();
         renderHeaderAndTabs();
-        flashSaved();
+        if (res.saved) flashSaved();
         return;
       }
 
@@ -6252,10 +6444,12 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-exblock-chip') {
         const val = String(btn.getAttribute('data-aa-val') || '');
-        const nextList = config.excludeBlocks.filter(x => x !== val);
-        config = saveConfig({ ...readGeneralDraft(), excludeBlocks: nextList });
+        const res = mutateConfig(latest => ({
+          ...latest,
+          excludeBlocks: latest.excludeBlocks.filter(x => x !== val)
+        }));
         renderExcludeChips();
-        flashSaved();
+        if (res.saved) flashSaved();
         return;
       }
 
@@ -6266,15 +6460,17 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-exvar-chip') {
         const val = String(btn.getAttribute('data-aa-val') || '');
-        const nextList = config.excludeVarKeys.filter(x => x !== val);
-        config = saveConfig({ ...readGeneralDraft(), excludeVarKeys: nextList });
+        const res = mutateConfig(latest => ({
+          ...latest,
+          excludeVarKeys: latest.excludeVarKeys.filter(x => x !== val)
+        }));
         renderExcludeChips();
-        flashSaved();
+        if (res.saved) flashSaved();
         return;
       }
 
       if (action === 'run-latest') {
-        config = saveConfig(readGeneralDraft());
+        syncConfigFromStorage();
         const r = await processLatestAssistant();
         renderHistory();
         if (r && r.restoredToRaw) {
@@ -6295,7 +6491,7 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'sanitize-vars') {
-        config = saveConfig(readGeneralDraft());
+        syncConfigFromStorage();
         btn.disabled = true;
         try {
           const vRes = await sanitizeVariablesNow({ force: true, silent: false, recordUndo: true });
@@ -6371,12 +6567,15 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'quick-whitelist') {
         const word = String(btn.getAttribute('data-aa-word') || '').trim();
         if (!word) return;
-        const draft = readGeneralDraft();
-        if (!draft.whitelist.includes(word)) draft.whitelist.push(word);
-        config = saveConfig(draft);
+        const res = mutateConfig(latest => ({
+          ...latest,
+          whitelist: latest.whitelist.includes(word) ? latest.whitelist : [...latest.whitelist, word]
+        }));
         syncGeneralInputs();
         renderHeaderAndTabs();
-        notify('success', `已将「${word}」加入白名单（可点“立即重配最新 AI 楼层”立刻生效）`);
+        if (res.saved) {
+          notify('success', `已将「${word}」加入白名单（可点“立即重配最新 AI 楼层”立刻生效）`);
+        }
         return;
       }
 
@@ -6623,11 +6822,13 @@ export function initTavernHelper(customEnv = null) {
         const sug = hr?.suggestions?.[sIdx];
         if (!hr || !sug) return;
         try {
-          config = saveConfig(
-            applyBuiltinOverrideWithHistory(config, hr.ruleName, sug.nextFindRegex, hr.replaceString, `误杀反推:${sug.label}`)
+          const res = mutateConfig(latest =>
+            applyBuiltinOverrideWithHistory(latest, hr.ruleName, sug.nextFindRegex, hr.replaceString, `误杀反推:${sug.label}`)
           );
           renderAll();
-          notify('success', `已为「${hr.ruleName}」应用防误杀补丁并留存历史（可点重配最新楼层立即生效）`);
+          if (res.saved) {
+            notify('success', `已为「${hr.ruleName}」应用防误杀补丁并留存历史（可点重配最新楼层立即生效）`);
+          }
         } catch (e) {
           notify('warning', e.message);
         }
@@ -6639,11 +6840,13 @@ export function initTavernHelper(customEnv = null) {
         const sr = lastAnalysis?.hunks?.[0]?.adjacentSourceRules?.[srIdx];
         if (!sr) return;
         try {
-          config = saveConfig(
-            applyBuiltinOverrideWithHistory(config, sr.ruleName, sr.nextFindRegex, sr.replaceString, `防拼接叠字:${sr.combinedDisplay}`)
+          const res = mutateConfig(latest =>
+            applyBuiltinOverrideWithHistory(latest, sr.ruleName, sr.nextFindRegex, sr.replaceString, `防拼接叠字:${sr.combinedDisplay}`)
           );
           renderAll();
-          notify('success', `已升级源头规则「${sr.ruleName}」并留存历史（点重配最新 AI 楼层立即生效）`);
+          if (res.saved) {
+            notify('success', `已升级源头规则「${sr.ruleName}」并留存历史（点重配最新 AI 楼层立即生效）`);
+          }
         } catch (e) {
           notify('warning', e.message);
         }
@@ -6654,6 +6857,7 @@ export function initTavernHelper(customEnv = null) {
         const nIdx = Number(btn.getAttribute('data-aa-nidx'));
         const sug = lastAnalysis?.hunks?.[0]?.newRuleSuggestions?.[nIdx];
         if (!sug) return;
+        syncConfigFromStorage();
         const dup = config.customRules.some(
           r => r.find === sug.find && r.replace === sug.replace && Boolean(r.isRegex) === Boolean(sug.isRegex)
         );
@@ -6661,20 +6865,30 @@ export function initTavernHelper(customEnv = null) {
           notify('info', `自定义规则「${sug.name}」已存在`);
           return;
         }
-        const nextList = [
-          {
-            id: makeRuleId(config.customRules.length),
-            name: sug.name,
-            find: sug.find,
-            replace: sug.replace,
-            isRegex: Boolean(sug.isRegex),
-            enabled: true
-          },
-          ...config.customRules
-        ];
-        config = saveConfig({ ...config, customRules: nextList });
+        const res = mutateConfig(latest => {
+          const exists = latest.customRules.some(
+            r => r.find === sug.find && r.replace === sug.replace && Boolean(r.isRegex) === Boolean(sug.isRegex)
+          );
+          if (exists) return latest;
+          return {
+            ...latest,
+            customRules: [
+              {
+                id: makeRuleId(latest.customRules.length),
+                name: sug.name,
+                find: sug.find,
+                replace: sug.replace,
+                isRegex: Boolean(sug.isRegex),
+                enabled: true
+              },
+              ...latest.customRules
+            ]
+          };
+        });
         renderAll();
-        notify('success', `已添加防误杀自定义规则「${sug.name}」（点重配最新 AI 楼层立即生效）`);
+        if (res.saved) {
+          notify('success', `已添加防误杀自定义规则「${sug.name}」（点重配最新 AI 楼层立即生效）`);
+        }
         return;
       }
 
@@ -6691,45 +6905,54 @@ export function initTavernHelper(customEnv = null) {
         }
         if (errBox) errBox.textContent = '';
         const name = `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`;
-        const nextList = [
-          {
-            id: makeRuleId(config.customRules.length),
-            name,
-            find,
-            replace,
-            isRegex,
-            enabled: true
-          },
-          ...config.customRules
-        ];
-        config = saveConfig({ ...config, customRules: nextList });
+        const res = mutateConfig(latest => ({
+          ...latest,
+          customRules: [
+            {
+              id: makeRuleId(latest.customRules.length),
+              name,
+              find,
+              replace,
+              isRegex,
+              enabled: true
+            },
+            ...latest.customRules
+          ]
+        }));
         renderAll();
-        notify('success', `已添加自定义规则「${name}」`);
+        if (res.saved) {
+          notify('success', `已添加自定义规则「${name}」`);
+        }
         return;
       }
 
       if (action === 'toggle-all-builtin') {
-        config = saveConfig({ ...readGeneralDraft(), builtinEnabled: !config.builtinEnabled });
+        const res = mutateConfig(latest => ({ ...latest, builtinEnabled: !latest.builtinEnabled }));
         syncGeneralInputs();
         renderAll();
-        flashSaved();
-        notify(
-          config.builtinEnabled ? 'success' : 'info',
-          config.builtinEnabled
-            ? '已恢复开启内置规则（原有的单条禁用与改写记录已保留）'
-            : '已一键关闭全部内置规则，当前仅保留自定义规则生效'
-        );
+        if (res.saved) {
+          flashSaved();
+          notify(
+            config.builtinEnabled ? 'success' : 'info',
+            config.builtinEnabled
+              ? '已恢复开启内置规则（原有的单条禁用与改写记录已保留）'
+              : '已一键关闭全部内置规则，当前仅保留自定义规则生效'
+          );
+        }
         return;
       }
 
       if (action === 'builtin-toggle') {
         const name = btn.getAttribute('data-aa-name');
-        const set = new Set(config.disabledRules);
-        if (set.has(name)) set.delete(name);
-        else set.add(name);
-        config = saveConfig({ ...config, disabledRules: [...set] });
+        const res = mutateConfig(latest => {
+          const set = new Set(latest.disabledRules);
+          if (set.has(name)) set.delete(name);
+          else set.add(name);
+          return { ...latest, disabledRules: [...set] };
+        });
         renderHeaderAndTabs();
         renderBuiltinList();
+        if (res.saved) flashSaved();
         return;
       }
 
@@ -6753,11 +6976,13 @@ export function initTavernHelper(customEnv = null) {
         const nextRep = String(row.querySelector('.aa-bi-replace')?.value ?? '');
         const errBox = row.querySelector('.aa-bi-err');
         try {
-          config = saveConfig(applyBuiltinOverrideWithHistory(config, name, nextRegex, nextRep, '手动编辑'));
+          const res = mutateConfig(latest => applyBuiltinOverrideWithHistory(latest, name, nextRegex, nextRep, '手动编辑'));
           editingBuiltinName = null;
           renderHeaderAndTabs();
           renderBuiltinList();
-          notify('success', `已保存内置规则修改：${name}`);
+          if (res.saved) {
+            notify('success', `已保存内置规则修改：${name}`);
+          }
         } catch (e) {
           if (errBox) errBox.textContent = e.message;
         }
@@ -6775,10 +7000,12 @@ export function initTavernHelper(customEnv = null) {
         const name = btn.getAttribute('data-aa-name');
         const idx = Number(btn.getAttribute('data-aa-idx'));
         try {
-          config = saveConfig(revertBuiltinToHistory(config, name, idx));
+          const res = mutateConfig(latest => revertBuiltinToHistory(latest, name, idx));
           renderHeaderAndTabs();
           renderBuiltinList();
-          notify('success', `已将「${name}」回退至历史版本`);
+          if (res.saved) {
+            notify('success', `已将「${name}」回退至历史版本`);
+          }
         } catch (e) {
           notify('warning', e.message);
         }
@@ -6788,11 +7015,13 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'builtin-restore') {
         const name = btn.getAttribute('data-aa-name');
         armTwoStep(`restore:${name}`, btn, '还原默认', '再次点击确认还原', () => {
-          config = saveConfig(restoreBuiltinWithHistory(config, name));
+          const res = mutateConfig(latest => restoreBuiltinWithHistory(latest, name));
           editingBuiltinName = null;
           renderHeaderAndTabs();
           renderBuiltinList();
-          notify('success', `已还原默认规则：${name}（旧修改已保存在历史栈）`);
+          if (res.saved) {
+            notify('success', `已还原默认规则：${name}（旧修改已保存在历史栈）`);
+          }
         });
         return;
       }
@@ -6812,33 +7041,39 @@ export function initTavernHelper(customEnv = null) {
           return;
         }
 
-        const nextList = [...config.customRules];
-        if (editingCustomId) {
-          const idx = nextList.findIndex(x => x.id === editingCustomId);
-          if (idx >= 0) {
-            nextList[idx] = {
-              ...nextList[idx],
-              name: name || `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`,
+        const res = mutateConfig(latest => {
+          const nextList = [...latest.customRules];
+          const computedName = name || `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`;
+          if (editingCustomId) {
+            const idx = nextList.findIndex(x => x.id === editingCustomId);
+            const editedItem = {
+              id: editingCustomId,
+              name: computedName,
               find,
               replace,
-              isRegex
+              isRegex,
+              enabled: idx >= 0 ? nextList[idx].enabled : true
             };
+            if (idx >= 0) nextList[idx] = editedItem;
+            else nextList.unshift(editedItem);
+          } else {
+            nextList.unshift({
+              id: makeRuleId(nextList.length),
+              name: computedName,
+              find,
+              replace,
+              isRegex,
+              enabled: true
+            });
           }
-        } else {
-          nextList.unshift({
-            id: makeRuleId(nextList.length),
-            name: name || `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`,
-            find,
-            replace,
-            isRegex,
-            enabled: true
-          });
-        }
-        config = saveConfig({ ...config, customRules: nextList });
+          return { ...latest, customRules: nextList };
+        });
         resetCustomForm();
         renderHeaderAndTabs();
         renderCustomList();
-        notify('success', '自定义规则已保存');
+        if (res.saved) {
+          notify('success', '自定义规则已保存');
+        }
         return;
       }
 
@@ -6849,8 +7084,10 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'custom-toggle') {
         const id = btn.getAttribute('data-aa-id');
-        const nextList = config.customRules.map(r => (r.id === id ? { ...r, enabled: !r.enabled } : r));
-        config = saveConfig({ ...config, customRules: nextList });
+        mutateConfig(latest => ({
+          ...latest,
+          customRules: latest.customRules.map(r => (r.id === id ? { ...r, enabled: !r.enabled } : r))
+        }));
         renderHeaderAndTabs();
         renderCustomList();
         return;
@@ -6875,12 +7112,16 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'custom-delete') {
         const id = btn.getAttribute('data-aa-id');
         armTwoStep(`del-custom:${id}`, btn, '删除', '确认删除', () => {
-          const nextList = config.customRules.filter(r => r.id !== id);
           if (editingCustomId === id) resetCustomForm();
-          config = saveConfig({ ...config, customRules: nextList });
+          const res = mutateConfig(latest => ({
+            ...latest,
+            customRules: latest.customRules.filter(r => r.id !== id)
+          }));
           renderHeaderAndTabs();
           renderCustomList();
-          notify('info', '已删除自定义规则');
+          if (res.saved) {
+            notify('info', '已删除自定义规则');
+          }
         });
         return;
       }
@@ -7089,14 +7330,16 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'export-file') {
-        const payload = exportConfigData(readGeneralDraft());
+        syncConfigFromStorage();
+        const payload = exportConfigData(config);
         const ok = triggerDownloadJson(doc, payload, 'anti-archaic-helper-config.json');
         notify(ok ? 'success' : 'warning', ok ? '已导出配置文件 (.json)' : '当前环境不支持直接下载，请使用复制功能');
         return;
       }
 
       if (action === 'export-copy') {
-        const payload = exportConfigData(readGeneralDraft());
+        syncConfigFromStorage();
+        const payload = exportConfigData(config);
         const text = JSON.stringify(payload, null, 2);
         try {
           const clip = doc.defaultView?.navigator?.clipboard || (typeof navigator !== 'undefined' ? navigator.clipboard : null);
@@ -7135,10 +7378,21 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'import-confirm') {
-        if (!pendingImportPreview) return;
-        config = saveConfig(pendingImportPreview.nextConfig);
-        const s = pendingImportPreview.summary;
+        if (!pendingImportPreview || !pendingImportMeta) return;
+        let s = pendingImportPreview.summary;
+        let saveRes = null;
+        try {
+          saveRes = mutateConfig(latest => {
+            const res = importConfigData(pendingImportMeta.rawText, latest, { mode: pendingImportMeta.mode });
+            s = res.summary;
+            return res.config;
+          });
+        } catch (e) {
+          notify('warning', e && e.message ? e.message : String(e));
+          return;
+        }
         pendingImportPreview = null;
+        pendingImportMeta = null;
         loadedImportFileName = '';
         const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
         if (confirmBtn) {
@@ -7154,15 +7408,20 @@ export function initTavernHelper(customEnv = null) {
         editingBuiltinName = null;
         renderAll();
         const msgBox = overlay.querySelector('#aa-import-msg');
-        msgBox.style.color = '#6ee7b7';
-        msgBox.textContent = `导入已生效（${config.builtinEnabled ? '' : '内置已总关 ｜ '}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
-        notify('success', '配置导入成功');
+        if (saveRes && saveRes.saved) {
+          msgBox.style.color = '#6ee7b7';
+          msgBox.textContent = `导入已生效（${config.builtinEnabled ? '' : '内置已总关 ｜ '}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
+          notify('success', '配置导入成功');
+        } else {
+          msgBox.style.color = '#fde68a';
+          msgBox.textContent = '配置已临时应用于当前页面，但写入本地存储失败，刷新后将无法保留（建议导出 JSON 备份）。';
+        }
         return;
       }
 
       if (action === 'reset-all') {
         armTwoStep('reset-all', btn, '恢复出厂默认设置', '再次点击确认重置', () => {
-          config = saveConfig(DEFAULT_CONFIG);
+          const res = mutateConfig(() => DEFAULT_CONFIG);
           syncGeneralInputs();
           resetCustomForm();
           editingBuiltinName = null;
@@ -7170,7 +7429,9 @@ export function initTavernHelper(customEnv = null) {
           renderAll();
           btn.textContent = '恢复出厂默认设置';
           btn.classList.remove('arming');
-          notify('success', '已恢复出厂默认设置');
+          if (res.saved) {
+            notify('success', '已恢复出厂默认设置');
+          }
         });
       }
     });
@@ -7192,6 +7453,7 @@ export function initTavernHelper(customEnv = null) {
       }
     }
     panelCleanup = () => {
+      activePanelSyncUi = null;
       if (savedPillTimer) {
         clearTimeout(savedPillTimer);
         savedPillTimer = null;
@@ -7236,20 +7498,38 @@ export function initTavernHelper(customEnv = null) {
   const api = {
     version: SCRIPT_VERSION,
     ruleCount: RULE_COUNT,
-    applyAntiArchaic: (text, overrideCfg) => applyAntiArchaic(text, overrideCfg || config),
-    getConfig: () => normalizeConfig(config),
-    setConfig: next => {
-      config = saveConfig({ ...config, ...next });
+    applyAntiArchaic: (text, overrideCfg) => {
+      if (!overrideCfg) syncConfigFromStorage();
+      return applyAntiArchaic(text, overrideCfg || config);
+    },
+    getConfig: () => {
+      syncConfigFromStorage();
       return normalizeConfig(config);
     },
-    exportConfig: () => exportConfigData(config),
-    previewImportConfig: (raw, opts) => previewImportConfigData(raw, config, opts),
+    setConfig: next => {
+      mutateConfig(latest => ({ ...latest, ...next }));
+      return normalizeConfig(config);
+    },
+    exportConfig: () => {
+      syncConfigFromStorage();
+      return exportConfigData(config);
+    },
+    previewImportConfig: (raw, opts) => {
+      syncConfigFromStorage();
+      return previewImportConfigData(raw, config, opts);
+    },
     importConfig: (raw, opts) => {
-      const res = importConfigData(raw, config, opts);
-      config = saveConfig(res.config);
+      let res = null;
+      mutateConfig(latest => {
+        res = importConfigData(raw, latest, opts);
+        return res.config;
+      });
       return res;
     },
-    checkForUpdates: opts => checkForUpdates({ userConfig: config, ...opts }),
+    checkForUpdates: opts => {
+      syncConfigFromStorage();
+      return checkForUpdates({ userConfig: config, ...opts });
+    },
     getHistory: () =>
       historyList.map(h => ({
         ...h,
@@ -7297,6 +7577,29 @@ export function initTavernHelper(customEnv = null) {
   apiRef = api;
 
   if (!customEnv && typeof window !== 'undefined') {
+    const storageWins = Array.from(new Set([window, hostGlobal].filter(w => w && typeof w.addEventListener === 'function')));
+    if (storageWins.length > 0) {
+      const onStorage = ev => {
+        if (destroyed) return;
+        if (!ev || ev.key === null || ev.key === STORAGE_KEY) {
+          syncConfigFromStorage();
+        }
+      };
+      for (const w of storageWins) {
+        try {
+          w.addEventListener('storage', onStorage);
+          cleanups.push(() => {
+            try {
+              w.removeEventListener('storage', onStorage);
+            } catch {
+              // ignore
+            }
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
     if (typeof window.addEventListener === 'function') {
       const onFrameUnload = () => {
         try {

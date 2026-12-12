@@ -2180,6 +2180,282 @@ test('酒馆助手热更新持久化：改写 ScriptTree 正文与启动自愈�
   rtMulti.destroy();
 });
 
+test('tavern-helper: 配置持久化、跨实例防覆写同步、写失败告警、损坏备份与跨版本透传回归', async () => {
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+  const STORAGE_KEY = 'anti_archaic_helper_config_v1';
+  const BACKUP_KEY = 'anti_archaic_helper_config_v1_corrupt_backup';
+
+  // 1. 跨标签页/多实例同步与防旧快照整包覆写
+  const sharedMap = new Map();
+  const sharedStorage = {
+    getItem: k => (sharedMap.has(k) ? sharedMap.get(k) : null),
+    setItem: (k, v) => sharedMap.set(k, String(v))
+  };
+  const sharedMessages = [{ message_id: 0, role: 'assistant', message: '掌柜拿着玉佩对同僚说道' }];
+  const makeSharedEnv = () => ({
+    hasTavernHelper: true,
+    localStorage: sharedStorage,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED' },
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: id => sharedMessages.filter(m => m.message_id === id).map(m => ({ ...m })),
+    setChatMessages: async updates => {
+      for (const u of updates) {
+        const target = sharedMessages.find(m => m.message_id === u.message_id);
+        if (target && typeof u.message === 'string') target.message = u.message;
+      }
+    },
+    getLastMessageId: () => 0,
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+
+  const rtA = mod.initTavernHelper(makeSharedEnv());
+  const rtB = mod.initTavernHelper(makeSharedEnv());
+  rtB.setConfig({ disabledRules: ['杀玉佩→吊坠'], whitelist: ['同僚'] });
+  // rtA 无需重启即可在消息处理前对齐 rtB 写入的禁用规则与白名单
+  await rtA.processMessage(0);
+  assert.strictEqual(sharedMessages[0].message, '老板拿着玉佩对同僚说道');
+  // rtA 修改无关开关时，绝不得拿旧快照覆写掉 rtB 的禁用词与白名单
+  rtA.setConfig({ showToast: false });
+  const persistedAfterA = JSON.parse(sharedMap.get(STORAGE_KEY));
+  assert.deepStrictEqual(persistedAfterA.disabledRules, ['杀玉佩→吊坠']);
+  assert.deepStrictEqual(persistedAfterA.whitelist, ['同僚']);
+  assert.strictEqual(persistedAfterA.showToast, false);
+  rtA.destroy();
+  rtB.destroy();
+
+  // 2. localStorage 配额溢出（QuotaExceededError）非静默告警且不破坏已落盘数据
+  const quotaMap = new Map([
+    [STORAGE_KEY, JSON.stringify({ whitelist: ['原词'], disabledRules: ['杀玉佩→吊坠'] })]
+  ]);
+  let failWrite = false;
+  const quotaWarnings = [];
+  const rtQuota = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: k => (quotaMap.has(k) ? quotaMap.get(k) : null),
+      setItem: (k, v) => {
+        if (failWrite) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        quotaMap.set(k, String(v));
+      }
+    },
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: {
+      info() {},
+      success() {},
+      warning: msg => quotaWarnings.push(msg)
+    }
+  });
+  failWrite = true;
+  rtQuota.setConfig({ whitelist: ['原词', '新增失败词'] });
+  assert.strictEqual(quotaWarnings.length, 1, '写盘失败时必须发出 warning 告警，绝不能静默吞错');
+  assert.ok(quotaWarnings[0].includes('写入本地存储失败'));
+  const keptPayload = JSON.parse(quotaMap.get(STORAGE_KEY));
+  assert.deepStrictEqual(keptPayload.whitelist, ['原词'], '写入失败时原已落盘数据不得被破坏');
+  rtQuota.destroy();
+
+  // 3. 损坏 JSON 读取保护与备份键留存
+  const corruptMap = new Map([[STORAGE_KEY, '{broken']]);
+  const rtBroken = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: k => (corruptMap.has(k) ? corruptMap.get(k) : null),
+      setItem: (k, v) => corruptMap.set(k, String(v))
+    },
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  assert.deepStrictEqual(rtBroken.getConfig().whitelist, []);
+  assert.strictEqual(corruptMap.get(BACKUP_KEY), '{broken', '损坏配置原串必须自动留存到备份键');
+  rtBroken.destroy();
+
+  // 4. 跨版本未知 disabledRules / ruleOverrides / ruleHistory 透传保留
+  const crossVerCfg = mod.normalizeConfig({
+    disabledRules: ['杀玉佩→吊坠', '未来新版规则名'],
+    ruleOverrides: { '未来新版规则名': { findRegex: '/古风词/g', replaceString: '西幻词' } },
+    ruleHistory: {
+      '未来新版规则名': [{ findRegex: '/古风词/g', replaceString: '旧词', savedAt: '2026-12-12T00:00:00.000Z', note: '测试' }]
+    }
+  });
+  assert.deepStrictEqual(crossVerCfg.disabledRules, ['杀玉佩→吊坠', '未来新版规则名']);
+  assert.strictEqual(crossVerCfg.ruleOverrides['未来新版规则名'].replaceString, '西幻词');
+  assert.strictEqual(crossVerCfg.ruleHistory['未来新版规则名'].length, 1);
+  assert.strictEqual(mod.applyAntiArchaic('掌柜拿着玉佩', crossVerCfg).text, '老板拿着玉佩');
+
+  // 5. 导入合并模式不覆盖预览后其他实例新增的本地白名单与禁用规则
+  const impMap = new Map();
+  const impStorage = {
+    getItem: k => (impMap.has(k) ? impMap.get(k) : null),
+    setItem: (k, v) => impMap.set(k, String(v))
+  };
+  const makeImpEnv = () => ({
+    hasTavernHelper: true,
+    localStorage: impStorage,
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  const rtImp1 = mod.initTavernHelper(makeImpEnv());
+  const rtImp2 = mod.initTavernHelper(makeImpEnv());
+  const importPayload = JSON.stringify({ whitelist: ['导入词'], disabledRules: ['杀掌柜的|掌柜'] });
+  rtImp1.previewImportConfig(importPayload, { mode: 'merge' });
+  rtImp2.setConfig({ whitelist: ['本地新增茶会'], disabledRules: ['杀同僚→同事'] });
+  const mergedImpRes = rtImp1.importConfig(importPayload, { mode: 'merge' });
+  assert.ok(mergedImpRes.config.whitelist.includes('本地新增茶会'));
+  assert.ok(mergedImpRes.config.whitelist.includes('导入词'));
+  assert.ok(mergedImpRes.config.disabledRules.includes('杀同僚→同事'));
+  assert.ok(mergedImpRes.config.disabledRules.includes('杀掌柜的|掌柜'));
+  rtImp1.destroy();
+  rtImp2.destroy();
+
+  // 6. builtinEnabled: false 回归兼容（停用内置期间修改与持久化完整保留，恢复后无缝生效）
+  const biMap = new Map();
+  const biEnv = {
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: k => (biMap.has(k) ? biMap.get(k) : null),
+      setItem: (k, v) => biMap.set(k, String(v))
+    },
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning() {} }
+  };
+  const rtBi1 = mod.initTavernHelper(biEnv);
+  rtBi1.setConfig({
+    builtinEnabled: false,
+    disabledRules: ['杀玉佩→吊坠'],
+    ruleOverrides: { '杀掌柜的|掌柜': { findRegex: '/掌柜/g', replaceString: '店主' } }
+  });
+  assert.strictEqual(rtBi1.applyAntiArchaic('掌柜拿着玉佩').text, '掌柜拿着玉佩');
+  rtBi1.destroy();
+
+  const rtBi2 = mod.initTavernHelper(biEnv);
+  assert.strictEqual(rtBi2.getConfig().builtinEnabled, false);
+  assert.deepStrictEqual(rtBi2.getConfig().disabledRules, ['杀玉佩→吊坠']);
+  assert.strictEqual(rtBi2.getConfig().ruleOverrides['杀掌柜的|掌柜'].replaceString, '店主');
+  rtBi2.setConfig({ builtinEnabled: true });
+  assert.strictEqual(rtBi2.applyAntiArchaic('掌柜拿着玉佩').text, '店主拿着玉佩');
+  rtBi2.destroy();
+
+  // 7. 跨实例 MESSAGE_SWIPED 与 Mvu VARIABLE_UPDATE_ENDED 事件同步（缺陷 D1 回归）
+  const evMap = new Map();
+  const evStorage = {
+    getItem: k => (evMap.has(k) ? evMap.get(k) : null),
+    setItem: (k, v) => evMap.set(k, String(v))
+  };
+  const evMessages = [{ message_id: 0, role: 'assistant', message: '掌柜拿着玉佩' }];
+  const listenersA = new Map();
+  const mvuPayload = { stat_data: { 备注: '掌柜拿着玉佩' } };
+  const rtEvA = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: evStorage,
+    tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', MESSAGE_SWIPED: 'MESSAGE_SWIPED' },
+    eventOn(evt, fn) {
+      if (!listenersA.has(evt)) listenersA.set(evt, new Set());
+      listenersA.get(evt).add(fn);
+      return { stop: () => listenersA.get(evt)?.delete(fn) };
+    },
+    getChatMessages: id => evMessages.filter(m => m.message_id === id).map(m => ({ ...m })),
+    setChatMessages: async updates => {
+      for (const u of updates) {
+        const m = evMessages.find(x => x.message_id === u.message_id);
+        if (m && typeof u.message === 'string') m.message = u.message;
+      }
+    },
+    getLastMessageId: () => 0,
+    Mvu: {
+      events: { VARIABLE_UPDATE_ENDED: 'mag_variable_update_ended' },
+      getMvuData: () => mvuPayload,
+      replaceMvuData: async () => {}
+    },
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  const rtEvB = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: evStorage,
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  // B 关闭 handleSwipe，同时开启 sanitizeVariables 并把玉佩加入白名单
+  rtEvB.setConfig({ handleSwipe: false, sanitizeVariables: true, whitelist: ['玉佩'] });
+  for (const fn of [...(listenersA.get('MESSAGE_SWIPED') || [])]) {
+    await fn(0);
+  }
+  assert.strictEqual(evMessages[0].message, '掌柜拿着玉佩', 'MESSAGE_SWIPED 应先同步 B 关闭的 handleSwipe，不再触发替换');
+  for (const fn of [...(listenersA.get('mag_variable_update_ended') || [])]) {
+    await fn(mvuPayload);
+  }
+  assert.strictEqual(mvuPayload.stat_data.备注, '老板拿着玉佩', 'MVU 回调应先同步 B 的 sanitizeVariables 与 whitelist');
+  rtEvA.destroy();
+  rtEvB.destroy();
+
+  // 8. getItem 瞬时读错不误触发损坏备份 + 无变更 setConfig 跳过冗余 setItem（缺陷 D2 回归）
+  let backupWriteCount = 0;
+  const rtReadErr = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: () => {
+        throw new Error('Storage temporarily locked');
+      },
+      setItem: k => {
+        if (k === BACKUP_KEY) backupWriteCount++;
+      }
+    },
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning() {} }
+  });
+  assert.strictEqual(backupWriteCount, 0, 'getItem 读取异常绝不得误写损坏备份键');
+  rtReadErr.destroy();
+
+  const noopMap = new Map();
+  let setItemCount = 0;
+  let blockNoopWrites = false;
+  const noopWarnings = [];
+  const rtNoop = mod.initTavernHelper({
+    hasTavernHelper: true,
+    localStorage: {
+      getItem: k => (noopMap.has(k) ? noopMap.get(k) : null),
+      setItem: (k, v) => {
+        if (blockNoopWrites) throw new Error('QuotaExceededError');
+        setItemCount++;
+        noopMap.set(k, String(v));
+      }
+    },
+    tavern_events: {},
+    eventOn: () => ({ stop() {} }),
+    getChatMessages: () => [],
+    setChatMessages: async () => {},
+    toastr: { info() {}, success() {}, warning: msg => noopWarnings.push(msg) }
+  });
+  rtNoop.setConfig({ whitelist: ['茶会'] });
+  assert.strictEqual(setItemCount, 1);
+  blockNoopWrites = true;
+  rtNoop.setConfig({ whitelist: ['茶会'] });
+  assert.strictEqual(setItemCount, 1, '无实际配置变更时不得重复调用 setItem');
+  assert.strictEqual(noopWarnings.length, 0, '无变更跳过写盘时不得在满配额下误报 warning');
+  rtNoop.destroy();
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;

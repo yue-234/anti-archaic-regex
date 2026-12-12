@@ -13,6 +13,15 @@
 
 ## [Unreleased]
 
+### 酒馆助手修复
+- **修复游玩过程中禁用规则（关闭的词）与白名单/排除项偶发自动失效或被重置的问题**（[tavern-helper/runtime.js](tavern-helper/runtime.js)）：
+  - 引入运行期配置同步 `syncConfigFromStorage()` 与原子读-改-写 `mutateConfig()`，并在非隔离环境下监听跨标签页 `storage` 事件；每次处理消息、净化变量、打开面板或写入任意单项设置前均先与 `localStorage` 最新状态对齐，按操作字段增量合并写回，彻底避免多标签页/旧面板残留的旧快照整包抹平其他配置。
+  - 移除「立即重配最新 AI 楼层」(`run-latest`) 与「立即净化变量」(`sanitize-vars`) 按钮的无条件整包回写，并将「确认导入」(`import-confirm`) 改为基于最新已落盘配置重新按 `merge`/`replace` 模式计算，防止导入预览期间新加的白名单或禁用规则被旧快照覆盖。
+  - 修复 `saveConfigDetailed()` 写入失败（如 `localStorage` 5MB 配额溢出或无痕/受限模式）时不再静默吞错或误闪 `✓ 已自动保存`，改为明确弹出 warning 告警；`loadConfigDetailed()` 遇到配置 JSON 损坏时自动备份原串至 `anti_archaic_helper_config_v1_corrupt_backup` 并给出面板提醒。
+  - 调整 `normalizeConfig()` / `normalizeRuleOverrides()` / `normalizeRuleHistory()` 在跨版本切换时保留未知内置规则名称与合法历史/改写记录，不再静默洗掉新版规则禁用记录；同步修正面板顶部摘要的 `BUILTIN_MAP` 有效统计计数。
+  - 接通 `initTavernHelper(customEnv)` 的 `customEnv.localStorage` 注入路径，并在 [test-scripts.js](test-scripts.js) 补齐跨实例防覆写同步、写失败告警、损坏备份、跨版本透传、导入并发合并及 `builtinEnabled: false` 兼容 6 组回归测试。
+- **优化手机端顶部标签栏可见性**（[tavern-helper/runtime.js](tavern-helper/runtime.js)）：将 `.aa-mobile .aa-tabs` 由隐藏滚动条的横向单排滑动改为自动换行居中排版（窄屏两排全展开），避免右侧「自定义」与「同步与备份」（及更新红点）被裁切导致玩家忽略。
+
 ### 酒馆助手新增功能
 - **一键关闭全部内置规则，仅保留自定义规则**：
   - 在 [tavern-helper/runtime.js](tavern-helper/runtime.js) 的配置中新增 `builtinEnabled`（默认 `true`），停用后正文替换、`<JSONPatch>` / 变量树净化、`scanSuspectsInText` 与 `analyzeMistakeDiff` 均不再触发任何内置规则及内置覆写，仅执行已启用的自定义规则；原有单条禁用（`disabledRules`）、单条改写（`ruleOverrides`）与历史栈（`ruleHistory`）完整保留，随时恢复即可无缝还原。
