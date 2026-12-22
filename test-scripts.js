@@ -2643,6 +2643,486 @@ test('tavern-helper: 一键关闭自定义规则（customEnabled）正文/变量
   instB.destroy();
 });
 
+test('酒馆助手两步防误触控制器与面板二次确认（白名单/高级排除项/覆盖导入）', async () => {
+  const { pathToFileURL } = require('url');
+  const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+  const mod = await import(pathToFileURL(distPath).href);
+
+  // 1. 纯控制器状态机测试：首次武装、父元素联动、超时自动复原、重绘换节点不误确认、disarm 与 clearAll
+  const makeClassList = (init = []) => {
+    const set = new Set(init);
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      toggle: (c, force) => {
+        const next = force === undefined ? !set.has(c) : Boolean(force);
+        if (next) set.add(c);
+        else set.delete(c);
+        return next;
+      },
+      contains: c => set.has(c)
+    };
+  };
+  const makeMiniBtn = (text = '×', parent = null) => {
+    const attrs = new Map([['title', '移除']]);
+    return {
+      textContent: text,
+      isConnected: true,
+      classList: makeClassList(),
+      parentNode: parent,
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => (attrs.has(k) ? attrs.get(k) : null),
+      closest: sel => (sel === '.aa-chip' ? parent : null)
+    };
+  };
+
+  const fakeTimers = new Map();
+  let nextTimerId = 1;
+  const ctrl = mod.createTwoStepController({
+    delayMs: 3500,
+    setTimer: fn => {
+      const id = nextTimerId++;
+      fakeTimers.set(id, () => {
+        fakeTimers.delete(id);
+        fn();
+      });
+      return id;
+    },
+    clearTimer: id => {
+      fakeTimers.delete(id);
+    }
+  });
+
+  const chipParent = { isConnected: true, classList: makeClassList(['aa-chip']) };
+  const chipBtn = makeMiniBtn('×', chipParent);
+  let confirmedCount = 0;
+  const firstStep = ctrl.arm(
+    'wl:茶会',
+    chipBtn,
+    '×',
+    '确认删除',
+    () => {
+      confirmedCount++;
+    },
+    { armParentSelector: '.aa-chip', defaultTitle: '移除', armedTitle: '再次点击确认移除' }
+  );
+  assert.strictEqual(firstStep, 'armed');
+  assert.strictEqual(confirmedCount, 0);
+  assert.strictEqual(chipBtn.textContent, '确认删除');
+  assert.strictEqual(chipBtn.classList.contains('arming'), true);
+  assert.strictEqual(chipParent.classList.contains('arming'), true);
+  assert.strictEqual(chipBtn.getAttribute('title'), '再次点击确认移除');
+  assert.strictEqual(ctrl.isArmed('wl:茶会'), true);
+
+  // 超时自动复原
+  assert.strictEqual(fakeTimers.size, 1);
+  [...fakeTimers.values()][0]();
+  assert.strictEqual(ctrl.isArmed('wl:茶会'), false);
+  assert.strictEqual(chipBtn.textContent, '×');
+  assert.strictEqual(chipBtn.classList.contains('arming'), false);
+  assert.strictEqual(chipParent.classList.contains('arming'), false);
+  assert.strictEqual(chipBtn.getAttribute('title'), '移除');
+
+  // 武装后若 DOM 重绘产生新节点，点新节点不得误触发确认，且旧节点应被复原
+  ctrl.arm('wl:茶会', chipBtn, '×', '确认删除', () => confirmedCount++, { armParentSelector: '.aa-chip' });
+  const newParent = { isConnected: true, classList: makeClassList(['aa-chip']) };
+  const newBtn = makeMiniBtn('×', newParent);
+  const reArmed = ctrl.arm('wl:茶会', newBtn, '×', '确认删除', () => confirmedCount++, { armParentSelector: '.aa-chip' });
+  assert.strictEqual(reArmed, 'armed', 'DOM 重绘换节点后必须重新进入确认态，不得直接删除');
+  assert.strictEqual(confirmedCount, 0);
+  assert.strictEqual(chipBtn.classList.contains('arming'), false, '旧按钮应自动退出 arming 状态');
+  assert.strictEqual(newBtn.classList.contains('arming'), true);
+
+  // 同节点二次点击触发确认并复位状态
+  const secondStep = ctrl.arm('wl:茶会', newBtn, '×', '确认删除', () => confirmedCount++, { armParentSelector: '.aa-chip' });
+  assert.strictEqual(secondStep, 'confirmed');
+  assert.strictEqual(confirmedCount, 1);
+  assert.strictEqual(newBtn.textContent, '×');
+  assert.strictEqual(newBtn.classList.contains('arming'), false);
+  assert.strictEqual(newParent.classList.contains('arming'), false);
+
+  // disarm 与 clearAll 正确清理定时器、状态与按钮样式；onConfirm 抛错时也不卡死在 arming 态
+  ctrl.arm('imp', newBtn, '覆盖', '再点覆盖', () => confirmedCount++);
+  assert.strictEqual(ctrl.disarm('imp'), true);
+  assert.strictEqual(ctrl.isArmed('imp'), false);
+  assert.strictEqual(newBtn.textContent, '覆盖');
+  assert.strictEqual(fakeTimers.size, 0);
+  ctrl.arm('imp2', newBtn, '覆盖', '再点覆盖', () => confirmedCount++);
+  assert.strictEqual(fakeTimers.size, 1);
+  assert.strictEqual(newBtn.classList.contains('arming'), true);
+  ctrl.clearAll();
+  assert.strictEqual(fakeTimers.size, 0);
+  assert.strictEqual(ctrl.isArmed('imp2'), false);
+  assert.strictEqual(newBtn.classList.contains('arming'), false, 'clearAll 应同时复位按钮 arming 样式');
+  assert.strictEqual(newBtn.textContent, '覆盖');
+
+  ctrl.arm('err-case', newBtn, '覆盖', '再点覆盖', () => {
+    throw new Error('模拟确认回调异常');
+  });
+  assert.throws(
+    () =>
+      ctrl.arm('err-case', newBtn, '覆盖', '再点覆盖', () => {
+        throw new Error('模拟确认回调异常');
+      }),
+    /模拟确认回调异常/
+  );
+  assert.strictEqual(ctrl.isArmed('err-case'), false);
+  assert.strictEqual(newBtn.classList.contains('arming'), false, '确认回调抛错后按钮不得卡死在 arming 态');
+  assert.strictEqual(newBtn.textContent, '覆盖');
+
+  // 2. 真实 openPanel() 点击流端到端验证：保护白名单、高级排除项与覆盖导入二次确认
+  const unescapeHtml = s =>
+    String(s)
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+
+  const createMockEl = (tag = 'div', { id = '', classes = [], attrs = {}, parent = null } = {}) => {
+    const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
+    if (id) attrMap.set('id', id);
+    const listeners = new Map();
+    const classList = makeClassList(classes);
+    let inner = '';
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      value: '',
+      checked: false,
+      disabled: false,
+      textContent: '',
+      style: {
+        display: '',
+        color: '',
+        borderColor: '',
+        background: '',
+        cssText: '',
+        setProperty() {}
+      },
+      classList,
+      parentNode: parent,
+      isConnected: true,
+      children: [],
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrMap.has(k) ? attrMap.get(k) : null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev = {}) {
+        const list = listeners.get(type) || [];
+        return Promise.all(list.map(fn => fn({ target: el, preventDefault() {}, ...ev })));
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (sel === '.aa-chip' && cur.classList.contains('aa-chip')) return cur;
+          if (sel === '[data-aa-action]' && cur.getAttribute('data-aa-action')) return cur;
+          if (sel === '[data-aa-tab]' && cur.getAttribute('data-aa-tab')) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      contains: () => false,
+      remove() {
+        el.isConnected = false;
+      },
+      focus() {},
+      scrollIntoView() {}
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get: () => inner,
+      set: html => {
+        for (const old of el.children) {
+          old.isConnected = false;
+          for (const ch of old.children || []) ch.isConnected = false;
+        }
+        inner = String(html);
+        el.children = [];
+        // 解析白名单 / 高级排除项 chip 按钮为真实父子 DOM 节点
+        const chipRe =
+          /<span class="aa-chip">[\s\S]*?<button[^>]*data-aa-action="([^"]+)"[^>]*data-aa-(word|val)="([^"]*)"[^>]*>([^<]*)<\/button><\/span>/g;
+        let m;
+        while ((m = chipRe.exec(inner)) !== null) {
+          const chip = createMockEl('span', { classes: ['aa-chip'], parent: el });
+          const btn = createMockEl('button', {
+            classes: ['aa-chip-x'],
+            attrs: {
+              'data-aa-action': m[1],
+              [`data-aa-${m[2]}`]: unescapeHtml(m[3]),
+              title: '移除'
+            },
+            parent: chip
+          });
+          btn.textContent = m[4];
+          chip.children.push(btn);
+          el.children.push(chip);
+        }
+      }
+    });
+    return el;
+  };
+
+  const mountedNodes = new Map();
+  const byId = new Map();
+  const getOrMakeById = sel => {
+    const id = sel.startsWith('#') ? sel.slice(1) : sel;
+    if (!byId.has(id)) {
+      const defaults =
+        id === 'aa-import-mode'
+          ? { attrs: {} }
+          : id === 'aa-import-confirm-btn'
+            ? { classes: ['aa-btn', 'primary'], attrs: { 'data-aa-action': 'import-confirm' } }
+            : {};
+      const node = createMockEl('div', { id, ...defaults });
+      if (id === 'aa-import-mode') node.value = 'merge';
+      byId.set(id, node);
+    }
+    return byId.get(id);
+  };
+
+  let overlayRef = null;
+  const fakeDoc = {
+    defaultView: null,
+    activeElement: null,
+    getElementById: id => mountedNodes.get(id) || null,
+    createElement: tag => {
+      const el = createMockEl(tag);
+      el.querySelector = sel => {
+        if (sel.startsWith('#')) return getOrMakeById(sel);
+        return null;
+      };
+      el.querySelectorAll = () => [];
+      return el;
+    },
+    documentElement: {
+      appendChild: node => {
+        overlayRef = node;
+        if (node.id) mountedNodes.set(node.id, node);
+        node.isConnected = true;
+      }
+    }
+  };
+
+  const uiStore = new Map([
+    [
+      'anti_archaic_helper_update_cache_v4',
+      JSON.stringify({ checkedAt: Date.now(), result: { status: 'up-to-date', hasUpdate: false, currentVersion: mod.SCRIPT_VERSION } })
+    ]
+  ]);
+  const uiLocalStorage = {
+    getItem: k => (uiStore.has(k) ? uiStore.get(k) : null),
+    setItem: (k, v) => uiStore.set(k, String(v))
+  };
+  const uiToasts = [];
+  const prevDocument = globalThis.document;
+  globalThis.document = fakeDoc;
+  let uiRt = null;
+  try {
+    uiRt = mod.initTavernHelper({
+      hasTavernHelper: true,
+      localStorage: uiLocalStorage,
+      tavern_events: {},
+      eventOn: () => ({ stop() {} }),
+      getChatMessages: () => [],
+      setChatMessages: async () => {},
+      getLastMessageId: () => -1,
+      toastr: {
+        info: m => uiToasts.push(['info', m]),
+        success: m => uiToasts.push(['success', m]),
+        warning: m => uiToasts.push(['warning', m])
+      }
+    });
+    uiRt.setConfig({
+      whitelist: ['午后茶会', '艾琳娜', 'A&B<"茶">\'室\''],
+      excludeBlocks: ['summary', '/\\{\\{[^}]+\\}\\}/g'],
+      excludeVarKeys: ['sys_*', 'prompt']
+    });
+    uiRt.openPanel('general');
+    assert.ok(overlayRef, 'openPanel 应成功挂载面板');
+
+    const clickEl = target => overlayRef.dispatch('click', { target });
+
+    // (a) 保护白名单：首次点击只进入确认态不删除，二次点击同按钮才真正移除；同时验证特殊字符严格转义
+    const wlBox = getOrMakeById('#aa-wl-chips');
+    assert.strictEqual(wlBox.children.length, 3);
+    assert.ok(
+      wlBox.innerHTML.includes('data-aa-word="A&amp;B&lt;&quot;茶&quot;&gt;&#39;室&#39;"'),
+      '含特殊字符的白名单词必须经过严格 HTML 实体转义写入 data-aa-word'
+    );
+    const firstWlBtn = wlBox.children[0].children[0];
+    await clickEl(firstWlBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['午后茶会', '艾琳娜', 'A&B<"茶">\'室\''], '白名单首次点击 × 不得立即删除');
+    assert.strictEqual(firstWlBtn.textContent, '确认删除');
+    assert.strictEqual(firstWlBtn.classList.contains('arming'), true);
+    assert.strictEqual(wlBox.children[0].classList.contains('arming'), true);
+
+    await clickEl(firstWlBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', 'A&B<"茶">\'室\''], '白名单二次点击确认后应移除该词');
+
+    // (a1) 含特殊字符的白名单词同样走两次点击确认并精准移除
+    const specialWlBtn = wlBox.children[1].children[0];
+    await clickEl(specialWlBtn);
+    assert.strictEqual(specialWlBtn.classList.contains('arming'), true);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', 'A&B<"茶">\'室\'']);
+    await clickEl(specialWlBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜'], '特殊字符白名单词二次点击后应精准移除');
+
+    // (a2) 保护白名单：首次点击进入确认态后若新增词触发重绘，新按钮不得一次误删
+    const remainWlBtn = wlBox.children[0].children[0];
+    await clickEl(remainWlBtn);
+    assert.strictEqual(remainWlBtn.classList.contains('arming'), true);
+    getOrMakeById('#aa-wl-input').value = '圣殿骑士';
+    const addWlBtn = createMockEl('button', { attrs: { 'data-aa-action': 'add-wl-chip' } });
+    await clickEl(addWlBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', '圣殿骑士']);
+    const rerenderedElinaBtn = wlBox.children[0].children[0];
+    assert.notStrictEqual(rerenderedElinaBtn, remainWlBtn);
+    await clickEl(rerenderedElinaBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', '圣殿骑士'], '列表重绘后点击新 × 按钮必须重新进入确认态，不得直接删除');
+    assert.strictEqual(rerenderedElinaBtn.classList.contains('arming'), true);
+
+    // (b) 高级排除项（排除块 & 排除变量名）：同样需两次点击才移除
+    const exBlockBox = getOrMakeById('#aa-exblock-chips');
+    assert.strictEqual(exBlockBox.children.length, 2);
+    const exBlockBtn = exBlockBox.children[0].children[0];
+    await clickEl(exBlockBtn);
+    assert.deepStrictEqual(uiRt.getConfig().excludeBlocks, ['summary', '/\\{\\{[^}]+\\}\\}/g'], '排除块首次点击 × 不得立即删除');
+    assert.strictEqual(exBlockBtn.textContent, '确认删除');
+    await clickEl(exBlockBtn);
+    assert.deepStrictEqual(uiRt.getConfig().excludeBlocks, ['/\\{\\{[^}]+\\}\\}/g'], '排除块二次点击后应移除');
+
+    const exVarBox = getOrMakeById('#aa-exvar-chips');
+    assert.strictEqual(exVarBox.children.length, 2);
+    const exVarBtn = exVarBox.children[0].children[0];
+    await clickEl(exVarBtn);
+    assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, ['sys_*', 'prompt'], '排除变量名首次点击 × 不得立即删除');
+    assert.strictEqual(exVarBtn.textContent, '确认删除');
+    await clickEl(exVarBtn);
+    assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, ['prompt'], '排除变量名二次点击后应移除');
+
+    // (c) 导入配置：覆盖模式（replace）需红色二次确认，切模式/改输入自动撤防；合并模式（merge）保持一键生效
+    const importText = getOrMakeById('#aa-import-text');
+    const importMode = getOrMakeById('#aa-import-mode');
+    const confirmBtn = getOrMakeById('#aa-import-confirm-btn');
+    const previewBtn = createMockEl('button', { attrs: { 'data-aa-action': 'import-preview' } });
+
+    importText.value = JSON.stringify({
+      schema: mod.CONFIG_SCHEMA,
+      config: { whitelist: ['全新覆盖词'] }
+    });
+    importMode.value = 'replace';
+    await clickEl(previewBtn);
+    assert.strictEqual(confirmBtn.disabled, false);
+    assert.strictEqual(confirmBtn.classList.contains('danger'), true, '覆盖模式确认按钮应标红 danger');
+    assert.ok(confirmBtn.textContent.includes('覆盖现有配置'));
+
+    // 覆盖模式点第一下：进入确认态，不覆盖配置
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', '圣殿骑士'], '覆盖模式首次点击不得立即覆盖配置');
+    assert.strictEqual(confirmBtn.classList.contains('arming'), true);
+    assert.strictEqual(confirmBtn.textContent, '再次点击确认覆盖现有配置');
+
+    // 修改 #aa-import-text 并触发 input 应立即自动撤防、隐藏并禁用按钮
+    importText.value = JSON.stringify({
+      schema: mod.CONFIG_SCHEMA,
+      config: { whitelist: ['改输入后新词'] }
+    });
+    await importText.dispatch('input');
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false, '修改导入文本必须自动撤防');
+    assert.strictEqual(confirmBtn.classList.contains('danger'), false, '修改导入文本后应移除 danger 样式');
+    assert.strictEqual(confirmBtn.disabled, true);
+    assert.strictEqual(confirmBtn.style.display, 'none');
+
+    // 重新预览后进入确认态，再测试非法 JSON 预览报错自动撤防与隐藏
+    await clickEl(previewBtn);
+    assert.strictEqual(confirmBtn.classList.contains('danger'), true);
+    await clickEl(confirmBtn);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), true);
+    importText.value = '{ invalid json';
+    await clickEl(previewBtn);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false, '非法 JSON 预览报错后必须撤防');
+    assert.strictEqual(confirmBtn.disabled, true);
+    assert.strictEqual(confirmBtn.style.display, 'none');
+
+    // 恢复有效 JSON 预览，再次进入确认态后切换模式到 merge 应立即自动撤防并切回蓝色一键应用
+    importText.value = JSON.stringify({
+      schema: mod.CONFIG_SCHEMA,
+      config: { whitelist: ['全新覆盖词'] }
+    });
+    await clickEl(previewBtn);
+    await clickEl(confirmBtn);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), true);
+    importMode.value = 'merge';
+    await importMode.dispatch('change');
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false, '切换导入模式必须自动撤防');
+    assert.strictEqual(confirmBtn.classList.contains('primary'), true, '切回合并模式按钮应恢复蓝色 primary');
+    assert.strictEqual(confirmBtn.classList.contains('danger'), false);
+
+    // 切回 replace 并确认：先验证跨标签页外部存储同步触发 activePanelSyncUi 会自动撤防并按最新配置重算预览
+    importMode.value = 'replace';
+    await importMode.dispatch('change');
+    assert.strictEqual(confirmBtn.classList.contains('danger'), true);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false);
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', '圣殿骑士'], '切回覆盖模式后首次点击仍不得覆盖');
+    assert.strictEqual(confirmBtn.classList.contains('arming'), true);
+
+    // 模拟另一标签页写入了新的白名单词，但不提前调用 getConfig()，直接第二次点击 confirmBtn（TOCTOU 竞态验证）
+    const extCfg = { ...uiRt.getConfig(), whitelist: ['艾琳娜', '圣殿骑士', '跨标签页新增词'] };
+    uiLocalStorage.setItem('anti_archaic_helper_config_v1', JSON.stringify(extCfg));
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(
+      uiRt.getConfig().whitelist,
+      ['艾琳娜', '圣殿骑士', '跨标签页新增词'],
+      '外部存储已变更但未收到 storage 事件时，直接二次点击必须被拦截且不得覆盖新配置'
+    );
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false, 'TOCTOU 拦截后必须自动撤防并刷新预览');
+    assert.strictEqual(confirmBtn.classList.contains('danger'), true);
+
+    // 撤防后首次点击仅重新武装，不覆盖；第二次点击才完成覆盖
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['艾琳娜', '圣殿骑士', '跨标签页新增词']);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), true);
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['全新覆盖词'], '覆盖模式二次点击后应完成覆盖');
+    assert.deepStrictEqual(uiRt.getConfig().excludeBlocks, [], '覆盖模式应按导入配置覆盖排除块');
+    assert.strictEqual(confirmBtn.disabled, true);
+    assert.strictEqual(confirmBtn.style.display, 'none');
+
+    // 覆盖模式 totalChanges === 0 时按钮禁用并保持蓝色 primary，点击无副作用
+    importText.value = JSON.stringify(mod.exportConfigData(uiRt.getConfig()));
+    importMode.value = 'replace';
+    await clickEl(previewBtn);
+    assert.strictEqual(confirmBtn.disabled, true, '无变更时覆盖确认按钮必须禁用');
+    assert.strictEqual(confirmBtn.classList.contains('primary'), true);
+    assert.strictEqual(confirmBtn.classList.contains('danger'), false);
+    await clickEl(confirmBtn);
+    assert.strictEqual(confirmBtn.classList.contains('arming'), false);
+
+    // 合并模式（merge）：预览后点一次即生效，无需再点第二下
+    importText.value = JSON.stringify({
+      schema: mod.CONFIG_SCHEMA,
+      config: { whitelist: ['合并新增词'] }
+    });
+    importMode.value = 'merge';
+    await clickEl(previewBtn);
+    assert.strictEqual(confirmBtn.classList.contains('primary'), true);
+    assert.strictEqual(confirmBtn.classList.contains('danger'), false);
+    await clickEl(confirmBtn);
+    assert.deepStrictEqual(uiRt.getConfig().whitelist, ['全新覆盖词', '合并新增词'], '合并模式保持一次点击即可生效');
+  } finally {
+    if (uiRt) uiRt.destroy();
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;

@@ -1,14 +1,14 @@
 /**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
  * 仓库：https://github.com/yue-234/anti-archaic-regex
- * 版本：v1.3.2（三段式版本规范：v大版本.小版本.维护号）
+ * 版本：v1.3.3（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：298 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
  *   import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@main/dist/anti-archaic.js'
  */
 
-export const SCRIPT_VERSION = "v1.3.2";
+export const SCRIPT_VERSION = "v1.3.3";
 export const VERSION_REPO = "yue-234/anti-archaic-regex";
 export const RULE_COUNT = 298;
 export const CONFIG_SCHEMA = 'anti-archaic-helper-config-v1';
@@ -204,6 +204,85 @@ export function filterCustomRules(customRules, searchQuery = '', filterMode = 'a
     const replace = String(r.replace ?? r.replaceString ?? '').toLowerCase();
     return name.includes(kw) || find.includes(kw) || replace.includes(kw);
   });
+}
+
+/**
+ * 通用两步防误触控制器（用于高危/不可逆删除与覆盖操作）。
+ * 同一按钮在超时窗口内二次点击才执行确认；若 DOM 重绘更换了按钮节点或调用 disarm，会自动撤防避免误确认。
+ */
+export function createTwoStepController({ delayMs = 3500, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const armedMap = new Map();
+
+  const disarm = key => {
+    const entry = armedMap.get(key);
+    if (!entry) return false;
+    clearTimer(entry.timer);
+    armedMap.delete(key);
+    if (typeof entry.restore === 'function') {
+      entry.restore();
+    } else if (entry.btn && entry.btn.isConnected) {
+      entry.btn.classList.remove('arming');
+    }
+    return true;
+  };
+
+  const arm = (key, btn, defaultText, armedText, onConfirm, opts = {}) => {
+    const existing = armedMap.get(key);
+    if (existing && existing.btn === btn && btn.isConnected) {
+      clearTimer(existing.timer);
+      armedMap.delete(key);
+      if (typeof existing.restore === 'function') {
+        existing.restore();
+      } else {
+        btn.classList.remove('arming');
+      }
+      onConfirm();
+      return 'confirmed';
+    }
+    if (existing) {
+      clearTimer(existing.timer);
+      armedMap.delete(key);
+      if (typeof existing.restore === 'function') existing.restore();
+    }
+    const parentEl = opts.armParentSelector ? btn.closest?.(opts.armParentSelector) : null;
+    const restore = () => {
+      if (btn && btn.isConnected) {
+        btn.textContent = defaultText;
+        btn.classList.remove('arming');
+        if (typeof opts.defaultTitle === 'string') btn.setAttribute('title', opts.defaultTitle);
+      }
+      if (parentEl && parentEl.isConnected) {
+        parentEl.classList.remove('arming');
+      }
+    };
+    btn.textContent = armedText;
+    btn.classList.add('arming');
+    if (typeof opts.armedTitle === 'string') btn.setAttribute('title', opts.armedTitle);
+    if (parentEl) parentEl.classList.add('arming');
+    const timer = setTimer(() => {
+      armedMap.delete(key);
+      restore();
+    }, delayMs);
+    armedMap.set(key, { timer, btn, restore });
+    return 'armed';
+  };
+
+  const clearAll = () => {
+    const entries = [...armedMap.values()];
+    armedMap.clear();
+    for (const entry of entries) {
+      clearTimer(entry.timer);
+      if (typeof entry.restore === 'function') {
+        entry.restore();
+      } else if (entry.btn && entry.btn.isConnected) {
+        entry.btn.classList.remove('arming');
+      }
+    }
+  };
+
+  const isArmed = key => armedMap.has(key);
+
+  return { arm, disarm, clearAll, isArmed };
 }
 
 function normalizeRuleOverrides(rawOverrides) {
@@ -4754,26 +4833,10 @@ export function initTavernHelper(customEnv = null) {
     let loadedDiffBase = null;
     let lastDiffSegments = [];
     let mistakePreviewMode = 'auto';
-    const armedMap = new Map();
-
-    const armTwoStep = (key, btn, defaultText, armedText, onConfirm) => {
-      if (armedMap.has(key)) {
-        clearTimeout(armedMap.get(key));
-        armedMap.delete(key);
-        onConfirm();
-        return;
-      }
-      btn.textContent = armedText;
-      btn.classList.add('arming');
-      const timer = setTimeout(() => {
-        armedMap.delete(key);
-        if (btn && btn.isConnected) {
-          btn.textContent = defaultText;
-          btn.classList.remove('arming');
-        }
-      }, 3500);
-      armedMap.set(key, timer);
-    };
+    const twoStep = createTwoStepController();
+    const disarmTwoStep = key => twoStep.disarm(key);
+    const armTwoStep = (key, btn, defaultText, armedText, onConfirm, opts) =>
+      twoStep.arm(key, btn, defaultText, armedText, onConfirm, opts);
 
     const overlay = doc.createElement('div');
     overlay.id = PANEL_ID;
@@ -4881,9 +4944,11 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-switch-label { font-size:12px; font-weight:500; color:#e2e8f0; line-height:1.3; }
 
         #${PANEL_ID} .aa-chip-box { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:28px; }
-        #${PANEL_ID} .aa-chip { display:inline-flex; align-items:center; gap:5px; padding:3px 8px 3px 10px; border-radius:999px; font-size:12px; background:rgba(91,140,255,0.13); color:#bfdbfe; border:1px solid rgba(91,140,255,0.3); }
-        #${PANEL_ID} .aa-chip-x { background:transparent; border:none; color:#93c5fd; cursor:pointer; font-size:13px; line-height:1; padding:0 1px; border-radius:50%; }
+        #${PANEL_ID} .aa-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; overflow-wrap:anywhere; padding:3px 8px 3px 10px; border-radius:999px; font-size:12px; background:rgba(91,140,255,0.13); color:#bfdbfe; border:1px solid rgba(91,140,255,0.3); transition:border-color 0.15s, background 0.15s, color 0.15s; }
+        #${PANEL_ID} .aa-chip.arming { background:rgba(248,113,113,0.14); color:#fecaca; border-color:rgba(248,113,113,0.55); }
+        #${PANEL_ID} .aa-chip-x { flex-shrink:0; white-space:nowrap; background:transparent; border:none; color:#93c5fd; cursor:pointer; font-size:13px; line-height:1; padding:0 1px; border-radius:999px; transition:all 0.15s; }
         #${PANEL_ID} .aa-chip-x:hover { color:#fff; background:rgba(248,113,113,0.35); }
+        #${PANEL_ID} .aa-chip-x.arming { background:linear-gradient(135deg,#ef4444,#dc2626); color:#fff; font-size:11px; font-weight:600; padding:2px 7px; margin-left:2px; }
 
         #${PANEL_ID} .aa-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
         #${PANEL_ID}.aa-mobile .aa-grid-2 { grid-template-columns:1fr; }
@@ -6097,6 +6162,12 @@ export function initTavernHelper(customEnv = null) {
         );
         syncGeneralInputs();
         renderAll({ skipBuiltin: isEditingBuiltinInput });
+        if (pendingImportPreview || twoStep.isArmed('import-replace-confirm')) {
+          disarmTwoStep('import-replace-confirm');
+          if (pendingImportPreview && typeof runImportPreview === 'function') {
+            runImportPreview({ collapseRaw: false, scrollIntoView: false });
+          }
+        }
       } finally {
         panelSyncingFromStorage = false;
       }
@@ -6193,19 +6264,39 @@ export function initTavernHelper(customEnv = null) {
       if (toggleBtn) toggleBtn.textContent = visible ? '收起源码' : '粘贴 / 查看源码';
     };
 
-    const runImportPreview = ({ collapseRaw = true, scrollIntoView = true } = {}) => {
+    const resetImportConfirmBtn = btn => {
+      disarmTwoStep('import-replace-confirm');
+      if (!btn) return;
+      btn.disabled = true;
+      btn.style.display = 'none';
+      btn.classList.remove('danger', 'arming');
+      btn.classList.add('primary');
+    };
+
+    const clearPendingImportPreview = ({ hidePreview = false } = {}) => {
+      pendingImportPreview = null;
+      pendingImportMeta = null;
+      loadedImportFileName = '';
+      const ftag = overlay.querySelector('#aa-import-file-tag');
+      if (ftag) ftag.style.display = 'none';
+      if (hidePreview) {
+        const pvBox = overlay.querySelector('#aa-import-preview-box');
+        if (pvBox) pvBox.style.display = 'none';
+      }
+      resetImportConfirmBtn(overlay.querySelector('#aa-import-confirm-btn'));
+    };
+
+    function runImportPreview({ collapseRaw = true, scrollIntoView = true } = {}) {
       const rawText = String(overlay.querySelector('#aa-import-text')?.value || '');
       const mode = overlay.querySelector('#aa-import-mode')?.value === 'replace' ? 'replace' : 'merge';
       const msgBox = overlay.querySelector('#aa-import-msg');
       const pvBox = overlay.querySelector('#aa-import-preview-box');
       const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
+      disarmTwoStep('import-replace-confirm');
       if (!rawText.trim()) {
         pendingImportPreview = null;
         pendingImportMeta = null;
-        if (confirmBtn) {
-          confirmBtn.disabled = true;
-          confirmBtn.style.display = 'none';
-        }
+        resetImportConfirmBtn(confirmBtn);
         if (pvBox) pvBox.style.display = 'none';
         if (msgBox) {
           msgBox.style.color = '#fbbf24';
@@ -6218,7 +6309,7 @@ export function initTavernHelper(customEnv = null) {
         syncConfigFromStorage();
         const pv = previewImportConfigData(rawText, config, { mode });
         pendingImportPreview = pv;
-        pendingImportMeta = { rawText, mode };
+        pendingImportMeta = { rawText, mode, confirmLabel: '' };
         if (collapseRaw) setImportRawVisible(false);
 
         const totalChanges =
@@ -6478,17 +6569,30 @@ export function initTavernHelper(customEnv = null) {
         pvBox.innerHTML = headerHtml + sections.join('');
         pvBox.style.display = 'block';
 
+        const isReplaceWithChanges = mode === 'replace' && totalChanges > 0;
+        const confirmLabel =
+          totalChanges > 0
+            ? isReplaceWithChanges
+              ? `覆盖现有配置（共 ${totalChanges} 项变更）`
+              : `确认并应用以上 ${totalChanges} 项变更`
+            : '配置已完全一致，无需重复导入';
+        pendingImportMeta.confirmLabel = confirmLabel;
+
         if (confirmBtn) {
           confirmBtn.style.display = '';
           confirmBtn.disabled = totalChanges === 0;
-          confirmBtn.textContent =
-            totalChanges > 0 ? `确认并应用以上 ${totalChanges} 项变更` : '配置已完全一致，无需重复导入';
+          confirmBtn.classList.remove('arming');
+          confirmBtn.classList.toggle('danger', isReplaceWithChanges);
+          confirmBtn.classList.toggle('primary', !isReplaceWithChanges);
+          confirmBtn.textContent = confirmLabel;
         }
         if (msgBox) {
-          msgBox.style.color = totalChanges > 0 ? '#6ee7b7' : '#94a3b8';
+          msgBox.style.color = totalChanges > 0 ? (isReplaceWithChanges ? '#fde68a' : '#6ee7b7') : '#94a3b8';
           msgBox.textContent =
             totalChanges > 0
-              ? '请核对上方清单，确认没问题后点击左侧蓝色按钮生效。'
+              ? isReplaceWithChanges
+                ? '覆盖模式将完全替换本地配置（不可逆），请核对清单后点击左侧红色按钮并再次点击确认。'
+                : '请核对上方清单，确认没问题后点击左侧蓝色按钮生效。'
               : '没有检测到任何需要更新的内容。';
         }
         if (scrollIntoView && typeof pvBox.scrollIntoView === 'function') {
@@ -6498,10 +6602,7 @@ export function initTavernHelper(customEnv = null) {
       } catch (e) {
         pendingImportPreview = null;
         pendingImportMeta = null;
-        if (confirmBtn) {
-          confirmBtn.disabled = true;
-          confirmBtn.style.display = 'none';
-        }
+        resetImportConfirmBtn(confirmBtn);
         if (pvBox) pvBox.style.display = 'none';
         if (msgBox) {
           msgBox.style.color = '#ff8b84';
@@ -6509,19 +6610,10 @@ export function initTavernHelper(customEnv = null) {
         }
         return false;
       }
-    };
+    }
 
     overlay.querySelector('#aa-import-text').addEventListener('input', () => {
-      pendingImportPreview = null;
-      pendingImportMeta = null;
-      loadedImportFileName = '';
-      const ftag = overlay.querySelector('#aa-import-file-tag');
-      if (ftag) ftag.style.display = 'none';
-      const btn = overlay.querySelector('#aa-import-confirm-btn');
-      if (btn) {
-        btn.disabled = true;
-        btn.style.display = 'none';
-      }
+      clearPendingImportPreview();
     });
     overlay.querySelector('#aa-import-mode').addEventListener('change', () => {
       const hasRaw = String(overlay.querySelector('#aa-import-text')?.value || '').trim().length > 0;
@@ -6530,11 +6622,7 @@ export function initTavernHelper(customEnv = null) {
       } else {
         pendingImportPreview = null;
         pendingImportMeta = null;
-        const btn = overlay.querySelector('#aa-import-confirm-btn');
-        if (btn) {
-          btn.disabled = true;
-          btn.style.display = 'none';
-        }
+        resetImportConfirmBtn(overlay.querySelector('#aa-import-confirm-btn'));
       }
     });
     overlay.querySelector('#aa-import-file').addEventListener('change', ev => {
@@ -6590,13 +6678,22 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-wl-chip') {
         const word = String(btn.getAttribute('data-aa-word') || '');
-        const res = mutateConfig(latest => ({
-          ...latest,
-          whitelist: latest.whitelist.filter(w => w !== word)
-        }));
-        renderWhitelistChips();
-        renderHeaderAndTabs();
-        if (res.saved) flashSaved();
+        armTwoStep(
+          `remove-wl:${word}`,
+          btn,
+          '×',
+          '确认删除',
+          () => {
+            const res = mutateConfig(latest => ({
+              ...latest,
+              whitelist: latest.whitelist.filter(w => w !== word)
+            }));
+            renderWhitelistChips();
+            renderHeaderAndTabs();
+            if (res.saved) flashSaved();
+          },
+          { armParentSelector: '.aa-chip', defaultTitle: '移除', armedTitle: '再次点击确认移除' }
+        );
         return;
       }
 
@@ -6607,12 +6704,21 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-exblock-chip') {
         const val = String(btn.getAttribute('data-aa-val') || '');
-        const res = mutateConfig(latest => ({
-          ...latest,
-          excludeBlocks: latest.excludeBlocks.filter(x => x !== val)
-        }));
-        renderExcludeChips();
-        if (res.saved) flashSaved();
+        armTwoStep(
+          `remove-exblock:${val}`,
+          btn,
+          '×',
+          '确认删除',
+          () => {
+            const res = mutateConfig(latest => ({
+              ...latest,
+              excludeBlocks: latest.excludeBlocks.filter(x => x !== val)
+            }));
+            renderExcludeChips();
+            if (res.saved) flashSaved();
+          },
+          { armParentSelector: '.aa-chip', defaultTitle: '移除', armedTitle: '再次点击确认移除' }
+        );
         return;
       }
 
@@ -6623,12 +6729,21 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'remove-exvar-chip') {
         const val = String(btn.getAttribute('data-aa-val') || '');
-        const res = mutateConfig(latest => ({
-          ...latest,
-          excludeVarKeys: latest.excludeVarKeys.filter(x => x !== val)
-        }));
-        renderExcludeChips();
-        if (res.saved) flashSaved();
+        armTwoStep(
+          `remove-exvar:${val}`,
+          btn,
+          '×',
+          '确认删除',
+          () => {
+            const res = mutateConfig(latest => ({
+              ...latest,
+              excludeVarKeys: latest.excludeVarKeys.filter(x => x !== val)
+            }));
+            renderExcludeChips();
+            if (res.saved) flashSaved();
+          },
+          { armParentSelector: '.aa-chip', defaultTitle: '移除', armedTitle: '再次点击确认移除' }
+        );
         return;
       }
 
@@ -7374,11 +7489,13 @@ export function initTavernHelper(customEnv = null) {
             await clip.writeText(snippet);
             notify('success', `已复制最新 import 代码`);
           } else {
+            clearPendingImportPreview({ hidePreview: true });
             setImportRawVisible(true);
             overlay.querySelector('#aa-import-text').value = snippet;
             notify('info', '已将新版 import 代码填入下方文本框，可手动复制');
           }
         } catch {
+          clearPendingImportPreview({ hidePreview: true });
           setImportRawVisible(true);
           overlay.querySelector('#aa-import-text').value = snippet;
           notify('info', '剪贴板不可用，已将新版 import 代码填入下方文本框');
@@ -7575,11 +7692,13 @@ export function initTavernHelper(customEnv = null) {
             await clip.writeText(text);
             notify('success', '已复制配置 JSON 到剪贴板');
           } else {
+            clearPendingImportPreview({ hidePreview: true });
             setImportRawVisible(true);
             overlay.querySelector('#aa-import-text').value = text;
             notify('info', '已将导出 JSON 填入下方文本框，可手动复制');
           }
         } catch {
+          clearPendingImportPreview({ hidePreview: true });
           setImportRawVisible(true);
           overlay.querySelector('#aa-import-text').value = text;
           notify('info', '剪贴板不可用，已将导出 JSON 填入下方文本框');
@@ -7606,44 +7725,48 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (action === 'import-confirm') {
-        if (!pendingImportPreview || !pendingImportMeta) return;
-        let s = pendingImportPreview.summary;
-        let saveRes = null;
-        try {
-          saveRes = mutateConfig(latest => {
-            const res = importConfigData(pendingImportMeta.rawText, latest, { mode: pendingImportMeta.mode });
-            s = res.summary;
-            return res.config;
-          });
-        } catch (e) {
-          notify('warning', e && e.message ? e.message : String(e));
+        if (btn.disabled || !pendingImportPreview || !pendingImportMeta) return;
+        if (syncConfigFromStorage()) {
+          notify('info', '检测到本地配置已更新，已自动刷新差异预览，请重新核对后再确认');
           return;
         }
-        pendingImportPreview = null;
-        pendingImportMeta = null;
-        loadedImportFileName = '';
-        const confirmBtn = overlay.querySelector('#aa-import-confirm-btn');
-        if (confirmBtn) {
-          confirmBtn.disabled = true;
-          confirmBtn.style.display = 'none';
-        }
-        const ftag = overlay.querySelector('#aa-import-file-tag');
-        if (ftag) ftag.style.display = 'none';
-        overlay.querySelector('#aa-import-text').value = '';
-        overlay.querySelector('#aa-import-preview-box').style.display = 'none';
-        syncGeneralInputs();
-        resetCustomForm();
-        editingBuiltinName = null;
-        renderAll();
-        const msgBox = overlay.querySelector('#aa-import-msg');
-        if (saveRes && saveRes.saved) {
-          msgBox.style.color = '#6ee7b7';
-          const switchNotes = `${config.builtinEnabled ? '' : '内置已总关 ｜ '}${config.customEnabled ? '' : '自定义已总关 ｜ '}`;
-          msgBox.textContent = `导入已生效（${switchNotes}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
-          notify('success', '配置导入成功');
+        const executeImportConfirm = () => {
+          if (!pendingImportPreview || !pendingImportMeta) return;
+          let s = pendingImportPreview.summary;
+          let saveRes = null;
+          try {
+            saveRes = mutateConfig(latest => {
+              const res = importConfigData(pendingImportMeta.rawText, latest, { mode: pendingImportMeta.mode });
+              s = res.summary;
+              return res.config;
+            });
+          } catch (e) {
+            notify('warning', e && e.message ? e.message : String(e));
+            return;
+          }
+          clearPendingImportPreview({ hidePreview: true });
+          overlay.querySelector('#aa-import-text').value = '';
+          syncGeneralInputs();
+          resetCustomForm();
+          editingBuiltinName = null;
+          renderAll();
+          const msgBox = overlay.querySelector('#aa-import-msg');
+          if (saveRes && saveRes.saved) {
+            msgBox.style.color = '#6ee7b7';
+            const switchNotes = `${config.builtinEnabled ? '' : '内置已总关 ｜ '}${config.customEnabled ? '' : '自定义已总关 ｜ '}`;
+            msgBox.textContent = `导入已生效（${switchNotes}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
+            notify('success', '配置导入成功');
+          } else {
+            msgBox.style.color = '#fde68a';
+            msgBox.textContent = '配置已临时应用于当前页面，但写入本地存储失败，刷新后将无法保留（建议导出 JSON 备份）。';
+          }
+        };
+
+        if (pendingImportMeta.mode === 'replace') {
+          const defaultLabel = pendingImportMeta.confirmLabel || btn.textContent || '覆盖现有配置';
+          armTwoStep('import-replace-confirm', btn, defaultLabel, '再次点击确认覆盖现有配置', executeImportConfirm);
         } else {
-          msgBox.style.color = '#fde68a';
-          msgBox.textContent = '配置已临时应用于当前页面，但写入本地存储失败，刷新后将无法保留（建议导出 JSON 备份）。';
+          executeImportConfirm();
         }
         return;
       }
@@ -7657,6 +7780,10 @@ export function initTavernHelper(customEnv = null) {
           editingBuiltinName = null;
           expandedHistoryRule = null;
           renderAll();
+          if (pendingImportPreview || twoStep.isArmed('import-replace-confirm')) {
+            disarmTwoStep('import-replace-confirm');
+            if (pendingImportPreview) runImportPreview({ collapseRaw: false, scrollIntoView: false });
+          }
           btn.textContent = '恢复出厂默认设置';
           btn.classList.remove('arming');
           if (res.saved) {
@@ -7692,8 +7819,7 @@ export function initTavernHelper(customEnv = null) {
         clearTimeout(actionFeedbackTimer);
         actionFeedbackTimer = null;
       }
-      for (const t of armedMap.values()) clearTimeout(t);
-      armedMap.clear();
+      twoStep.clearAll();
       if (uiWin) {
         uiWin.removeEventListener('resize', onVpChange);
         uiWin.removeEventListener('keydown', onKeyDown);
