@@ -4447,6 +4447,460 @@ test('22. dev4 升级：提示词条目编排/导入导出/获取模型/自定�
   }
 });
 
+test('23. 自定义多方案（路线1瘦身叠加版）：总分闸/仅用此项/同名合并/单方案分享/批量移动/AI与反推全链路/内置借用', async () => {
+  const mod = await import(`${pathToFileURL(path.join(__dirname, 'dist', 'anti-archaic.js')).href}?t=${Date.now()}_schemes`);
+
+  // 1. 老 v1.3.x 配置与工作台补丁 100% 无损兼容 + normalizeConfig 保留名「通用」顺延避撞（P1-1）
+  const legacyImp = mod.importConfigData(
+    JSON.stringify({ whitelist: ['白银城'], customRules: [{ find: '客栈', replace: '旅馆', isRegex: false }] }),
+    mod.DEFAULT_CONFIG,
+    { mode: 'merge' }
+  );
+  assert.deepStrictEqual(legacyImp.config.customSchemes, []);
+  assert.strictEqual(legacyImp.config.defaultSchemeEnabled, true);
+
+  const avoidCollide = mod.normalizeConfig({
+    customSchemes: [
+      { name: '通用', enabled: false, rules: [{ find: '甲词', replace: '乙词', isRegex: false }] },
+      { name: '方案 1', enabled: true, rules: [{ find: '丙词', replace: '丁词', isRegex: false }] }
+    ]
+  });
+  assert.strictEqual(avoidCollide.customSchemes.length, 2, '保留名顺延不得与后续既有「方案 1」串方案合并');
+  assert.strictEqual(avoidCollide.customSchemes[0].name, '方案 2');
+  assert.strictEqual(avoidCollide.customSchemes[0].enabled, false);
+  assert.strictEqual(avoidCollide.customSchemes[1].name, '方案 1');
+  assert.strictEqual(avoidCollide.customSchemes[1].enabled, true);
+
+  // 2. 多方案 CRUD、总分闸独立语义与 1 步「仅用此项」切卡
+  let cfg = legacyImp.config;
+  const addW = mod.addCustomScheme(cfg, '西幻');
+  const westId = addW.schemeId;
+  cfg = mod.appendCustomRuleToScheme(addW.config, westId, { name: '驿车改马车', find: '驿车', replace: '马车', isRegex: false }).config;
+  const westOrigRuleId = mod.getCustomScheme(cfg, westId).rules[0].id;
+  const addM = mod.addCustomScheme(cfg, '现代都市');
+  const modId = addM.schemeId;
+  cfg = mod.appendCustomRuleToScheme(addM.config, modId, { name: '官差改警察', find: '官差', replace: '警察', isRegex: false }).config;
+  assert.throws(() => mod.addCustomScheme(cfg, '  西幻  '), /同名/);
+  assert.throws(() => mod.addCustomScheme(cfg, '通用'), /保留名称/);
+
+  // 叠加执行：通用 + 西幻 + 现代同时生效，details 带 schemeId/schemeName
+  const runAll = mod.applyAntiArchaic('他走出客栈，避开驿车与官差。', { ...cfg, builtinEnabled: false });
+  assert.strictEqual(runAll.text, '他走出旅馆，避开马车与警察。');
+  assert.strictEqual(runAll.details.some(d => d.from === '驿车' && d.schemeId === westId && d.schemeName === '西幻'), true);
+
+  // 关闭「通用」（defaultSchemeEnabled = false），西幻与现代仍生效
+  const offDef = mod.setCustomSchemeEnabled(cfg, '', false);
+  const runNoDef = mod.applyAntiArchaic('他走出客栈，避开驿车。', { ...offDef, builtinEnabled: false });
+  assert.strictEqual(runNoDef.text, '他走出客栈，避开马车。', '「通用」应可独立关闭而不影响附加方案');
+
+  // 首页总闸 customEnabled = false 压住全部方案，但不破坏各方案记忆
+  const offMaster = { ...cfg, builtinEnabled: false, customEnabled: false };
+  assert.strictEqual(mod.applyAntiArchaic('他走出客栈，避开驿车。', offMaster).changed, false);
+  assert.strictEqual(mod.getCustomScheme(offMaster, westId).enabled, true);
+
+  // 1 步「仅用此项」切到现代都市：通用与西幻均关闭，仅现代生效
+  const onlyMod = mod.useOnlyCustomScheme(cfg, modId);
+  assert.strictEqual(onlyMod.defaultSchemeEnabled, false);
+  assert.strictEqual(mod.getCustomScheme(onlyMod, westId).enabled, false);
+  assert.strictEqual(mod.getCustomScheme(onlyMod, modId).enabled, true);
+  assert.strictEqual(mod.applyAntiArchaic('他走出客栈，避开驿车与官差。', { ...onlyMod, builtinEnabled: false }).text, '他走出客栈，避开驿车与警察。');
+
+  // 3. 单方案导出（标准局部 JSON）+ 按归一化方案名合并导入（保留本地开关、保留原规则 id、支持元字段与 replace 预览）
+  const sharedPack = mod.exportSchemeData(cfg, westId);
+  const packStr = JSON.stringify(sharedPack);
+  assert.deepStrictEqual(Object.keys(sharedPack), ['customSchemes']);
+  assert.strictEqual(packStr.includes('anti_archaic_scanner_secret_v1'), false);
+  const defaultPack = mod.exportSchemeData(cfg, '');
+  assert.strictEqual(defaultPack.customSchemes[0].name, '自定义规则分享包');
+  assert.ok(defaultPack.customSchemes[0].id && defaultPack.customSchemes[0].id !== '');
+
+  const cfgWestClosed = mod.setCustomSchemeEnabled(cfg, westId, false);
+  const incomingSameName = {
+    note: '群友分享西幻包',
+    customSchemes: [
+      {
+        id: 'cs_different_random_id_999',
+        name: '  西幻 ',
+        enabled: true,
+        rules: [
+          { find: '驿车', replace: '马车', isRegex: false, name: '驿车改马车（新版）', enabled: false },
+          { find: '银两', replace: '金币', isRegex: false, name: '银两改金币' }
+        ]
+      }
+    ]
+  };
+  const pvSame = mod.previewImportConfigData(incomingSameName, cfgWestClosed, { mode: 'merge' });
+  assert.strictEqual(pvSame.sourceKind, 'scheme-pack', '含额外元字段的单方案分享包仍应识别为 scheme-pack');
+  assert.strictEqual(pvSame.addedSchemes.length, 0, '同名方案不同 id 合并时绝不得新建重复同名方案');
+  assert.strictEqual(pvSame.updatedSchemes.length, 1);
+  assert.strictEqual(pvSame.updatedSchemes[0].added.length, 1);
+  assert.strictEqual(pvSame.updatedSchemes[0].enabledFrom, false, '预览与落盘必须保持一致，不得误报本地关闭方案将被打开');
+  assert.strictEqual(pvSame.updatedSchemes[0].enabledTo, false);
+
+  // 同规则且本地关闭的同名 scheme-pack 合并预览应返回 0 变更
+  const pvNoopSamePack = mod.previewImportConfigData(sharedPack, cfgWestClosed, { mode: 'merge' });
+  assert.strictEqual(pvNoopSamePack.updatedSchemes.length, 0, '规则完全相同且仅分享包带 enabled:true 时，合并预览不得误报开关变更');
+  const mergedSame = mod.importConfigData(incomingSameName, cfgWestClosed, { mode: 'merge' }).config;
+  assert.strictEqual(mergedSame.customSchemes.filter(s => s.name === '西幻').length, 1);
+  const mergedWest = mod.getCustomScheme(mergedSame, westId);
+  assert.strictEqual(mergedWest.enabled, false, 'merge 单方案分享包时不得强制翻开用户本地已关闭的同名方案');
+  assert.strictEqual(mergedWest.rules.length, 2, '应保留本地 schemeId 并将新规则合并进去');
+  assert.strictEqual(mergedWest.rules[0].id, westOrigRuleId, '同签名规则合并应保留本地 rule id');
+  assert.strictEqual(mergedWest.rules[0].name, '驿车改马车（新版）');
+  assert.strictEqual(mergedWest.rules[0].enabled, false);
+  assert.deepStrictEqual(mergedSame.whitelist, ['白银城'], '局部单方案合并导入绝不得触碰用户原有白名单');
+
+  // 局部方案包误选 replace 覆盖模式时，预览应准确列出被移除的白名单与其他方案
+  const pvReplacePack = mod.previewImportConfigData(incomingSameName, cfg, { mode: 'replace' });
+  assert.strictEqual(pvReplacePack.sourceKind, 'scheme-pack');
+  assert.strictEqual(pvReplacePack.removedWhitelist.includes('白银城'), true);
+  assert.strictEqual(pvReplacePack.removedSchemes.some(s => s.name === '现代都市'), true);
+
+  // 4. moveCustomRulesToScheme 边界与同签名去重测试
+  const badTargetMove = mod.moveCustomRulesToScheme(cfg, [westOrigRuleId], 'cs_nonexistent');
+  assert.strictEqual(badTargetMove.changed, false);
+  assert.ok(badTargetMove.error.includes('不存在'));
+  const emptyMove = mod.moveCustomRulesToScheme(cfg, [], '');
+  assert.strictEqual(emptyMove.changed, false);
+  const sameSchemeMove = mod.moveCustomRulesToScheme(cfg, [westOrigRuleId], westId);
+  assert.strictEqual(sameSchemeMove.changed, false);
+  assert.strictEqual(sameSchemeMove.skippedCount, 1);
+  const dupTargetCfg = mod.appendCustomRuleToScheme(cfg, modId, { name: '重复驿车', find: '驿车', replace: '马车', isRegex: false }).config;
+  const dupMove = mod.moveCustomRulesToScheme(dupTargetCfg, [westOrigRuleId], modId);
+  assert.strictEqual(dupMove.changed, true);
+  assert.strictEqual(dupMove.movedCount, 1);
+  assert.strictEqual(dupMove.duplicateCount, 1);
+  assert.strictEqual(mod.getCustomScheme(dupMove.config, westId).rules.length, 0);
+  assert.strictEqual(mod.getCustomScheme(dupMove.config, modId).rules.length, 2, '目标方案已有同签名规则时不应重复堆积');
+
+  // 5. 全链路打通：AI 扫描重叠检测（customRules 为空但方案启用）+ 隔离区转正到指定方案 + 方案内规则误杀反推与原地修补
+  const schemeOnlyCfg = mod.normalizeConfig({
+    ...mod.DEFAULT_CONFIG,
+    builtinEnabled: false,
+    customEnabled: true,
+    customRules: [],
+    customSchemes: [
+      {
+        id: 'cs_fantasy',
+        name: '西幻',
+        enabled: true,
+        rules: [{ id: 'r_f1', name: '正则覆盖舟子', find: '/舟子|船家/g', replace: '船夫', isRegex: true, enabled: true }]
+      }
+    ]
+  });
+  const scanOver = mod.parseAndValidateAiScanCandidates(
+    '[{"word":"舟子","replace":"船夫","context":"那舟子摇船","narrow":true}]',
+    '那舟子摇船过来。',
+    schemeOnlyCfg
+  );
+  assert.strictEqual(scanOver.ok, true);
+  assert.strictEqual(scanOver.candidates[0].customOverlap, true, 'customRules 为空但附加方案启用时仍须精准识别 customOverlap');
+  assert.strictEqual(scanOver.candidates[0].checked, false);
+
+  const poolItem = [{ id: 'p_w1', sourceWord: '告示', sourceReplace: '公告', find: '告示', isRegex: false, narrowFind: '/(?<=旧)告示/g', snippet: '旧告示', n: 1 }];
+  const promToScheme = mod.promotePatrolPoolItems(schemeOnlyCfg, poolItem, ['p_w1'], 'cs_fantasy');
+  assert.strictEqual(promToScheme.added.length, 1);
+  assert.strictEqual(promToScheme.config.customRules.length, 0, '指定目标方案转正时不得污染「通用」customRules');
+  assert.strictEqual(mod.getCustomScheme(promToScheme.config, 'cs_fantasy').rules.some(r => r.find === '告示'), true);
+
+  // 方案内宽规则误杀反推 + mutateCustomRuleById 原地追加负向排除环视
+  const schemeMistakeCfg = mod.appendCustomRuleToScheme(schemeOnlyCfg, 'cs_fantasy', {
+    name: '西幻宽词在下',
+    find: '在下',
+    replace: '我',
+    isRegex: false
+  }).config;
+  const diffRes = mod.analyzeMistakeDiff('外面我雨了', '外面在下雨了', schemeMistakeCfg);
+  const hitInScheme = diffRes.hunks[0].hitRules.find(h => h.source === 'custom' && h.schemeId === 'cs_fantasy');
+  assert.ok(hitInScheme, '正文调教必须能反推命中附加方案里的自定义规则');
+  assert.strictEqual(hitInScheme.schemeName, '西幻');
+  const patchSug = hitInScheme.suggestions.find(s => s.nextFindRegex === '/在下(?!雨)/g');
+  assert.ok(patchSug);
+  const patchedCfg = mod.mutateCustomRuleById(schemeMistakeCfg, hitInScheme.ruleId, r => ({
+    ...r,
+    find: patchSug.nextFindRegex,
+    isRegex: true
+  })).config;
+  assert.strictEqual(mod.applyAntiArchaic('外面在下雨了', patchedCfg).text, '外面在下雨了', '原地修补方案规则后不应再误杀');
+
+  // 6. Mock DOM 端到端点击流（真实解析 .aa-custom-chk / .aa-custom-grp-chk 与委托事件）
+  const prevDoc23 = globalThis.document;
+  let rt23 = null;
+  try {
+    const nodes23 = new Map();
+    const toasts23 = [];
+    let overlay23 = null;
+    let parsedCustomChks = [];
+    let parsedGroupChks = [];
+    const mk = (tag, opts = {}) => {
+      const ls = new Map();
+      const cls = new Set(opts.classes || []);
+      const attrs = { ...(opts.attrs || {}) };
+      let htmlVal = '';
+      const n = {
+        tagName: String(tag || 'div').toUpperCase(),
+        id: opts.id || '',
+        value: opts.value ?? '',
+        checked: Boolean(opts.checked),
+        indeterminate: false,
+        disabled: false,
+        textContent: opts.textContent || '',
+        get innerHTML() { return htmlVal; },
+        set innerHTML(v) {
+          htmlVal = String(v || '');
+          if (n.id === 'aa-custom-list') {
+            parsedCustomChks = [];
+            parsedGroupChks = [];
+            const itemRe = /<input[^>]*class="aa-custom-chk"[^>]*data-aa-cid="([^"]+)"([^>]*)>/g;
+            let m;
+            while ((m = itemRe.exec(htmlVal)) !== null) {
+              parsedCustomChks.push(mk('input', { classes: ['aa-custom-chk'], attrs: { 'data-aa-cid': m[1] }, checked: /\bchecked\b/.test(m[2]) }));
+            }
+            const grpRe = /<input[^>]*class="aa-custom-grp-chk"[^>]*data-aa-gkey="([^"]+)"([^>]*)>/g;
+            while ((m = grpRe.exec(htmlVal)) !== null) {
+              parsedGroupChks.push(mk('input', { classes: ['aa-custom-grp-chk'], attrs: { 'data-aa-gkey': m[1] }, checked: /\bchecked\b/.test(m[2]) }));
+            }
+          }
+        },
+        scrollTop: 0,
+        style: { setProperty() {} },
+        isConnected: true,
+        classList: {
+          add: (...a) => a.forEach(x => cls.add(x)),
+          remove: (...a) => a.forEach(x => cls.delete(x)),
+          toggle: (x, f) => (f === undefined ? (cls.has(x) ? cls.delete(x) : cls.add(x)) : f ? cls.add(x) : cls.delete(x)),
+          contains: x => cls.has(x)
+        },
+        getAttribute: k => (k in attrs ? attrs[k] : null),
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        closest: sel => (sel === '[data-aa-action]' && attrs['data-aa-action'] ? n : null),
+        contains: el => el === n,
+        focus() {},
+        click() { if (overlay23) overlay23.dispatch('click', { target: n }); },
+        addEventListener: (ev, fn) => {
+          if (!ls.has(ev)) ls.set(ev, []);
+          ls.get(ev).push(fn);
+        },
+        removeEventListener: () => {},
+        dispatch: async (ev, payload = {}) => {
+          const evObj = { preventDefault() {}, stopPropagation() {}, target: n, ...payload };
+          for (const fn of ls.get(ev) || []) await fn(evObj);
+        },
+        remove: () => { n.isConnected = false; }
+      };
+      return n;
+    };
+    const get23 = sel => {
+      if (!nodes23.has(sel)) nodes23.set(sel, mk('div', { id: sel.replace(/^#/, '') }));
+      return nodes23.get(sel);
+    };
+    globalThis.document = {
+      activeElement: null,
+      defaultView: { addEventListener() {}, removeEventListener() {} },
+      getElementById: () => null,
+      createElement: tag => {
+        const n = mk(tag);
+        n.querySelector = sel => (sel.startsWith('#') ? get23(sel) : null);
+        n.querySelectorAll = sel => {
+          if (sel === '#aa-custom-list .aa-custom-chk') return parsedCustomChks;
+          if (sel === '#aa-custom-list .aa-custom-grp-chk') return parsedGroupChks;
+          return [];
+        };
+        return n;
+      },
+      documentElement: { appendChild: n => { overlay23 = n; } }
+    };
+    const mem23 = new Map([
+      [
+        'anti_archaic_helper_update_cache_v4',
+        JSON.stringify({ checkedAt: Date.now(), result: { status: 'up-to-date', hasUpdate: false, currentVersion: mod.SCRIPT_VERSION } })
+      ]
+    ]);
+    let failNextWrite23 = false;
+    const store23 = {
+      getItem: k => (mem23.has(k) ? mem23.get(k) : null),
+      setItem: (k, v) => {
+        if (failNextWrite23) {
+          failNextWrite23 = false;
+          throw new Error('QuotaExceededError');
+        }
+        mem23.set(k, String(v));
+      },
+      removeItem: k => mem23.delete(k)
+    };
+    rt23 = mod.initTavernHelper({
+      hasTavernHelper: true,
+      localStorage: store23,
+      tavern_events: { MESSAGE_RECEIVED: 'm_r' },
+      eventOn: () => ({ stop() {} }),
+      getChatMessages: () => [],
+      setChatMessages: async () => {},
+      toastr: {
+        info: m => toasts23.push(['info', m]),
+        success: m => toasts23.push(['success', m]),
+        warning: m => toasts23.push(['warning', m]),
+        error: m => toasts23.push(['error', m])
+      }
+    });
+    rt23.openPanel('custom');
+    const click23 = (action, extra = {}) =>
+      overlay23.dispatch('click', { target: mk('button', { attrs: { 'data-aa-action': action, ...extra } }) });
+
+    await click23('scheme-create-open');
+    get23('#aa-scheme-name-input').value = '西幻专属';
+    await click23('scheme-inline-save');
+    assert.strictEqual(rt23.getConfig().customSchemes.length, 1);
+    const createdId = rt23.getConfig().customSchemes[0].id;
+    assert.strictEqual(
+      get23('#aa-scheme-hint').innerHTML.includes('aa-scheme-pill is-active') &&
+        get23('#aa-scheme-hint').innerHTML.includes('当前生效方案：通用 + 西幻专属'),
+      true,
+      '多方案同时启用时应以生效胶囊明确提示当前生效方案组合'
+    );
+
+    // 关闭「西幻专属」后再借用「杀客官」：验证字段一致、不生效提示与重复借用拦截
+    get23('#aa-scheme-enabled').checked = false;
+    await get23('#aa-scheme-enabled').dispatch('change');
+    assert.strictEqual(mod.getCustomScheme(rt23.getConfig(), createdId).enabled, false);
+    const baseKeguan = mod.RAW_RULES.find(r => r[1] === '杀客官');
+    await click23('builtin-copy-to-scheme', { 'data-aa-name': '杀客官' });
+    const borrowed = mod.getCustomScheme(rt23.getConfig(), createdId).rules;
+    assert.strictEqual(borrowed.length, 1);
+    assert.strictEqual(borrowed[0].name, '[借用] 杀客官');
+    assert.strictEqual(borrowed[0].find, `/${baseKeguan[2]}/${baseKeguan[3]}`);
+    assert.strictEqual(borrowed[0].replace, baseKeguan[4]);
+    assert.strictEqual(borrowed[0].isRegex, true);
+    assert.strictEqual(rt23.getConfig().customRules.length, 0, '借用应进入当前选中方案而非污染「通用」');
+    assert.strictEqual(toasts23.some(([t, m]) => t === 'success' && m.includes('暂不生效')), true, '借用到已关闭方案应给出暂不生效提醒');
+    await click23('builtin-copy-to-scheme', { 'data-aa-name': '杀客官' });
+    assert.strictEqual(mod.getCustomScheme(rt23.getConfig(), createdId).rules.length, 1, '重复借用同一规则应去重拦截');
+
+    // 点击「仅用此项」后，「通用」被关、「西幻专属」开启
+    await click23('scheme-use-only');
+    assert.strictEqual(rt23.getConfig().defaultSchemeEnabled, false);
+    assert.strictEqual(mod.getCustomScheme(rt23.getConfig(), createdId).enabled, true);
+    assert.strictEqual(
+      get23('#aa-scheme-hint').innerHTML.includes('当前生效方案：西幻专属') &&
+        !get23('#aa-scheme-hint').innerHTML.includes('通用 + 西幻专属'),
+      true,
+      '单开后胶囊提示应更新为仅当前方案生效'
+    );
+
+    // 7. 添加 2 条同核心词 [AI] 规则，实测分组复选框半选(indeterminate)与整组勾选 + 筛选所见即所移 + 写盘失败回滚
+    const aiRule1 = { name: '[AI] 「避驿车」局部修正：驿车→马车', find: '/(?<=避)驿车/g', replace: '马车', isRegex: true };
+    const aiRule2 = { name: '[AI] 「乘驿车」局部修正：驿车→马车', find: '/(?<=乘)驿车/g', replace: '马车', isRegex: true };
+    for (const r of [aiRule1, aiRule2]) {
+      get23('#aa-cf-name').value = r.name;
+      get23('#aa-cf-find').value = r.find;
+      get23('#aa-cf-replace').value = r.replace;
+      get23('#aa-cf-regex').checked = true;
+      await click23('custom-submit');
+    }
+    const westRulesBefore = mod.getCustomScheme(rt23.getConfig(), createdId).rules;
+    assert.strictEqual(westRulesBefore.length, 3);
+    await click23('custom-batch-toggle');
+    assert.strictEqual(get23('#aa-custom-batch-bar').style.display, 'block');
+    assert.strictEqual(parsedGroupChks.length, 1, '2 条同核心词 [AI] 规则在批量模式下应渲染分组复选框');
+    // 展开该 [AI] 分组以渲染内部 2 条单选复选框
+    const gkey = parsedGroupChks[0].getAttribute('data-aa-gkey');
+    await click23('toggle-ai-group', { 'data-aa-gkey': gkey });
+    assert.strictEqual(parsedCustomChks.length, 3);
+    // 勾选分组内第 1 条 [AI] 规则 -> 分组复选框应进入半选态 indeterminate=true, checked=false
+    const firstAiId = westRulesBefore.find(r => r.find === aiRule1.find).id;
+    const firstAiChk = parsedCustomChks.find(c => c.getAttribute('data-aa-cid') === firstAiId);
+    firstAiChk.checked = true;
+    await get23('#aa-custom-list').dispatch('change', { target: firstAiChk });
+    assert.strictEqual(get23('#aa-custom-batch-count').textContent, '1');
+    assert.strictEqual(parsedGroupChks[0].indeterminate, true, '分组部分选中时应为半选态');
+    assert.strictEqual(parsedGroupChks[0].checked, false);
+    // 勾选分组复选框 -> 整组 2 条全部选中，indeterminate=false, checked=true
+    parsedGroupChks[0].checked = true;
+    await get23('#aa-custom-list').dispatch('change', { target: parsedGroupChks[0] });
+    assert.strictEqual(get23('#aa-custom-batch-count').textContent, '2');
+    assert.strictEqual(parsedGroupChks[0].indeterminate, false);
+    assert.strictEqual(parsedGroupChks[0].checked, true);
+
+    // 筛选态下不可见的已选项自动清空（P2-2 所见即所移）
+    get23('#aa-custom-search').value = '杀客官';
+    await get23('#aa-custom-search').dispatch('input');
+    assert.strictEqual(get23('#aa-custom-batch-count').textContent, '0', '筛选隐藏掉已勾选规则时应自动清空不可见勾选');
+    await click23('custom-clear-search');
+
+    // 全选后模拟写盘失败 -> 内存回滚不丢规则、不退出批量模式
+    await click23('custom-batch-select-all');
+    assert.strictEqual(get23('#aa-custom-batch-count').textContent, '3');
+    failNextWrite23 = true;
+    await click23('custom-batch-move');
+    assert.strictEqual(mod.getCustomScheme(rt23.getConfig(), createdId).rules.length, 3, '写盘失败时必须完整回滚内存态');
+    assert.strictEqual(rt23.getConfig().customRules.length, 0);
+    assert.strictEqual(get23('#aa-custom-batch-bar').style.display, 'block');
+
+    // 正常写盘 -> 3 条全部移入「通用」且保留原 id，自动退出批量模式
+    const expectedIds = westRulesBefore.map(r => r.id);
+    await click23('custom-batch-move');
+    assert.strictEqual(mod.getCustomScheme(rt23.getConfig(), createdId).rules.length, 0);
+    assert.deepStrictEqual(rt23.getConfig().customRules.map(r => r.id), expectedIds, '移动后应保留全部原规则 id 与顺序');
+    assert.strictEqual(get23('#aa-custom-batch-bar').style.display, 'none');
+
+    // 8. P1-3 回归：编辑中规则被外部删除后再点保存修改，绝不得复活或误写入「通用」
+    const editTargetId = expectedIds[0];
+    await click23('custom-edit', { 'data-aa-id': editTargetId });
+    // 模拟另一标签页直接从 localStorage 删除该规则
+    const rawSaved = JSON.parse(mem23.get('anti_archaic_helper_config_v1'));
+    rawSaved.customRules = rawSaved.customRules.filter(r => r.id !== editTargetId);
+    mem23.set('anti_archaic_helper_config_v1', JSON.stringify(rawSaved));
+    get23('#aa-cf-find').value = '复活测试';
+    get23('#aa-cf-replace').value = '不该出现';
+    get23('#aa-cf-regex').checked = false;
+    await click23('custom-submit');
+    assert.strictEqual(
+      rt23.getConfig().customRules.some(r => r.find === '复活测试'),
+      false,
+      '编辑中规则被外部删除后提交修改绝不得静默复活为新规则'
+    );
+    assert.strictEqual(toasts23.some(([t, m]) => t === 'warning' && m.includes('已被删除')), true);
+
+    // 9. 手动新增重复规则不误报绿色成功 + scheme-pack 覆盖/合并模式强断言
+    const beforeDupCount = rt23.getConfig().customRules.length;
+    const beforeSuccessLen = toasts23.filter(([t]) => t === 'success').length;
+    get23('#aa-cf-name').value = '重复测试';
+    get23('#aa-cf-find').value = aiRule1.find;
+    get23('#aa-cf-replace').value = aiRule1.replace;
+    get23('#aa-cf-regex').checked = true;
+    await click23('custom-submit');
+    assert.strictEqual(rt23.getConfig().customRules.length, beforeDupCount, '手动提交重复规则不得重复入库');
+    assert.strictEqual(toasts23.filter(([t]) => t === 'success').length, beforeSuccessLen, '手动提交重复规则绝不得弹出绿色成功提示');
+    assert.strictEqual(toasts23.some(([t, m]) => t === 'info' && m.includes('已存在')), true);
+
+    get23('#aa-import-text').value = JSON.stringify(incomingSameName);
+    get23('#aa-import-mode').value = 'merge';
+    await click23('import-preview');
+    assert.strictEqual(
+      get23('#aa-import-preview-box').innerHTML.includes('选择覆盖模式会清空'),
+      false,
+      '合并模式下不应显示覆盖模式高危警示'
+    );
+    get23('#aa-import-mode').value = 'replace';
+    await click23('import-preview');
+    assert.strictEqual(
+      get23('#aa-import-preview-box').innerHTML.includes('aa-pv-card del') &&
+        get23('#aa-import-preview-box').innerHTML.includes('选择覆盖模式会清空'),
+      true,
+      '局部方案包在覆盖导入预览下必须显示红色防误覆盖警示卡片'
+    );
+
+    // reset-all 彻底清空方案并复位
+    const rst = mk('button', { attrs: { 'data-aa-action': 'reset-all' }, textContent: '恢复出厂默认设置' });
+    await overlay23.dispatch('click', { target: rst });
+    await overlay23.dispatch('click', { target: rst });
+    assert.strictEqual(rt23.getConfig().customSchemes.length, 0);
+    assert.strictEqual(rt23.getConfig().defaultSchemeEnabled, true);
+  } finally {
+    if (rt23) rt23.destroy();
+    globalThis.document = prevDoc23;
+  }
+});
+
 (async () => {
   let pass = 0;
   let fail = 0;

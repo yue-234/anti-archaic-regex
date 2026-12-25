@@ -19,6 +19,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   builtinEnabled: true,
   customEnabled: true,
+  defaultSchemeEnabled: true,
   protectCodeAndTags: true,
   skipThinkBlock: false,
   handleSwipe: true,
@@ -31,7 +32,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   disabledRules: [],
   ruleOverrides: {},
   ruleHistory: {},
-  customRules: []
+  customRules: [],
+  customSchemes: []
 });
 
 const BUILTIN_THINK_TAGS = [
@@ -118,6 +120,19 @@ function escHtml(str) {
 function makeRuleId(seed = '') {
   const rnd = Math.random().toString(36).slice(2, 8);
   return `cr_${Date.now().toString(36)}_${rnd}${seed ? '_' + String(seed).slice(0, 6) : ''}`;
+}
+
+function makeSchemeId(seed = '') {
+  const rnd = Math.random().toString(36).slice(2, 8);
+  return `cs_${Date.now().toString(36)}_${rnd}${seed ? '_' + String(seed).slice(0, 6) : ''}`;
+}
+
+function normalizeSchemeName(raw) {
+  return String(raw ?? '').trim().replace(/\s+/g, ' ');
+}
+
+function normalizeSchemeNameKey(raw) {
+  return normalizeSchemeName(raw).toLowerCase();
 }
 
 /**
@@ -402,10 +417,74 @@ export function normalizeConfig(input) {
     });
   }
 
+  const customSchemes = [];
+  const seenSchemeIds = new Set(['', 'default', 'custom']);
+  const schemeByNameKey = new Map();
+  const ruleSigKey = r => `${r.isRegex ? 'R' : 'T'}\0${r.find}\0${r.replace}`;
+  if (Array.isArray(src.customSchemes)) {
+    const usedNameKeys = new Set();
+    for (const raw of src.customSchemes) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const nm = normalizeSchemeName(raw.name);
+      if (nm && normalizeSchemeNameKey(nm) !== '通用') {
+        usedNameKeys.add(normalizeSchemeNameKey(nm));
+      }
+    }
+    src.customSchemes.forEach((rawScheme, sIdx) => {
+      if (!rawScheme || typeof rawScheme !== 'object' || Array.isArray(rawScheme)) return;
+      let name = normalizeSchemeName(rawScheme.name);
+      if (!name || normalizeSchemeNameKey(name) === '通用') {
+        let n = customSchemes.length + 1;
+        while (usedNameKeys.has(normalizeSchemeNameKey(`方案 ${n}`))) n++;
+        name = `方案 ${n}`;
+        usedNameKeys.add(normalizeSchemeNameKey(name));
+      }
+      const nameKey = normalizeSchemeNameKey(name);
+      const parsedRules = [];
+      if (Array.isArray(rawScheme.rules)) {
+        rawScheme.rules.forEach((rItem, rIdx) => {
+          const norm = normalizeCustomRule(rItem, rIdx);
+          if (!norm) return;
+          while (seenCustomIds.has(norm.id)) norm.id = makeRuleId(`${sIdx}_${rIdx}`);
+          seenCustomIds.add(norm.id);
+          parsedRules.push(norm);
+        });
+      }
+      const existing = schemeByNameKey.get(nameKey);
+      if (existing) {
+        const bySig = new Map(existing.rules.map(r => [ruleSigKey(r), r]));
+        for (const r of parsedRules) {
+          const k = ruleSigKey(r);
+          if (bySig.has(k)) {
+            const prev = bySig.get(k);
+            bySig.set(k, { ...prev, name: r.name, enabled: r.enabled });
+          } else {
+            bySig.set(k, r);
+          }
+        }
+        existing.rules = [...bySig.values()];
+        if (typeof rawScheme.enabled === 'boolean') existing.enabled = rawScheme.enabled;
+        return;
+      }
+      let id = String(rawScheme.id || '').trim() || makeSchemeId(sIdx);
+      while (seenSchemeIds.has(id)) id = makeSchemeId(sIdx);
+      seenSchemeIds.add(id);
+      const schemeObj = {
+        id,
+        name,
+        enabled: rawScheme.enabled !== false,
+        rules: parsedRules
+      };
+      schemeByNameKey.set(nameKey, schemeObj);
+      customSchemes.push(schemeObj);
+    });
+  }
+
   return {
     enabled: src.enabled !== false,
     builtinEnabled: src.builtinEnabled !== false,
     customEnabled: src.customEnabled !== false,
+    defaultSchemeEnabled: src.defaultSchemeEnabled !== false,
     protectCodeAndTags: src.protectCodeAndTags !== false,
     skipThinkBlock: Boolean(src.skipThinkBlock),
     handleSwipe: src.handleSwipe !== false,
@@ -418,7 +497,320 @@ export function normalizeConfig(input) {
     disabledRules,
     ruleOverrides,
     ruleHistory,
-    customRules
+    customRules,
+    customSchemes
+  };
+}
+
+export function getCustomScheme(configInput, schemeId = '') {
+  const cfg = normalizeConfig(configInput);
+  const sid = String(schemeId ?? '').trim();
+  if (!sid || sid === 'default' || sid === 'custom') {
+    return {
+      id: '',
+      name: '通用',
+      enabled: cfg.defaultSchemeEnabled,
+      rules: cfg.customRules,
+      isDefault: true
+    };
+  }
+  const found = cfg.customSchemes.find(s => s.id === sid);
+  return found ? { ...found, isDefault: false } : null;
+}
+
+export function iterCustomRules(configInput, { enabledOnly = false, schemeId = null } = {}) {
+  const cfg = normalizeConfig(configInput);
+  if (enabledOnly && !cfg.customEnabled) return [];
+  const out = [];
+  const pushScheme = (sid, sName, sEnabled, rules) => {
+    if (enabledOnly && !sEnabled) return;
+    for (const rule of rules || []) {
+      if (enabledOnly && !rule.enabled) continue;
+      out.push({ schemeId: sid, schemeName: sName, schemeEnabled: Boolean(sEnabled), rule });
+    }
+  };
+  if (schemeId !== null && schemeId !== undefined) {
+    const target = getCustomScheme(cfg, schemeId);
+    if (!target) return [];
+    pushScheme(target.id, target.name, target.enabled, target.rules);
+    return out;
+  }
+  pushScheme('', '通用', cfg.defaultSchemeEnabled, cfg.customRules);
+  for (const s of cfg.customSchemes) {
+    pushScheme(s.id, s.name, s.enabled, s.rules);
+  }
+  return out;
+}
+
+export function mutateCustomRuleById(configInput, ruleId, updater) {
+  const cfg = normalizeConfig(configInput);
+  const targetId = String(ruleId ?? '').trim();
+  if (!targetId) return { config: cfg, found: false, schemeId: null };
+
+  const applyToList = (list, meta) => {
+    const idx = list.findIndex(r => r.id === targetId);
+    if (idx < 0) return null;
+    const nextList = [...list];
+    const updated = typeof updater === 'function' ? updater(nextList[idx], meta) : updater;
+    if (updated === null || updated === undefined) {
+      nextList.splice(idx, 1);
+    } else {
+      nextList[idx] = { ...nextList[idx], ...updated, id: nextList[idx].id };
+    }
+    return nextList;
+  };
+
+  const defNext = applyToList(cfg.customRules, { schemeId: '', schemeName: '通用', isDefault: true });
+  if (defNext !== null) {
+    return { config: normalizeConfig({ ...cfg, customRules: defNext }), found: true, schemeId: '' };
+  }
+
+  for (let i = 0; i < cfg.customSchemes.length; i++) {
+    const s = cfg.customSchemes[i];
+    const subNext = applyToList(s.rules, { schemeId: s.id, schemeName: s.name, isDefault: false });
+    if (subNext !== null) {
+      const nextSchemes = cfg.customSchemes.map((item, idx) => (idx === i ? { ...item, rules: subNext } : item));
+      return { config: normalizeConfig({ ...cfg, customSchemes: nextSchemes }), found: true, schemeId: s.id };
+    }
+  }
+  return { config: cfg, found: false, schemeId: null };
+}
+
+export function appendCustomRuleToScheme(configInput, schemeId, rawRule, { prepend = true } = {}) {
+  const cfg = normalizeConfig(configInput);
+  const target = getCustomScheme(cfg, schemeId) || getCustomScheme(cfg, '');
+  const norm = normalizeCustomRule(rawRule, target.rules.length);
+  if (!norm) {
+    return { config: cfg, added: false, duplicate: false, rule: null, schemeId: target.id, schemeName: target.name };
+  }
+  const dup = target.rules.some(
+    r => r.find === norm.find && r.replace === norm.replace && Boolean(r.isRegex) === Boolean(norm.isRegex)
+  );
+  if (dup) {
+    return { config: cfg, added: false, duplicate: true, rule: null, schemeId: target.id, schemeName: target.name };
+  }
+  const nextRules = prepend ? [norm, ...target.rules] : [...target.rules, norm];
+  const nextCfg = target.isDefault
+    ? normalizeConfig({ ...cfg, customRules: nextRules })
+    : normalizeConfig({
+        ...cfg,
+        customSchemes: cfg.customSchemes.map(s => (s.id === target.id ? { ...s, rules: nextRules } : s))
+      });
+  const savedRule = (getCustomScheme(nextCfg, target.id)?.rules || []).find(
+    r => r.find === norm.find && r.replace === norm.replace && Boolean(r.isRegex) === Boolean(norm.isRegex)
+  );
+  return { config: nextCfg, added: true, duplicate: false, rule: savedRule || norm, schemeId: target.id, schemeName: target.name };
+}
+
+export function addCustomScheme(configInput, rawName = '') {
+  const cfg = normalizeConfig(configInput);
+  let name = normalizeSchemeName(rawName);
+  const existingKeys = new Set(['通用', ...cfg.customSchemes.map(s => normalizeSchemeNameKey(s.name))]);
+  if (!name) {
+    let idx = cfg.customSchemes.length + 1;
+    while (existingKeys.has(normalizeSchemeNameKey(`方案 ${idx}`))) idx++;
+    name = `方案 ${idx}`;
+  }
+  const key = normalizeSchemeNameKey(name);
+  if (key === '通用') throw new Error('「通用」为保留名称，请换一个方案名');
+  if (existingKeys.has(key)) throw new Error(`已存在同名方案「${name}」`);
+  let id = makeSchemeId(cfg.customSchemes.length);
+  const idSet = new Set(['', 'default', 'custom', ...cfg.customSchemes.map(s => s.id)]);
+  while (idSet.has(id)) id = makeSchemeId(cfg.customSchemes.length);
+  const nextScheme = { id, name, enabled: true, rules: [] };
+  return {
+    config: normalizeConfig({ ...cfg, customSchemes: [...cfg.customSchemes, nextScheme] }),
+    schemeId: id,
+    scheme: nextScheme
+  };
+}
+
+export function renameCustomScheme(configInput, schemeId, rawName) {
+  const cfg = normalizeConfig(configInput);
+  const target = cfg.customSchemes.find(s => s.id === schemeId);
+  if (!target) throw new Error('「通用」方案不支持重命名或该方案已不存在');
+  const name = normalizeSchemeName(rawName);
+  if (!name) throw new Error('方案名称不能为空');
+  const key = normalizeSchemeNameKey(name);
+  if (key === '通用') throw new Error('「通用」为保留名称，请换一个方案名');
+  if (cfg.customSchemes.some(s => s.id !== schemeId && normalizeSchemeNameKey(s.name) === key)) {
+    throw new Error(`已存在同名方案「${name}」`);
+  }
+  return normalizeConfig({
+    ...cfg,
+    customSchemes: cfg.customSchemes.map(s => (s.id === schemeId ? { ...s, name } : s))
+  });
+}
+
+export function removeCustomScheme(configInput, schemeId) {
+  const cfg = normalizeConfig(configInput);
+  if (!schemeId) return cfg;
+  return normalizeConfig({
+    ...cfg,
+    customSchemes: cfg.customSchemes.filter(s => s.id !== schemeId)
+  });
+}
+
+export function setCustomSchemeEnabled(configInput, schemeId, enabled) {
+  const cfg = normalizeConfig(configInput);
+  const sid = String(schemeId ?? '').trim();
+  if (!sid || sid === 'default' || sid === 'custom') {
+    return normalizeConfig({ ...cfg, defaultSchemeEnabled: Boolean(enabled) });
+  }
+  if (!cfg.customSchemes.some(s => s.id === sid)) return cfg;
+  return normalizeConfig({
+    ...cfg,
+    customSchemes: cfg.customSchemes.map(s => (s.id === sid ? { ...s, enabled: Boolean(enabled) } : s))
+  });
+}
+
+export function useOnlyCustomScheme(configInput, schemeId = '') {
+  const cfg = normalizeConfig(configInput);
+  const target = getCustomScheme(cfg, schemeId);
+  if (!target) return cfg;
+  return normalizeConfig({
+    ...cfg,
+    defaultSchemeEnabled: target.isDefault,
+    customSchemes: cfg.customSchemes.map(s => ({ ...s, enabled: !target.isDefault && s.id === target.id }))
+  });
+}
+
+export function exportSchemeData(configInput, schemeId = '') {
+  const cfg = normalizeConfig(configInput);
+  const target = getCustomScheme(cfg, schemeId) || getCustomScheme(cfg, '');
+  const exportName = target.isDefault ? '自定义规则分享包' : target.name;
+  return {
+    customSchemes: [
+      {
+        id: target.isDefault ? makeSchemeId('share') : target.id,
+        name: exportName,
+        enabled: true,
+        rules: target.rules.map(r => ({
+          id: r.id,
+          name: r.name,
+          find: r.find,
+          replace: r.replace,
+          isRegex: Boolean(r.isRegex),
+          enabled: Boolean(r.enabled)
+        }))
+      }
+    ]
+  };
+}
+
+export function moveCustomRulesToScheme(configInput, ruleIds, targetSchemeId = '') {
+  const cfg = normalizeConfig(configInput);
+  const target = getCustomScheme(cfg, targetSchemeId);
+  if (!target) {
+    return {
+      config: cfg,
+      changed: false,
+      movedCount: 0,
+      duplicateCount: 0,
+      skippedCount: 0,
+      targetSchemeName: '',
+      error: '目标方案不存在'
+    };
+  }
+  const idSet = new Set(
+    (Array.isArray(ruleIds) ? ruleIds : ruleIds instanceof Set ? Array.from(ruleIds) : [])
+      .map(id => String(id || '').trim())
+      .filter(Boolean)
+  );
+  if (idSet.size === 0) {
+    return {
+      config: cfg,
+      changed: false,
+      movedCount: 0,
+      duplicateCount: 0,
+      skippedCount: 0,
+      targetSchemeName: target.name,
+      error: ''
+    };
+  }
+
+  const movedRules = [];
+  let skippedCount = 0;
+
+  let nextDefaultRules;
+  if (target.isDefault) {
+    nextDefaultRules = cfg.customRules.slice();
+    for (const r of nextDefaultRules) {
+      if (idSet.has(r.id)) skippedCount++;
+    }
+  } else {
+    nextDefaultRules = [];
+    for (const r of cfg.customRules) {
+      if (idSet.has(r.id)) movedRules.push(r);
+      else nextDefaultRules.push(r);
+    }
+  }
+
+  const nextSchemes = cfg.customSchemes.map(s => {
+    if (!target.isDefault && s.id === target.id) {
+      for (const r of s.rules) {
+        if (idSet.has(r.id)) skippedCount++;
+      }
+      return { ...s, rules: s.rules.slice() };
+    }
+    const kept = [];
+    for (const r of s.rules) {
+      if (idSet.has(r.id)) movedRules.push(r);
+      else kept.push(r);
+    }
+    return { ...s, rules: kept };
+  });
+
+  if (movedRules.length === 0) {
+    return {
+      config: cfg,
+      changed: false,
+      movedCount: 0,
+      duplicateCount: 0,
+      skippedCount,
+      targetSchemeName: target.name,
+      error: ''
+    };
+  }
+
+  const ruleSigKey = r => `${r.isRegex ? 'R' : 'T'}\0${r.find}\0${r.replace}`;
+  const existingTargetSigs = new Set(target.rules.map(ruleSigKey));
+  const uniqueMoved = [];
+  let duplicateCount = 0;
+  for (const r of movedRules) {
+    const sig = ruleSigKey(r);
+    if (existingTargetSigs.has(sig)) {
+      duplicateCount++;
+    } else {
+      existingTargetSigs.add(sig);
+      uniqueMoved.push(r);
+    }
+  }
+
+  if (target.isDefault) {
+    nextDefaultRules = nextDefaultRules.concat(uniqueMoved);
+  } else {
+    for (const s of nextSchemes) {
+      if (s.id === target.id) {
+        s.rules = s.rules.concat(uniqueMoved);
+        break;
+      }
+    }
+  }
+
+  const nextCfg = normalizeConfig({
+    ...cfg,
+    customRules: nextDefaultRules,
+    customSchemes: nextSchemes
+  });
+  return {
+    config: nextCfg,
+    changed: true,
+    movedCount: movedRules.length,
+    duplicateCount,
+    skippedCount,
+    targetSchemeName: target.name,
+    error: ''
   };
 }
 
@@ -571,25 +963,29 @@ function parseIncomingPayload(rawInput) {
     return { sourceKind: 'studio-patch', incomingPartial: { disabledRules, ruleOverrides, customRules } };
   }
 
-  if (
-    'whitelist' in parsedObj ||
-    'excludeBlocks' in parsedObj ||
-    'excludeVarKeys' in parsedObj ||
-    'disabledRules' in parsedObj ||
-    'ruleOverrides' in parsedObj ||
-    'ruleHistory' in parsedObj ||
-    'customRules' in parsedObj ||
-    'enabled' in parsedObj ||
-    'builtinEnabled' in parsedObj ||
-    'customEnabled' in parsedObj ||
-    'protectCodeAndTags' in parsedObj ||
-    'skipThinkBlock' in parsedObj ||
-    'handleSwipe' in parsedObj ||
-    'showToast' in parsedObj ||
-    'sanitizeVariables' in parsedObj ||
-    'sanitizeChatVariables' in parsedObj
-  ) {
-    return { sourceKind: 'helper-config', incomingPartial: parsedObj };
+  const otherConfigKeys = [
+    'whitelist',
+    'excludeBlocks',
+    'excludeVarKeys',
+    'disabledRules',
+    'ruleOverrides',
+    'ruleHistory',
+    'customRules',
+    'defaultSchemeEnabled',
+    'enabled',
+    'builtinEnabled',
+    'customEnabled',
+    'protectCodeAndTags',
+    'skipThinkBlock',
+    'handleSwipe',
+    'showToast',
+    'sanitizeVariables',
+    'sanitizeChatVariables'
+  ];
+  const hasOtherConfigKey = otherConfigKeys.some(k => k in parsedObj);
+  if (hasOtherConfigKey || 'customSchemes' in parsedObj) {
+    const isSingleSchemePack = !hasOtherConfigKey && Array.isArray(parsedObj.customSchemes);
+    return { sourceKind: isSingleSchemePack ? 'scheme-pack' : 'helper-config', incomingPartial: parsedObj };
   }
 
   throw new Error('无法识别的配置文件格式（需要古法杀古风配置 JSON 或工作台分享补丁）');
@@ -1050,28 +1446,74 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
       : [];
 
   const keyOf = r => `${r.isRegex ? 'R' : 'T'}\0${r.find}\0${r.replace}`;
-  const curCustomMap = new Map(cur.customRules.map(r => [keyOf(r), r]));
-  const incCustomKeys = new Set(incoming.customRules.map(r => keyOf(r)));
-  const addedCustom = [];
-  const updatedCustom = [];
-  for (const r of incoming.customRules) {
-    const k = keyOf(r);
-    if (!curCustomMap.has(k)) {
-      addedCustom.push(r);
-    } else {
-      const prev = curCustomMap.get(k);
-      if (prev.name !== r.name || prev.enabled !== r.enabled) {
-        updatedCustom.push({ local: prev, incoming: r });
+  const diffRuleLists = (curList, incList) => {
+    const curMap = new Map(curList.map(r => [keyOf(r), r]));
+    const incKeys = new Set(incList.map(r => keyOf(r)));
+    const added = [];
+    const updated = [];
+    for (const r of incList) {
+      const k = keyOf(r);
+      if (!curMap.has(k)) {
+        added.push(r);
+      } else {
+        const prev = curMap.get(k);
+        if (prev.name !== r.name || prev.enabled !== r.enabled) {
+          updated.push({ local: prev, incoming: r });
+        }
       }
     }
+    const removed = mode === 'replace' ? curList.filter(r => !incKeys.has(keyOf(r))) : [];
+    return { added, updated, removed };
+  };
+
+  const defDiff = diffRuleLists(cur.customRules, incoming.customRules);
+  const addedCustom = defDiff.added;
+  const updatedCustom = defDiff.updated;
+  const removedCustom = defDiff.removed;
+
+  const result = importConfigData(rawInput, cur, { mode });
+  const nextSchemesByKey = new Map(result.config.customSchemes.map(s => [normalizeSchemeNameKey(s.name), s]));
+  const curSchemesByKey = new Map(cur.customSchemes.map(s => [normalizeSchemeNameKey(s.name), s]));
+  const incSchemeKeys = new Set(incoming.customSchemes.map(s => normalizeSchemeNameKey(s.name)));
+  const addedSchemes = [];
+  const updatedSchemes = [];
+  for (const incScheme of incoming.customSchemes) {
+    const sk = normalizeSchemeNameKey(incScheme.name);
+    const prevScheme = curSchemesByKey.get(sk);
+    const nextScheme = nextSchemesByKey.get(sk);
+    if (!prevScheme) {
+      addedSchemes.push({ scheme: nextScheme || incScheme, rules: (nextScheme || incScheme).rules });
+      continue;
+    }
+    const nextEnabled = nextScheme ? Boolean(nextScheme.enabled) : Boolean(incScheme.enabled);
+    const rDiff = diffRuleLists(prevScheme.rules, incScheme.rules);
+    const changed =
+      prevScheme.name !== incScheme.name ||
+      prevScheme.enabled !== nextEnabled ||
+      rDiff.added.length > 0 ||
+      rDiff.updated.length > 0 ||
+      rDiff.removed.length > 0;
+    if (changed) {
+      updatedSchemes.push({
+        id: prevScheme.id,
+        localName: prevScheme.name,
+        incomingName: incScheme.name,
+        enabledFrom: prevScheme.enabled,
+        enabledTo: nextEnabled,
+        added: rDiff.added,
+        updated: rDiff.updated,
+        removed: rDiff.removed
+      });
+    }
   }
-  const removedCustom =
-    mode === 'replace' ? cur.customRules.filter(r => !incCustomKeys.has(keyOf(r))) : [];
+  const removedSchemes =
+    mode === 'replace' ? cur.customSchemes.filter(s => !incSchemeKeys.has(normalizeSchemeNameKey(s.name))) : [];
 
   const flagLabels = [
     ['enabled', '启用自动杀古风'],
     ['builtinEnabled', '启用内置规则'],
     ['customEnabled', '启用自定义规则'],
+    ['defaultSchemeEnabled', '启用「通用」方案'],
     ['protectCodeAndTags', '保护代码块与 HTML 标签'],
     ['handleSwipe', '切换 Swipe 自动处理'],
     ['skipThinkBlock', '跳过思考链（含常见思维链标签）'],
@@ -1079,7 +1521,6 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     ['sanitizeVariables', '同步净化楼层变量文本'],
     ['sanitizeChatVariables', '变量净化包含聊天级变量']
   ];
-  const result = importConfigData(rawInput, cur, { mode });
   const flagChanges = flagLabels
     .filter(([k]) => Boolean(cur[k]) !== Boolean(result.config[k]))
     .map(([key, label]) => ({ key, label, from: Boolean(cur[key]), to: Boolean(result.config[key]) }));
@@ -1101,6 +1542,9 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     addedCustom,
     updatedCustom,
     removedCustom,
+    addedSchemes,
+    updatedSchemes,
+    removedSchemes,
     conflicts,
     nextConfig: result.config,
     summary: result.summary
@@ -1108,7 +1552,7 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
 }
 
 /**
- * 解析并导入配置 JSON（支持本脚本 schema、纯 config 对象、以及工作台 anti-archaic-patch-v1 补丁包）。
+ * 解析并导入配置 JSON（支持本脚本 schema、纯 config 对象、单方案局部包以及工作台 anti-archaic-patch-v1 补丁包）。
  */
 export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge';
@@ -1130,16 +1574,55 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
   if (mode === 'replace') {
     merged = incoming;
   } else {
-    const customBySig = new Map();
     const keyOf = r => `${r.isRegex ? 'R' : 'T'}\0${r.find}\0${r.replace}`;
-    for (const r of cur.customRules) customBySig.set(keyOf(r), r);
-    for (const r of incoming.customRules) {
-      const k = keyOf(r);
-      if (customBySig.has(k)) {
-        const prev = customBySig.get(k);
-        customBySig.set(k, { ...prev, name: r.name, enabled: r.enabled });
+    const mergeRuleList = (localList, incList) => {
+      const bySig = new Map();
+      for (const r of localList) bySig.set(keyOf(r), r);
+      for (const r of incList) {
+        const k = keyOf(r);
+        if (bySig.has(k)) {
+          const prev = bySig.get(k);
+          bySig.set(k, { ...prev, name: r.name, enabled: r.enabled });
+        } else {
+          bySig.set(k, r);
+        }
+      }
+      return [...bySig.values()];
+    };
+    const mergedCustomRules = mergeRuleList(cur.customRules, incoming.customRules);
+
+    const explicitSchemeEnabledByKey = new Map();
+    if (Array.isArray(incomingPartial && incomingPartial.customSchemes)) {
+      for (const raw of incomingPartial.customSchemes) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const nm = normalizeSchemeName(raw.name);
+        if (nm && typeof raw.enabled === 'boolean') {
+          explicitSchemeEnabledByKey.set(normalizeSchemeNameKey(nm), raw.enabled);
+        }
+      }
+    }
+    const mergedSchemes = cur.customSchemes.map(s => ({ ...s, rules: [...s.rules] }));
+    const schemeIdxByKey = new Map(mergedSchemes.map((s, i) => [normalizeSchemeNameKey(s.name), i]));
+    for (const incScheme of incoming.customSchemes) {
+      const sk = normalizeSchemeNameKey(incScheme.name);
+      if (schemeIdxByKey.has(sk)) {
+        const idx = schemeIdxByKey.get(sk);
+        const prev = mergedSchemes[idx];
+        const nextEnabled =
+          sourceKind === 'scheme-pack'
+            ? prev.enabled
+            : explicitSchemeEnabledByKey.has(sk)
+              ? explicitSchemeEnabledByKey.get(sk)
+              : prev.enabled;
+        mergedSchemes[idx] = {
+          ...prev,
+          name: incScheme.name,
+          enabled: nextEnabled,
+          rules: mergeRuleList(prev.rules, incScheme.rules)
+        };
       } else {
-        customBySig.set(k, r);
+        schemeIdxByKey.set(sk, mergedSchemes.length);
+        mergedSchemes.push({ ...incScheme, rules: [...incScheme.rules] });
       }
     }
 
@@ -1174,6 +1657,7 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       enabled: pickBool('enabled'),
       builtinEnabled: pickBool('builtinEnabled'),
       customEnabled: pickBool('customEnabled'),
+      defaultSchemeEnabled: pickBool('defaultSchemeEnabled'),
       protectCodeAndTags: pickBool('protectCodeAndTags'),
       skipThinkBlock: pickBool('skipThinkBlock'),
       handleSwipe: pickBool('handleSwipe'),
@@ -1186,7 +1670,8 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       disabledRules: [...cur.disabledRules, ...incoming.disabledRules],
       ruleOverrides: { ...cur.ruleOverrides, ...incoming.ruleOverrides },
       ruleHistory: mergedHistory,
-      customRules: [...customBySig.values()]
+      customRules: mergedCustomRules,
+      customSchemes: mergedSchemes
     });
   }
 
@@ -1198,7 +1683,8 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       whitelistCount: merged.whitelist.length,
       disabledCount: merged.disabledRules.length,
       overrideCount: Object.keys(merged.ruleOverrides).length,
-      customRuleCount: merged.customRules.length
+      customRuleCount: merged.customRules.length,
+      schemeCount: merged.customSchemes.length
     }
   };
 }
@@ -1358,7 +1844,7 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
 
   const cleanContext = str => restoreSegments(str, tokens).replace(/\s+/g, ' ');
 
-  const runCompiled = (ruleName, re, replaceString, isCustom = false) => {
+  const runCompiled = (ruleName, re, replaceString, isCustom = false, schemeMeta = null) => {
     re.lastIndex = 0;
     if (!re.test(cur)) return;
     re.lastIndex = 0;
@@ -1376,14 +1862,19 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
         ruleHits++;
         const ctxBeforeRaw = fullStr.slice(Math.max(0, offset - 10), offset);
         const ctxAfterRaw = fullStr.slice(offset + match.length, Math.min(fullStr.length, offset + match.length + 10));
-        details.push({
+        const det = {
           from: restoreSegments(match, tokens),
           to: restoreSegments(replaced, tokens),
           rule: ruleName,
           isCustom,
           contextBefore: cleanContext(ctxBeforeRaw),
           contextAfter: cleanContext(ctxAfterRaw)
-        });
+        };
+        if (schemeMeta) {
+          det.schemeId = schemeMeta.schemeId;
+          det.schemeName = schemeMeta.schemeName;
+        }
+        details.push(det);
       }
       return replaced;
     });
@@ -1410,11 +1901,14 @@ export function applyAntiArchaic(text, userConfig = DEFAULT_CONFIG) {
   }
 
   if (config.customEnabled) {
-    for (const item of config.customRules) {
-      if (!item.enabled) continue;
+    for (const entry of iterCustomRules(config, { enabledOnly: true })) {
+      const item = entry.rule;
       const parsed = parseRulePattern(item.find, item.isRegex);
       if (parsed.ok) {
-        runCompiled(item.name, parsed.re, item.replace, true);
+        runCompiled(item.name, parsed.re, item.replace, true, {
+          schemeId: entry.schemeId,
+          schemeName: entry.schemeName
+        });
       }
     }
   }
@@ -2353,8 +2847,9 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
         }
       }
 
-      if (cfg.customEnabled !== false && Array.isArray(cfg.customRules)) {
-        for (const cr of cfg.customRules) {
+      if (cfg.customEnabled !== false) {
+        for (const entry of iterCustomRules(cfg, { enabledOnly: true })) {
+          const cr = entry.rule;
           if (!cr || !cr.enabled) continue;
           const parsed = parseRulePattern(cr.find, Boolean(cr.isRegex));
           if (!parsed.ok) continue;
@@ -2377,6 +2872,8 @@ export function analyzeMistakeDiff(mistakenText, expectedText, userConfig = DEFA
               hitRules.push({
                 source: 'custom',
                 ruleId: cr.id,
+                schemeId: entry.schemeId,
+                schemeName: entry.schemeName,
                 ruleName: cr.name,
                 file: 'custom',
                 findRegex: cr.find,
@@ -3313,8 +3810,10 @@ export function parseAndValidateAiScanCandidates(
 
   const cfg = normalizeConfig(userConfig);
   const sourceText = String(rawSourceText ?? '');
-  const existingCustomKeys = new Set(cfg.customRules.map(r => `${r.isRegex ? 'R' : 'T'}\0${r.find}`));
-  const existingCustomFinds = new Set(cfg.customRules.map(r => r.find));
+  const allCustomEntries = iterCustomRules(cfg, { enabledOnly: false });
+  const hasEnabledCustomRules = iterCustomRules(cfg, { enabledOnly: true }).length > 0;
+  const existingCustomKeys = new Set(allCustomEntries.map(e => `${e.rule.isRegex ? 'R' : 'T'}\0${e.rule.find}`));
+  const existingCustomFinds = new Set(allCustomEntries.map(e => e.rule.find));
   const builtinCheckCfg = { ...cfg, enabled: true, builtinEnabled: true, customEnabled: false, sanitizeVariables: false };
   const customCheckCfg = { ...cfg, enabled: true, builtinEnabled: false, customEnabled: true, sanitizeVariables: false };
   const seenRuleKey = new Set();
@@ -3408,7 +3907,7 @@ export function parseAndValidateAiScanCandidates(
     );
     const builtinOverlapActive = builtinOverlap && cfg.builtinEnabled !== false;
     const builtinOverlapInactive = builtinOverlap && cfg.builtinEnabled === false;
-    const customProbeRes = cfg.customRules.length > 0 ? applyAntiArchaic(contextProbe, customCheckCfg) : { changed: false, details: [] };
+    const customProbeRes = hasEnabledCustomRules ? applyAntiArchaic(contextProbe, customCheckCfg) : { changed: false, details: [] };
     const customOverlap = Boolean(
       customProbeRes.changed &&
       (customProbeRes.details || []).some(d => d && (d.from.includes(word) || word.includes(d.from)))
@@ -3718,16 +4217,19 @@ export function updatePatrolPoolItemReplace(poolItems, id, nextReplace) {
   return { ok: true, error: null, items: next };
 }
 
-export function promotePatrolPoolItems(userConfig, poolItems, targetIds) {
+export function promotePatrolPoolItems(userConfig, poolItems, targetIds, targetSchemeId = '') {
   const items = normalizePatrolPool(poolItems);
   const idSet = new Set(Array.isArray(targetIds) ? targetIds : [targetIds]);
   const picked = items.filter(it => idSet.has(it.id));
+  const targetScheme = getCustomScheme(userConfig, targetSchemeId) || getCustomScheme(userConfig, '');
   if (picked.length === 0) {
     return {
       config: normalizeConfig(userConfig),
       pool: items,
       added: [],
-      skipped: []
+      skipped: [],
+      schemeId: targetScheme.id,
+      schemeName: targetScheme.name
     };
   }
   const payload = picked.map(it => ({
@@ -3738,7 +4240,7 @@ export function promotePatrolPoolItems(userConfig, poolItems, targetIds) {
     sourceWord: it.sourceWord,
     ruleName: `[AI] ${it.sourceWord}→${it.sourceReplace === '' ? '空' : it.sourceReplace}`
   }));
-  const applyRes = applyScannedCandidatesToConfig(userConfig, payload);
+  const applyRes = applyScannedCandidatesToConfig(userConfig, payload, targetScheme.id);
   const addedUidSet = new Set(Array.isArray(applyRes.addedUids) ? applyRes.addedUids : []);
   // 已成功加入的 + 与现有规则完全重复的，均从隔离池移除；白名单/非法等失败项留在池内提示
   const dupFindSet = new Set(
@@ -3756,13 +4258,16 @@ export function promotePatrolPoolItems(userConfig, poolItems, targetIds) {
     pool: nextPool,
     added: applyRes.added || [],
     skipped: applyRes.skipped || [],
-    removedIds: Array.from(removeIds)
+    removedIds: Array.from(removeIds),
+    schemeId: applyRes.schemeId,
+    schemeName: applyRes.schemeName
   };
 }
 
-export function applyScannedCandidatesToConfig(userConfig, selectedItems) {
+export function applyScannedCandidatesToConfig(userConfig, selectedItems, targetSchemeId = '') {
   const cfg = normalizeConfig(userConfig);
-  const nextList = [...cfg.customRules];
+  const targetScheme = getCustomScheme(cfg, targetSchemeId) || getCustomScheme(cfg, '');
+  const nextList = [...targetScheme.rules];
   const existingKeys = new Set(nextList.map(r => `${r.isRegex ? 'R' : 'T'}\0${r.find}`));
   const validBatch = [];
   const skipped = [];
@@ -3848,11 +4353,20 @@ export function applyScannedCandidatesToConfig(userConfig, selectedItems) {
     if (uid != null) addedUids.push(uid);
   }
 
+  const nextCfg = targetScheme.isDefault
+    ? normalizeConfig({ ...cfg, customRules: nextList })
+    : normalizeConfig({
+        ...cfg,
+        customSchemes: cfg.customSchemes.map(s => (s.id === targetScheme.id ? { ...s, rules: nextList } : s))
+      });
+
   return {
-    config: normalizeConfig({ ...cfg, customRules: nextList }),
+    config: nextCfg,
     added,
     addedUids,
-    skipped
+    skipped,
+    schemeId: targetScheme.id,
+    schemeName: targetScheme.name
   };
 }
 
@@ -6792,6 +7306,13 @@ export function initTavernHelper(customEnv = null) {
     let builtinFilter = 'all';
     let customSearch = '';
     let customFilter = 'all';
+    let activeCustomSchemeId = '';
+    let schemeInlineMode = '';
+    let customBatchMode = false;
+    const customSelectedIds = new Set();
+    let customMoveTargetId = '';
+    let lastRenderedCustomMatchedIds = [];
+    let lastRenderedGroupIdsMap = new Map();
     let editingBuiltinName = null;
     let expandedHistoryRule = null;
     let editingCustomId = null;
@@ -6955,7 +7476,7 @@ export function initTavernHelper(customEnv = null) {
 
         #${PANEL_ID} .aa-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
         #${PANEL_ID}.aa-mobile .aa-grid-2 { grid-template-columns:1fr; }
-        #${PANEL_ID} .aa-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; background:rgba(255,255,255,0.055); color:#e2e8f0; border:1px solid var(--aa-border-strong); border-radius:9px; padding:7px 13px; font-size:12.5px; font-weight:500; cursor:pointer; transition:all 0.15s; white-space:nowrap; }
+        #${PANEL_ID} .aa-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; margin:0; min-height:34px; line-height:1.4; box-sizing:border-box; background:rgba(255,255,255,0.055); color:#e2e8f0; border:1px solid var(--aa-border-strong); border-radius:9px; padding:6px 13px; font-size:12.5px; font-weight:500; cursor:pointer; transition:all 0.15s; white-space:nowrap; }
         #${PANEL_ID} .aa-btn:hover:not(:disabled) { background:rgba(255,255,255,0.1); border-color:rgba(255,255,255,0.22); }
         #${PANEL_ID} .aa-btn:disabled { opacity:0.45; cursor:not-allowed; }
         #${PANEL_ID} .aa-btn.primary { background:linear-gradient(135deg,#5b8cff 0%,#4c6ef5 100%); color:#ffffff; border-color:rgba(147,197,253,0.35); font-weight:600; box-shadow:0 4px 14px rgba(76,110,245,0.3); }
@@ -6963,9 +7484,11 @@ export function initTavernHelper(customEnv = null) {
         #${PANEL_ID} .aa-btn.danger { background:rgba(248,113,113,0.11); color:#fca5a5; border-color:rgba(248,113,113,0.32); }
         #${PANEL_ID} .aa-btn.danger:hover:not(:disabled) { background:rgba(248,113,113,0.2); border-color:rgba(248,113,113,0.5); }
         #${PANEL_ID} .aa-btn.arming { background:linear-gradient(135deg,#ef4444,#dc2626) !important; color:#fff !important; border-color:#fca5a5 !important; }
-        #${PANEL_ID} .aa-btn.sm { padding:4px 9px; font-size:11.5px; border-radius:7px; }
+        #${PANEL_ID} .aa-btn.sm { min-height:28px; padding:4px 9px; font-size:11.5px; border-radius:7px; }
 
-        #${PANEL_ID} .aa-input, #${PANEL_ID} .aa-textarea, #${PANEL_ID} .aa-select { width:100%; background:rgba(7,10,16,0.72); color:#f1f5f9; border:1px solid var(--aa-border-strong); border-radius:9px; padding:8px 11px; font-size:12.5px; font-family:inherit; outline:none; transition:border-color 0.15s, box-shadow 0.15s; }
+        #${PANEL_ID} .aa-input, #${PANEL_ID} .aa-textarea, #${PANEL_ID} .aa-select { width:100%; margin:0; box-sizing:border-box; line-height:1.4; background:rgba(7,10,16,0.72); color:#f1f5f9; border:1px solid var(--aa-border-strong); border-radius:9px; padding:7px 11px; font-size:12.5px; font-family:inherit; outline:none; transition:border-color 0.15s, box-shadow 0.15s; }
+        #${PANEL_ID} .aa-input, #${PANEL_ID} .aa-select { height:34px; }
+        #${PANEL_ID} .aa-input.sm, #${PANEL_ID} .aa-select.sm { height:28px; padding:3px 9px; font-size:12px; border-radius:7px; }
         #${PANEL_ID} .aa-input:focus, #${PANEL_ID} .aa-textarea:focus, #${PANEL_ID} .aa-select:focus { border-color:var(--aa-accent); box-shadow:0 0 0 3px rgba(91,140,255,0.2); }
         #${PANEL_ID} .aa-input.mono, #${PANEL_ID} .aa-textarea.mono { font-family:Consolas,"Cascadia Code","Microsoft YaHei",monospace; }
         #${PANEL_ID} .aa-select option { background:#121722; color:#eef2f8; }
@@ -7265,6 +7788,33 @@ export function initTavernHelper(customEnv = null) {
 
           <div class="aa-sec" data-aa-sec="custom">
             <div class="aa-item" style="margin-bottom:10px;padding:10px 14px;">
+              <div style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--aa-border);">
+                <div class="aa-row" style="justify-content:space-between;gap:6px;">
+                  <div class="aa-row" style="gap:6px;flex:1;min-width:190px;">
+                    <select id="aa-scheme-select" class="aa-select sm" style="width:auto;min-width:130px;max-width:210px;" title="切换当前查看与写入的自定义规则方案"></select>
+                    <label class="aa-switch-card" style="padding:3px 8px;gap:6px;" title="独立开关当前方案（受首页「启用自定义规则」总闸控制）">
+                      <span class="aa-switch-label" style="font-size:11.5px;">启用本方案</span>
+                      <span class="aa-switch"><input type="checkbox" id="aa-scheme-enabled" /><span class="aa-slider"></span></span>
+                    </label>
+                  </div>
+                  <div class="aa-row" style="gap:5px;">
+                    <button type="button" class="aa-btn sm" id="aa-btn-scheme-only" data-aa-action="scheme-use-only" style="display:none;" title="仅开启当前方案、其余方案一键关闭（1 步切题材）">仅用此项</button>
+                    <button type="button" class="aa-btn sm" data-aa-action="scheme-create-open">+ 新建</button>
+                    <button type="button" class="aa-btn sm" id="aa-btn-scheme-rename" data-aa-action="scheme-rename-open" style="display:none;">改名</button>
+                    <button type="button" class="aa-btn sm" data-aa-action="scheme-export" title="导出当前方案为独立分享包 JSON（群友合并导入即自动建方案）">导出本方案</button>
+                    <button type="button" class="aa-btn sm danger" id="aa-btn-scheme-delete" data-aa-action="scheme-delete" style="display:none;">删除</button>
+                  </div>
+                </div>
+                <div id="aa-scheme-hint" class="aa-muted" style="margin-top:6px;font-size:11.5px;line-height:1.45;"></div>
+              </div>
+              <div id="aa-scheme-inline-form" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:9px;background:rgba(0,0,0,0.22);border:1px solid var(--aa-border);">
+                <div class="aa-row" style="gap:6px;">
+                  <input id="aa-scheme-name-input" class="aa-input sm" style="flex:1;min-width:150px;" type="text" placeholder="输入方案名称，例如：西幻 / 现代都市..." />
+                  <button type="button" class="aa-btn sm primary" data-aa-action="scheme-inline-save">保存</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="scheme-inline-cancel">取消</button>
+                </div>
+                <div id="aa-scheme-inline-err" class="aa-muted" style="margin-top:4px;font-size:11.5px;color:#fca5a5;"></div>
+              </div>
               <div class="aa-row" style="justify-content:space-between;">
                 <details class="aa-tech-details" id="aa-custom-form-details" style="margin-top:0;flex:1;">
                   <summary style="font-size:13px;font-weight:600;color:#f1f5f9;" id="aa-custom-form-title">+ 手动新增自定义规则</summary>
@@ -7319,8 +7869,24 @@ export function initTavernHelper(customEnv = null) {
                 <option value="literal">仅看字面量</option>
               </select>
               <button type="button" class="aa-btn" id="aa-custom-clear-search" data-aa-action="custom-clear-search" style="display:none;">清空筛选</button>
+              <button type="button" class="aa-btn" id="aa-btn-custom-batch" data-aa-action="custom-batch-toggle" style="display:none;" title="多选当前方案中的规则并批量移动到其他方案">批量移动</button>
             </div>
             <div id="aa-custom-stats" class="aa-muted" style="margin-bottom:6px;"></div>
+            <div id="aa-custom-batch-bar" class="aa-subbox" style="display:none;margin-top:0;margin-bottom:8px;padding:8px 10px;border-color:rgba(96,165,250,0.38);background:rgba(59,130,246,0.09);">
+              <div class="aa-row" style="justify-content:space-between;gap:6px;">
+                <div class="aa-row" style="gap:6px;">
+                  <span style="font-size:12px;color:#bfdbfe;">已选 <b id="aa-custom-batch-count">0</b> 条</span>
+                  <button type="button" class="aa-btn sm" data-aa-action="custom-batch-select-all">全选当前</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="custom-batch-select-none">清空勾选</button>
+                </div>
+                <div class="aa-row" style="gap:6px;">
+                  <span class="aa-muted" style="font-size:12px;">移至</span>
+                  <select id="aa-custom-move-target" class="aa-select sm" style="width:auto;min-width:120px;max-width:190px;"></select>
+                  <button type="button" class="aa-btn sm primary" id="aa-btn-custom-batch-move" data-aa-action="custom-batch-move" disabled>确认移动</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="custom-batch-toggle">取消</button>
+                </div>
+              </div>
+            </div>
             <div id="aa-custom-list"></div>
           </div>
 
@@ -7738,14 +8304,14 @@ export function initTavernHelper(customEnv = null) {
       const disabledCount = config.disabledRules.filter(name => BUILTIN_MAP.has(name)).length;
       const overrideCount = Object.keys(config.ruleOverrides).filter(name => BUILTIN_MAP.has(name)).length;
       const activeBuiltin = config.builtinEnabled ? RULE_COUNT - disabledCount : 0;
-      const enabledCustom = config.customRules.filter(r => r.enabled).length;
-      const activeCustom = config.customEnabled ? enabledCustom : 0;
+      const allCustomCount = iterCustomRules(config, { enabledOnly: false }).length;
+      const activeCustom = iterCustomRules(config, { enabledOnly: true }).length;
       const builtinSummary = config.builtinEnabled
         ? `内置 ${activeBuiltin}/${RULE_COUNT}`
         : `内置 已全关(0/${RULE_COUNT})`;
       const customSummary = config.customEnabled
         ? `自定义 ${activeCustom}`
-        : `自定义 已全关(0/${config.customRules.length})`;
+        : `自定义 已全关(0/${allCustomCount})`;
       overlay.querySelector('#aa-summary-badge').textContent =
         `${config.enabled ? '生效中' : '已暂停'} · 共 ${activeBuiltin + activeCustom} 条（${builtinSummary} · ${customSummary} · 改写 ${overrideCount} · 白名单 ${config.whitelist.length}）`;
       const builtinCntEl = overlay.querySelector('#aa-tab-builtin-cnt');
@@ -7755,7 +8321,7 @@ export function initTavernHelper(customEnv = null) {
       }
       const customCntEl = overlay.querySelector('#aa-tab-custom-cnt');
       if (customCntEl) {
-        customCntEl.textContent = config.customEnabled ? String(config.customRules.length) : '已关';
+        customCntEl.textContent = config.customEnabled ? String(allCustomCount) : '已关';
         customCntEl.classList.toggle('off', !config.customEnabled);
       }
 
@@ -7813,11 +8379,17 @@ export function initTavernHelper(customEnv = null) {
           const ctxHtml = (d.contextBefore || d.contextAfter)
             ? `<div class="aa-muted" style="font-size:11px;margin-top:3px;line-height:1.6;">上下文：${escHtml(d.contextBefore)}<del class="aa-diff-del">${escHtml(d.from)}</del>${ctxInsHtml}${escHtml(d.contextAfter)}</div>`
             : '';
+          const matchedCustomEntry = d.isCustom
+            ? iterCustomRules(config, { enabledOnly: false }).find(
+                e => e.rule.name === d.rule && (d.schemeId === undefined || e.schemeId === d.schemeId)
+              ) || iterCustomRules(config, { enabledOnly: false }).find(e => e.rule.name === d.rule)
+            : null;
           const jumpBtn = !d.isCustom && BUILTIN_MAP.has(d.rule)
             ? `<button type="button" class="aa-btn sm" data-aa-action="jump-builtin" data-aa-name="${escHtml(d.rule)}">查看规则</button>`
-            : d.isCustom && config.customRules.some(r => r.name === d.rule)
-              ? `<button type="button" class="aa-btn sm" data-aa-action="jump-custom" data-aa-name="${escHtml(d.rule)}">查看规则</button>`
+            : matchedCustomEntry
+              ? `<button type="button" class="aa-btn sm" data-aa-action="jump-custom" data-aa-scheme-id="${escHtml(matchedCustomEntry.schemeId)}" data-aa-name="${escHtml(d.rule)}">查看规则</button>`
               : '';
+          const customLabelPrefix = d.schemeId && d.schemeName ? d.schemeName : '自定义';
           const fixBtn = !d.varPath && d.from
             ? `<button type="button" class="aa-btn sm primary" data-aa-action="fix-detail-item" data-aa-from="${escHtml(d.from)}" data-aa-to="${escHtml(d.to ?? '')}" data-aa-cb="${escHtml(d.contextBefore || '')}" data-aa-ca="${escHtml(d.contextAfter || '')}">误杀修补</button>`
             : '';
@@ -7828,7 +8400,7 @@ export function initTavernHelper(customEnv = null) {
                 <del class="aa-diff-del">${escHtml(d.from)}</del>
                 <span> → </span>
                 ${toBadgeHtml}
-                <span class="aa-badge" style="margin-left:6px;">${escHtml(d.isCustom ? '自定义:' + d.rule : d.rule)}</span>
+                <span class="aa-badge" style="margin-left:6px;">${escHtml(d.isCustom ? `${customLabelPrefix}:${d.rule}` : d.rule)}</span>
                 ${d.varPath ? `<span class="aa-badge warn aa-var-tag" style="margin-left:4px;">变量:${escHtml(d.varPath)}</span>` : ''}
                 ${ctxHtml}
               </div>
@@ -8027,6 +8599,7 @@ export function initTavernHelper(customEnv = null) {
                 <div class="aa-row">
                   <button type="button" class="aa-btn sm" data-aa-action="builtin-toggle" data-aa-name="${escHtml(r.name)}">${isDisabled ? '启用' : '禁用'}</button>
                   <button type="button" class="aa-btn sm" data-aa-action="builtin-edit" data-aa-name="${escHtml(r.name)}">编辑</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="builtin-copy-to-scheme" data-aa-name="${escHtml(r.name)}" title="复制该规则到当前自定义方案（关闭全部内置时可单挑复用）">借用</button>
                   ${hist.length > 0 ? `<button type="button" class="aa-btn sm" data-aa-action="builtin-history" data-aa-name="${escHtml(r.name)}">历史 (${hist.length})</button>` : ''}
                   ${ov ? `<button type="button" class="aa-btn sm danger" data-aa-action="builtin-restore" data-aa-name="${escHtml(r.name)}">还原默认</button>` : ''}
                 </div>
@@ -8072,6 +8645,32 @@ export function initTavernHelper(customEnv = null) {
       listBox.scrollTop = prevScrollTop;
     };
 
+    const resolveActiveScheme = () => {
+      let scheme = getCustomScheme(config, activeCustomSchemeId);
+      if (!scheme) {
+        activeCustomSchemeId = '';
+        scheme = getCustomScheme(config, '');
+      }
+      return scheme;
+    };
+
+    const getSchemeInactiveSuffix = schemeId => {
+      if (!config.customEnabled) return '（注意：自定义规则总开关已关闭，暂不生效）';
+      const sc = getCustomScheme(config, schemeId);
+      if (sc && !sc.enabled) return `（注意：方案「${sc.name}」当前已关闭，暂不生效）`;
+      return '';
+    };
+
+    const closeSchemeInlineForm = () => {
+      schemeInlineMode = '';
+      const box = overlay.querySelector('#aa-scheme-inline-form');
+      if (box) box.style.display = 'none';
+      const inp = overlay.querySelector('#aa-scheme-name-input');
+      if (inp) inp.value = '';
+      const err = overlay.querySelector('#aa-scheme-inline-err');
+      if (err) err.textContent = '';
+    };
+
     const resetCustomSearch = () => {
       customSearch = '';
       customFilter = 'all';
@@ -8083,10 +8682,11 @@ export function initTavernHelper(customEnv = null) {
 
     const resetCustomForm = ({ collapse = false } = {}) => {
       editingCustomId = null;
+      const scheme = resolveActiveScheme();
       const titleEl = overlay.querySelector('#aa-custom-form-title');
-      if (titleEl) titleEl.textContent = '+ 手动新增自定义规则';
+      if (titleEl) titleEl.textContent = `+ 手动新增规则到「${scheme.name}」`;
       const subEl = overlay.querySelector('#aa-cf-submit-btn');
-      if (subEl) subEl.textContent = '添加自定义规则';
+      if (subEl) subEl.textContent = `添加到「${scheme.name}」`;
       const cancelEl = overlay.querySelector('#aa-cf-cancel-btn');
       if (cancelEl) cancelEl.style.display = 'none';
       const findEl = overlay.querySelector('#aa-cf-find');
@@ -8105,17 +8705,50 @@ export function initTavernHelper(customEnv = null) {
       }
     };
 
-    const renderSingleCustomItemHtml = (r, { nested = false } = {}) => {
+    const updateCustomBatchUi = () => {
+      const cnt = customSelectedIds.size;
+      const cntEl = overlay.querySelector('#aa-custom-batch-count');
+      if (cntEl) cntEl.textContent = String(cnt);
+      const moveBtn = overlay.querySelector('#aa-btn-custom-batch-move');
+      if (moveBtn) {
+        moveBtn.disabled = cnt === 0;
+        moveBtn.textContent = cnt > 0 ? `确认移动 (${cnt})` : '确认移动';
+      }
+      if (!customBatchMode) return;
+      overlay.querySelectorAll('#aa-custom-list .aa-custom-grp-chk').forEach(chk => {
+        const gkey = chk.getAttribute('data-aa-gkey') || '';
+        const gids = lastRenderedGroupIdsMap.get(gkey) || [];
+        let hit = 0;
+        for (const id of gids) {
+          if (customSelectedIds.has(id)) hit++;
+        }
+        chk.checked = gids.length > 0 && hit === gids.length;
+        chk.indeterminate = hit > 0 && hit < gids.length;
+      });
+    };
+
+    const renderSingleCustomItemHtml = (r, { nested = false, schemeEnabled = true, batchMode = false, selected = false } = {}) => {
       const statusBadge = !config.customEnabled
         ? r.enabled
           ? '<span class="aa-badge off">自定义总关（暂不生效）</span>'
           : '<span class="aa-badge off">已禁用 · 总关</span>'
-        : `<span class="aa-badge ${r.enabled ? '' : 'off'}">${r.enabled ? '已启用' : '已禁用'}</span>`;
-      const extraStyle = nested ? 'margin-bottom:6px;padding:9px 11px;background:rgba(7,10,16,0.5);' : '';
+        : !schemeEnabled
+          ? r.enabled
+            ? '<span class="aa-badge off">方案已关（暂不生效）</span>'
+            : '<span class="aa-badge off">已禁用 · 方案关</span>'
+          : `<span class="aa-badge ${r.enabled ? '' : 'off'}">${r.enabled ? '已启用' : '已禁用'}</span>`;
+      const styleParts = [];
+      if (nested) styleParts.push('margin-bottom:6px;padding:9px 11px;background:rgba(7,10,16,0.5);');
+      if (batchMode && selected) styleParts.push('border-color:rgba(96,165,250,0.55);background:rgba(59,130,246,0.08);');
+      const extraStyle = styleParts.join('');
+      const chkHtml = batchMode
+        ? `<input type="checkbox" class="aa-custom-chk" data-aa-cid="${escHtml(r.id)}" ${selected ? 'checked' : ''} style="width:15px;height:15px;accent-color:#60a5fa;cursor:pointer;flex:none;margin:0;" title="勾选此规则以批量移动到其他方案" />`
+        : '';
       return `
-        <div class="aa-item" ${extraStyle ? `style="${extraStyle}"` : ''}>
+        <div class="aa-item" data-aa-custom-item="${escHtml(r.id)}" ${extraStyle ? `style="${extraStyle}"` : ''}>
           <div class="aa-row" style="justify-content:space-between;">
             <div class="aa-row">
+              ${chkHtml}
               <b>${escHtml(r.name)}</b>
               <span class="aa-badge">${r.isRegex ? '正则' : '字面量'}</span>
               ${statusBadge}
@@ -8131,6 +8764,66 @@ export function initTavernHelper(customEnv = null) {
     };
 
     const renderCustomList = () => {
+      const scheme = resolveActiveScheme();
+      const schemeLabel = `「${scheme.name}」`;
+
+      // 渲染顶部单行方案栏
+      const selEl = overlay.querySelector('#aa-scheme-select');
+      if (selEl) {
+        const allSchemes = [
+          { id: '', name: '通用', enabled: config.defaultSchemeEnabled, rules: config.customRules },
+          ...config.customSchemes
+        ];
+        selEl.innerHTML = allSchemes
+          .map(s => {
+            const enCnt = s.rules.filter(r => r.enabled).length;
+            const offMark = s.enabled ? '' : ' [已关]';
+            return `<option value="${escHtml(s.id)}"${s.id === scheme.id ? ' selected' : ''}>${escHtml(s.name)} (${enCnt}/${s.rules.length})${offMark}</option>`;
+          })
+          .join('');
+        selEl.value = scheme.id;
+      }
+      const schemeEnEl = overlay.querySelector('#aa-scheme-enabled');
+      if (schemeEnEl) schemeEnEl.checked = Boolean(scheme.enabled);
+      const schemeHintEl = overlay.querySelector('#aa-scheme-hint');
+      if (schemeHintEl) {
+        const allSchemesForHint = [
+          { id: '', name: '通用', enabled: config.defaultSchemeEnabled },
+          ...config.customSchemes
+        ];
+        const activeNames = allSchemesForHint.filter(s => s.enabled).map(s => s.name);
+        const pillStyleBase =
+          'display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 9px;border-radius:999px;font-weight:600;font-size:11.5px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;';
+        const dotHtml = '<span style="flex-shrink:0;">●</span>';
+        let pillHtml = '';
+        if (!config.customEnabled) {
+          pillHtml = `<span class="aa-scheme-pill is-warn" style="${pillStyleBase}background:rgba(251,191,36,0.13);border:1px solid rgba(251,191,36,0.38);color:#fde68a;">${dotHtml}<span>当前生效方案：无（自定义总开关已关）</span></span>`;
+        } else if (activeNames.length === 0) {
+          pillHtml = `<span class="aa-scheme-pill is-off" style="${pillStyleBase}background:rgba(148,163,184,0.13);border:1px solid rgba(148,163,184,0.3);color:#cbd5e1;">${dotHtml}<span>当前生效方案：无（均已关闭）</span></span>`;
+        } else {
+          pillHtml = `<span class="aa-scheme-pill is-active" style="${pillStyleBase}background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.45);color:#4ade80;">${dotHtml}<span>当前生效方案：${escHtml(activeNames.join(' + '))}</span></span>`;
+        }
+        const tipText =
+          config.customSchemes.length === 0
+            ? '多方案可叠加生效，下拉仅切查看与写入（点「+ 新建」按题材分组）'
+            : activeNames.length >= 2 && config.customEnabled
+              ? '多方案叠加生效，下拉仅切查看与写入（点「仅用此项」可单开当前方案）'
+              : '多方案可叠加生效，下拉仅切查看与写入';
+        schemeHintEl.innerHTML = `<div class="aa-row" style="gap:6px;align-items:center;">${pillHtml}<span class="aa-muted" style="font-size:11.5px;">${escHtml(tipText)}</span></div>`;
+      }
+      const onlyBtn = overlay.querySelector('#aa-btn-scheme-only');
+      if (onlyBtn) onlyBtn.style.display = config.customSchemes.length > 0 ? '' : 'none';
+      const renBtn = overlay.querySelector('#aa-btn-scheme-rename');
+      if (renBtn) renBtn.style.display = scheme.isDefault ? 'none' : '';
+      const delBtn = overlay.querySelector('#aa-btn-scheme-delete');
+      if (delBtn) delBtn.style.display = scheme.isDefault ? 'none' : '';
+      if (!editingCustomId) {
+        const titleEl = overlay.querySelector('#aa-custom-form-title');
+        if (titleEl) titleEl.textContent = `+ 手动新增规则到「${scheme.name}」`;
+        const subEl = overlay.querySelector('#aa-cf-submit-btn');
+        if (subEl) subEl.textContent = `添加到「${scheme.name}」`;
+      }
+
       syncMasterToggleBtn(
         overlay.querySelector('#aa-btn-toggle-all-custom'),
         config.customEnabled,
@@ -8155,7 +8848,45 @@ export function initTavernHelper(customEnv = null) {
         }
       }
 
-      const allCustom = Array.isArray(config.customRules) ? config.customRules : [];
+      const allCustom = Array.isArray(scheme.rules) ? scheme.rules : [];
+      const hasOtherSchemes = config.customSchemes.length > 0;
+      if (!hasOtherSchemes) {
+        customBatchMode = false;
+        customSelectedIds.clear();
+      } else {
+        const validIds = new Set(allCustom.map(r => r.id));
+        for (const sid of Array.from(customSelectedIds)) {
+          if (!validIds.has(sid)) customSelectedIds.delete(sid);
+        }
+      }
+
+      const batchToggleBtn = overlay.querySelector('#aa-btn-custom-batch');
+      if (batchToggleBtn) {
+        batchToggleBtn.style.display = hasOtherSchemes && (allCustom.length > 0 || customBatchMode) ? '' : 'none';
+        batchToggleBtn.textContent = customBatchMode ? '退出移动' : '批量移动';
+        batchToggleBtn.classList.toggle('primary', customBatchMode);
+      }
+      const batchBar = overlay.querySelector('#aa-custom-batch-bar');
+      if (batchBar) {
+        batchBar.style.display = customBatchMode && hasOtherSchemes ? 'block' : 'none';
+      }
+      if (customBatchMode && hasOtherSchemes) {
+        const moveTargetSel = overlay.querySelector('#aa-custom-move-target');
+        const targetOptions = [
+          { id: '', name: '通用', enabled: config.defaultSchemeEnabled },
+          ...config.customSchemes
+        ].filter(s => s.id !== scheme.id);
+        if (!targetOptions.some(s => s.id === customMoveTargetId)) {
+          customMoveTargetId = targetOptions.length > 0 ? targetOptions[0].id : '';
+        }
+        if (moveTargetSel) {
+          moveTargetSel.innerHTML = targetOptions
+            .map(s => `<option value="${escHtml(s.id)}"${s.id === customMoveTargetId ? ' selected' : ''}>${escHtml(s.name)}${s.enabled ? '' : ' [已关]'}</option>`)
+            .join('');
+          moveTargetSel.value = customMoveTargetId;
+        }
+      }
+
       const searchActive = Boolean(customSearch.trim());
       const isFiltered = searchActive || customFilter !== 'all';
       const clearBtn = overlay.querySelector('#aa-custom-clear-search');
@@ -8163,41 +8894,58 @@ export function initTavernHelper(customEnv = null) {
         clearBtn.style.display = isFiltered ? '' : 'none';
       }
 
+      const otherSchemeMatches = searchActive
+        ? iterCustomRules(config, { enabledOnly: false }).filter(
+            e => e.schemeId !== scheme.id && filterCustomRules([e.rule], customSearch, customFilter).length > 0
+          ).length
+        : 0;
+      const otherHint = otherSchemeMatches > 0 ? ` ｜ 其他方案另有 ${otherSchemeMatches} 条匹配` : '';
+      const schemeOffHint = !config.customEnabled
+        ? ' ｜ 自定义规则总开关已关闭'
+        : !scheme.enabled
+          ? ' ｜ 当前方案已关闭（暂不生效）'
+          : '';
+
       const statsBox = overlay.querySelector('#aa-custom-stats');
       const box = overlay.querySelector('#aa-custom-list');
+      lastRenderedCustomMatchedIds = [];
+      lastRenderedGroupIdsMap = new Map();
       if (!box) return;
       if (allCustom.length === 0) {
         if (statsBox) {
-          if (isFiltered) {
-            statsBox.textContent = '当前暂无自定义规则（可清空筛选或在上方直接新增）';
-          } else {
-            statsBox.textContent = config.customEnabled ? '' : '自定义规则总开关已关闭';
-          }
+          statsBox.textContent = `${schemeLabel}暂无规则${schemeOffHint}${otherHint}`;
         }
-        box.innerHTML = '<div class="aa-empty">尚未添加自定义规则 · 可在「正文调教」用 AI 扫描补漏，或在上方展开手动新增</div>';
+        box.innerHTML = `<div class="aa-empty">${escHtml(schemeLabel)}尚未添加规则 · 可在「AI 调教」/「隔离区」一键入库，或在上方展开手动新增</div>`;
+        updateCustomBatchUi();
         return;
       }
 
       const matched = filterCustomRules(allCustom, customSearch, customFilter);
+      lastRenderedCustomMatchedIds = matched.map(r => r.id);
+      if (customBatchMode && customSelectedIds.size > 0) {
+        const visibleIdSet = new Set(lastRenderedCustomMatchedIds);
+        for (const sid of Array.from(customSelectedIds)) {
+          if (!visibleIdSet.has(sid)) customSelectedIds.delete(sid);
+        }
+      }
       const enabledCount = allCustom.filter(r => r.enabled).length;
       const disabledCount = allCustom.length - enabledCount;
       if (statsBox) {
         const baseStats = isFiltered
-          ? `共匹配 ${matched.length} / ${allCustom.length} 条自定义规则（已启用 ${enabledCount} · 已禁用 ${disabledCount}）`
-          : `共 ${allCustom.length} 条自定义规则（已启用 ${enabledCount} · 已禁用 ${disabledCount}）`;
-        statsBox.textContent = config.customEnabled
-          ? baseStats
-          : `${baseStats} ｜ 自定义规则总开关已关闭`;
+          ? `共匹配 ${matched.length} / ${allCustom.length} 条${schemeLabel}规则（已启用 ${enabledCount} · 已禁用 ${disabledCount}）`
+          : `共 ${allCustom.length} 条${schemeLabel}规则（已启用 ${enabledCount} · 已禁用 ${disabledCount}）`;
+        statsBox.textContent = `${baseStats}${schemeOffHint}${otherHint}`;
       }
 
       if (matched.length === 0) {
         box.innerHTML = `
           <div class="aa-empty">
-            没有匹配的自定义规则 · 可尝试换个关键词或切换筛选条件
+            ${escHtml(schemeLabel)}中没有匹配的规则${otherHint ? escHtml(otherHint) : ''} · 可尝试换个关键词或切换方案
             <div style="margin-top:8px;">
               <button type="button" class="aa-btn sm" data-aa-action="custom-clear-search">清空筛选条件</button>
             </div>
           </div>`;
+        updateCustomBatchUi();
         return;
       }
 
@@ -8211,27 +8959,42 @@ export function initTavernHelper(customEnv = null) {
       box.innerHTML = grouped
         .map(node => {
           if (node.type === 'single') {
-            return renderSingleCustomItemHtml(node.item);
+            return renderSingleCustomItemHtml(node.item, {
+              schemeEnabled: scheme.enabled,
+              batchMode: customBatchMode,
+              selected: customSelectedIds.has(node.item.id)
+            });
           }
+          const gids = node.items.map(r => r.id);
+          lastRenderedGroupIdsMap.set(node.groupKey, gids);
           const isOpen = searchActive || expandedAiGroups.has(node.groupKey);
           const totalInAll = allGroupCounts.get(node.groupKey) || node.totalCount;
           const countBadge = searchActive && totalInAll > node.totalCount
             ? `<span class="aa-badge warn">命中 ${node.totalCount} / 共 ${totalInAll} 条</span>`
             : `<span class="aa-badge">启 ${node.enabledCount} / 共 ${node.totalCount} 条</span>`;
-          return `
-            <div class="aa-ai-group">
-              <button type="button" class="aa-ai-group-head" data-aa-action="toggle-ai-group" data-aa-gkey="${escHtml(node.groupKey)}">
+          const headInnerHtml = `
                 <span class="aa-row" style="gap:7px;">
                   <span style="font-size:11px;color:#93c5fd;">${isOpen ? '▾' : '▸'}</span>
                   <b>[AI] ${escHtml(node.coreWord)} → ${escHtml(node.replaceLabel)}</b>
                   ${countBadge}
                 </span>
-                <span class="aa-muted" style="font-size:11.5px;">${isOpen ? '收起分组' : '展开单条管理'}</span>
-              </button>
-              ${isOpen ? `<div class="aa-ai-group-body">${node.items.map(r => renderSingleCustomItemHtml(r, { nested: true })).join('')}</div>` : ''}
+                <span class="aa-muted" style="font-size:11.5px;">${isOpen ? '收起分组' : '展开单条管理'}</span>`;
+          const headHtml = customBatchMode
+            ? `<div class="aa-ai-group-head" style="padding:0 14px 0 12px;cursor:default;">
+                 <input type="checkbox" class="aa-custom-grp-chk" data-aa-gkey="${escHtml(node.groupKey)}" ${gids.every(id => customSelectedIds.has(id)) ? 'checked' : ''} style="width:15px;height:15px;accent-color:#60a5fa;cursor:pointer;flex:none;margin:0;" title="勾选/取消本组全部 ${gids.length} 条规则" />
+                 <button type="button" data-aa-action="toggle-ai-group" data-aa-gkey="${escHtml(node.groupKey)}" style="flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;background:transparent;border:none;color:inherit;cursor:pointer;font-size:13px;text-align:left;">
+                   ${headInnerHtml}
+                 </button>
+               </div>`
+            : `<button type="button" class="aa-ai-group-head" data-aa-action="toggle-ai-group" data-aa-gkey="${escHtml(node.groupKey)}">${headInnerHtml}</button>`;
+          return `
+            <div class="aa-ai-group">
+              ${headHtml}
+              ${isOpen ? `<div class="aa-ai-group-body">${node.items.map(r => renderSingleCustomItemHtml(r, { nested: true, schemeEnabled: scheme.enabled, batchMode: customBatchMode, selected: customSelectedIds.has(r.id) })).join('')}</div>` : ''}
             </div>`;
         })
         .join('');
+      updateCustomBatchUi();
     };
 
     const renderUpdateStatus = info => {
@@ -8369,11 +9132,12 @@ export function initTavernHelper(customEnv = null) {
             d.contextBefore || d.contextAfter
               ? `<div class="aa-muted" style="font-size:11.5px;margin-top:3px;word-break:break-word;">${escHtml(d.contextBefore || '')}<del class="aa-diff-del">${escHtml(d.from)}</del><ins class="aa-diff-ins">${escHtml(toLabel)}</ins>${escHtml(d.contextAfter || '')}</div>`
               : '';
+          const customTagPrefix = d.schemeId && d.schemeName ? d.schemeName : '自定义';
           return `
             <div class="aa-detail-row" style="${idx === 0 ? 'border-top:none;padding-top:2px;' : ''}">
               <div style="flex:1;min-width:200px;">
                 <del class="aa-diff-del">${escHtml(d.from)}</del> → <ins class="aa-diff-ins">${escHtml(toLabel)}</ins>
-                <span class="aa-badge ${d.isCustom ? 'warn' : ''}" style="margin-left:5px;">${escHtml(d.isCustom ? '自定义:' + d.rule : d.rule)}</span>
+                <span class="aa-badge ${d.isCustom ? 'warn' : ''}" style="margin-left:5px;">${escHtml(d.isCustom ? `${customTagPrefix}:${d.rule}` : d.rule)}</span>
                 ${ctxHtml}
               </div>
               <div class="aa-row" style="gap:5px;">
@@ -8438,12 +9202,12 @@ export function initTavernHelper(customEnv = null) {
                 ${rIdx === 0 ? hunkTitleHtml : ''}
                 <div style="margin-bottom:6px;">
                   检测到命中现有规则（疑似误杀）：<b>${escHtml(hr.ruleName)}</b>
-                  ${isCustom ? '<span class="aa-badge warn" style="margin-left:4px;">自定义规则</span>' : '<span class="aa-badge" style="margin-left:4px;">内置规则</span>'}
+                  ${isCustom ? `<span class="aa-badge warn" style="margin-left:4px;">${escHtml(hr.schemeId && hr.schemeName ? `方案:${hr.schemeName}` : '自定义规则')}</span>` : '<span class="aa-badge" style="margin-left:4px;">内置规则</span>'}
                   <span class="aa-from" style="margin-left:4px;">${escHtml(hr.matchedText)}</span> → <span class="aa-to">${escHtml(hr.replaceString || '空')}</span>
                 </div>
                 <div class="aa-row" style="margin-bottom:6px;">
                   <button type="button" class="aa-btn sm" data-aa-action="quick-whitelist" data-aa-word="${escHtml(hr.whitelistCandidate)}">直接加白名单「${escHtml(hr.whitelistCandidate)}」</button>
-                  <button type="button" class="aa-btn sm" data-aa-action="${jumpAction}" data-aa-name="${escHtml(hr.ruleName)}">跳去手动编辑规则</button>
+                  <button type="button" class="aa-btn sm" data-aa-action="${jumpAction}" ${isCustom ? `data-aa-scheme-id="${escHtml(hr.schemeId || '')}"` : ''} data-aa-name="${escHtml(hr.ruleName)}">跳去手动编辑规则</button>
                 </div>
                 ${hr.suggestions
                   .map(
@@ -9307,6 +10071,9 @@ export function initTavernHelper(customEnv = null) {
           activeEl.classList &&
           (activeEl.classList.contains('aa-bi-regex') || activeEl.classList.contains('aa-bi-replace'))
         );
+        if (editingCustomId && !iterCustomRules(config, { enabledOnly: false }).some(e => e.rule.id === editingCustomId)) {
+          resetCustomForm({ collapse: false });
+        }
         syncGeneralInputs();
         renderAll({ skipBuiltin: isEditingBuiltinInput });
         if (pendingImportPreview || twoStep.isArmed('import-replace-confirm')) {
@@ -9391,6 +10158,71 @@ export function initTavernHelper(customEnv = null) {
     overlay.querySelector('#aa-custom-filter')?.addEventListener('change', ev => {
       customFilter = ev.target.value || 'all';
       renderCustomList();
+    });
+    overlay.querySelector('#aa-scheme-select')?.addEventListener('change', ev => {
+      const nextId = String(ev.target?.value || '');
+      activeCustomSchemeId = nextId;
+      customBatchMode = false;
+      customSelectedIds.clear();
+      closeSchemeInlineForm();
+      resetCustomForm({ collapse: true });
+      renderHeaderAndTabs();
+      renderCustomList();
+    });
+    overlay.querySelector('#aa-custom-move-target')?.addEventListener('change', ev => {
+      customMoveTargetId = String(ev.target?.value || '');
+    });
+    overlay.querySelector('#aa-custom-list')?.addEventListener('change', ev => {
+      const t = ev.target;
+      if (!t || !t.classList) return;
+      if (t.classList.contains('aa-custom-chk')) {
+        const cid = t.getAttribute('data-aa-cid') || '';
+        if (!cid) return;
+        if (t.checked) customSelectedIds.add(cid);
+        else customSelectedIds.delete(cid);
+        const card = t.closest ? t.closest('.aa-item') : null;
+        if (card && card.style) {
+          card.style.borderColor = t.checked ? 'rgba(96,165,250,0.55)' : '';
+          card.style.background = t.checked ? 'rgba(59,130,246,0.08)' : '';
+        }
+        updateCustomBatchUi();
+        return;
+      }
+      if (t.classList.contains('aa-custom-grp-chk')) {
+        const gkey = t.getAttribute('data-aa-gkey') || '';
+        const gids = lastRenderedGroupIdsMap.get(gkey) || [];
+        const checked = Boolean(t.checked);
+        for (const id of gids) {
+          if (checked) customSelectedIds.add(id);
+          else customSelectedIds.delete(id);
+        }
+        const gidSet = new Set(gids);
+        overlay.querySelectorAll('#aa-custom-list .aa-custom-chk').forEach(chk => {
+          const cid = chk.getAttribute('data-aa-cid') || '';
+          if (!gidSet.has(cid)) return;
+          chk.checked = checked;
+          const card = chk.closest ? chk.closest('.aa-item') : null;
+          if (card && card.style) {
+            card.style.borderColor = checked ? 'rgba(96,165,250,0.55)' : '';
+            card.style.background = checked ? 'rgba(59,130,246,0.08)' : '';
+          }
+        });
+        updateCustomBatchUi();
+      }
+    });
+    overlay.querySelector('#aa-scheme-enabled')?.addEventListener('change', ev => {
+      const scheme = resolveActiveScheme();
+      const wantOn = Boolean(ev.target?.checked);
+      const res = mutateConfig(latest => setCustomSchemeEnabled(latest, scheme.id, wantOn));
+      renderHeaderAndTabs();
+      renderCustomList();
+      if (res.saved) flashSaved();
+    });
+    overlay.querySelector('#aa-scheme-name-input')?.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        overlay.querySelector('[data-aa-action="scheme-inline-save"]')?.click();
+      }
     });
     overlay.querySelector('#aa-auto-patrol')?.addEventListener('change', () => {
       const el = overlay.querySelector('#aa-auto-patrol');
@@ -9720,7 +10552,10 @@ export function initTavernHelper(customEnv = null) {
           pv.removedOverrides.length +
           pv.addedCustom.length +
           pv.updatedCustom.length +
-          pv.removedCustom.length;
+          pv.removedCustom.length +
+          (pv.addedSchemes?.length || 0) +
+          (pv.updatedSchemes?.length || 0) +
+          (pv.removedSchemes?.length || 0);
 
         const pills = [];
         if (pv.addedWhitelist.length) pills.push(`<span class="aa-pv-pill add">+ 白名单 ${pv.addedWhitelist.length} 个</span>`);
@@ -9736,18 +10571,33 @@ export function initTavernHelper(customEnv = null) {
         if (pv.addedCustom.length) pills.push(`<span class="aa-pv-pill add">+ 自定义规则 ${pv.addedCustom.length} 条</span>`);
         if (pv.updatedCustom.length) pills.push(`<span class="aa-pv-pill warn">更新自定义 ${pv.updatedCustom.length} 条</span>`);
         if (pv.removedCustom.length) pills.push(`<span class="aa-pv-pill del">- 移除自定义 ${pv.removedCustom.length} 条</span>`);
+        if (pv.addedSchemes?.length) pills.push(`<span class="aa-pv-pill add">+ 新方案 ${pv.addedSchemes.length} 个</span>`);
+        if (pv.updatedSchemes?.length) pills.push(`<span class="aa-pv-pill warn">更新方案 ${pv.updatedSchemes.length} 个</span>`);
+        if (pv.removedSchemes?.length) pills.push(`<span class="aa-pv-pill del">- 移除方案 ${pv.removedSchemes.length} 个</span>`);
         if (pv.flagChanges.length) pills.push(`<span class="aa-pv-pill">常规开关变动 ${pv.flagChanges.length} 项</span>`);
+
+        const sourceTitle =
+          pv.sourceKind === 'studio-patch'
+            ? '工作台分享补丁'
+            : pv.sourceKind === 'scheme-pack'
+              ? '单方案分享包'
+              : '配置文件';
+        const packReplaceWarnHtml =
+          pv.sourceKind === 'scheme-pack' && mode === 'replace'
+            ? '<div class="aa-pv-card del" style="margin-bottom:8px;"><b>⚠ 注意：</b>你正在导入一份「单方案分享包」，选择覆盖模式会清空你现有的白名单、内置改写与其他方案！建议将上方下拉框改选为「合并导入」。</div>'
+            : '';
 
         const headerHtml = `
           <div class="aa-pv-header">
             <div style="font-size:13px;">
-              <b>${pv.sourceKind === 'studio-patch' ? '工作台分享补丁' : '配置文件'}</b>
+              <b>${sourceTitle}</b>
               <span class="aa-muted"> · ${mode === 'replace' ? '覆盖模式（以导入为准）' : '合并模式（保留你现有配置）'}</span>
             </div>
             <div class="aa-pv-pills">
               ${pills.length > 0 ? pills.join('') : '<span class="aa-pv-pill add">✓ 与当前配置完全一致</span>'}
             </div>
           </div>
+          ${packReplaceWarnHtml}
         `;
 
         const sections = [];
@@ -9917,6 +10767,60 @@ export function initTavernHelper(customEnv = null) {
           sections.push(`
             <div class="aa-pv-sec">
               <div class="aa-pv-sec-title">自定义规则变更（${cards.length} 条）</div>
+              ${cards.join('')}
+            </div>
+          `);
+        }
+
+        if ((pv.addedSchemes?.length || 0) > 0 || (pv.updatedSchemes?.length || 0) > 0 || (pv.removedSchemes?.length || 0) > 0) {
+          const cards = [];
+          const ruleBrief = list =>
+            list.length > 0
+              ? `<div class="aa-pv-note">· 规则：${escHtml(list.slice(0, 8).map(r => r.name).join('、'))}${list.length > 8 ? ` 等 ${list.length} 条` : ''}</div>`
+              : '';
+          for (const item of pv.addedSchemes || []) {
+            cards.push(`
+              <div class="aa-pv-card add">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(item.scheme.name)}</b>
+                  <span class="aa-badge ok">新增方案（${item.rules.length} 条规则）</span>
+                </div>
+                <div class="aa-pv-line">· 将作为独立题材方案加入，可在「自定义」页单独开关</div>
+                ${ruleBrief(item.rules)}
+              </div>
+            `);
+          }
+          for (const item of pv.updatedSchemes || []) {
+            const notes = [];
+            if (item.enabledFrom !== item.enabledTo) notes.push(`方案开关：${item.enabledFrom ? '开启' : '关闭'} → ${item.enabledTo ? '开启' : '关闭'}`);
+            if (item.added.length) notes.push(`新增 ${item.added.length} 条`);
+            if (item.updated.length) notes.push(`更新 ${item.updated.length} 条`);
+            if (item.removed.length) notes.push(`移除 ${item.removed.length} 条`);
+            cards.push(`
+              <div class="aa-pv-card warn">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(item.incomingName)}</b>
+                  <span class="aa-badge warn">按同名合并更新方案</span>
+                </div>
+                <div class="aa-pv-line">· ${escHtml(notes.join('，') || '同步方案状态')}</div>
+                ${ruleBrief([...item.added, ...item.updated.map(u => u.incoming)])}
+              </div>
+            `);
+          }
+          for (const s of pv.removedSchemes || []) {
+            cards.push(`
+              <div class="aa-pv-card del">
+                <div class="aa-row" style="justify-content:space-between;">
+                  <b style="font-size:13px;">${escHtml(s.name)}</b>
+                  <span class="aa-badge off">覆盖模式将移除此方案</span>
+                </div>
+                <div class="aa-pv-line">· 包含的 ${s.rules.length} 条规则将一并移除</div>
+              </div>
+            `);
+          }
+          sections.push(`
+            <div class="aa-pv-sec">
+              <div class="aa-pv-sec-title">题材方案变更（${cards.length} 项）</div>
               ${cards.join('')}
             </div>
           `);
@@ -10411,10 +11315,11 @@ export function initTavernHelper(customEnv = null) {
         const curPool = loadPatrolPool(configStore);
         const chosenIds = curPool.filter(it => !quarantineUncheckedIds.has(it.id)).map(it => it.id);
         if (chosenIds.length === 0) return;
+        const targetScheme = resolveActiveScheme();
         let promoteRes = null;
         const saveRes = mutateConfig(
           latest => {
-            promoteRes = promotePatrolPoolItems(latest, curPool, chosenIds);
+            promoteRes = promotePatrolPoolItems(latest, curPool, chosenIds, targetScheme.id);
             return promoteRes.config;
           },
           { silentWriteError: true, rollbackOnWriteError: true }
@@ -10436,9 +11341,15 @@ export function initTavernHelper(customEnv = null) {
         const addedCnt = promoteRes ? promoteRes.added.length : 0;
         const skippedCnt = promoteRes ? promoteRes.skipped.length : 0;
         const remainCnt = promoteRes ? promoteRes.pool.length : 0;
+        const schemeTag = promoteRes && promoteRes.schemeId ? `至「${promoteRes.schemeName}」` : '';
+        const offHint = !config.customEnabled
+          ? '（当前自定义总闸关闭）'
+          : !targetScheme.enabled
+            ? '（当前方案已关闭）'
+            : '';
         renderHeaderAndTabs();
         renderCustomList();
-        const parts = [`已一键启用 ${addedCnt} 条自定义规则`];
+        const parts = [`已一键启用 ${addedCnt} 条规则${schemeTag}${offHint}`];
         if (skippedCnt > 0) parts.push(`跳过 ${skippedCnt} 条（重复或无效）`);
         if (remainCnt > 0) parts.push(`剩余 ${remainCnt} 条未勾选词条保留在隔离区`);
         const summaryMsg = parts.join('，');
@@ -10456,10 +11367,11 @@ export function initTavernHelper(customEnv = null) {
         const qid = btn.getAttribute('data-aa-qid');
         if (!qid) return;
         const curPool = loadPatrolPool(configStore);
+        const targetScheme = resolveActiveScheme();
         let promoteRes = null;
         const saveRes = mutateConfig(
           latest => {
-            promoteRes = promotePatrolPoolItems(latest, curPool, [qid]);
+            promoteRes = promotePatrolPoolItems(latest, curPool, [qid], targetScheme.id);
             return promoteRes.config;
           },
           { silentWriteError: true, rollbackOnWriteError: true }
@@ -10481,11 +11393,137 @@ export function initTavernHelper(customEnv = null) {
         renderQuarantineBox();
         renderCustomList();
         if (promoteRes && promoteRes.added.length > 0) {
+          const schemeTag = promoteRes.schemeId ? `至「${promoteRes.schemeName}」` : '';
+          const offNote = getSchemeInactiveSuffix(promoteRes.schemeId);
           flashSaved();
-          notify('success', `已正式启用规则：${promoteRes.added[0].name}`);
+          notify('success', `已正式启用规则${schemeTag}：${promoteRes.added[0].name}${offNote}`);
         } else if (promoteRes && promoteRes.skipped.length > 0) {
           const reason = promoteRes.skipped[0].reason || '已跳过';
           renderQuarantineBox(`未能启用：${reason}`, 'err');
+        }
+        return;
+      }
+
+      if (action === 'scheme-use-only') {
+        const scheme = resolveActiveScheme();
+        const res = mutateConfig(latest => useOnlyCustomScheme(latest, scheme.id));
+        renderHeaderAndTabs();
+        renderCustomList();
+        if (res.saved) {
+          flashSaved();
+          notify('success', `已切换为仅开启「${scheme.name}」（其余方案已关闭）`);
+        }
+        return;
+      }
+
+      if (action === 'scheme-create-open' || action === 'scheme-rename-open') {
+        const scheme = resolveActiveScheme();
+        if (action === 'scheme-rename-open' && scheme.isDefault) return;
+        schemeInlineMode = action === 'scheme-create-open' ? 'create' : 'rename';
+        const box = overlay.querySelector('#aa-scheme-inline-form');
+        const inp = overlay.querySelector('#aa-scheme-name-input');
+        const err = overlay.querySelector('#aa-scheme-inline-err');
+        if (err) err.textContent = '';
+        if (box) box.style.display = 'block';
+        if (inp) {
+          inp.placeholder = schemeInlineMode === 'create' ? '输入新方案名称，例如：西幻 / 现代都市（留空自动命名）' : '输入新方案名称...';
+          inp.value = schemeInlineMode === 'rename' ? scheme.name : '';
+          inp.focus?.();
+        }
+        return;
+      }
+
+      if (action === 'scheme-inline-cancel') {
+        closeSchemeInlineForm();
+        return;
+      }
+
+      if (action === 'scheme-inline-save') {
+        const inp = overlay.querySelector('#aa-scheme-name-input');
+        const err = overlay.querySelector('#aa-scheme-inline-err');
+        const rawName = String(inp?.value || '');
+        try {
+          if (schemeInlineMode === 'create') {
+            let createdId = '';
+            let createdName = '';
+            const res = mutateConfig(latest => {
+              const added = addCustomScheme(latest, rawName);
+              createdId = added.schemeId;
+              createdName = added.scheme.name;
+              return added.config;
+            });
+            activeCustomSchemeId = createdId;
+            customBatchMode = false;
+            customSelectedIds.clear();
+            closeSchemeInlineForm();
+            resetCustomForm({ collapse: true });
+            renderHeaderAndTabs();
+            renderCustomList();
+            if (res.saved) {
+              flashSaved();
+              notify('success', `已新建方案「${createdName}」`);
+            }
+          } else if (schemeInlineMode === 'rename') {
+            const target = resolveActiveScheme();
+            const res = mutateConfig(latest => renameCustomScheme(latest, target.id, rawName));
+            const nextName = getCustomScheme(config, target.id)?.name || rawName.trim();
+            closeSchemeInlineForm();
+            resetCustomForm({ collapse: false });
+            renderHeaderAndTabs();
+            renderCustomList();
+            if (res.saved) {
+              flashSaved();
+              notify('success', `已重命名方案为「${nextName}」`);
+            }
+          }
+        } catch (e) {
+          if (err) err.textContent = e && e.message ? e.message : String(e);
+        }
+        return;
+      }
+
+      if (action === 'scheme-delete') {
+        const scheme = resolveActiveScheme();
+        if (scheme.isDefault) return;
+        armTwoStep(`del-scheme:${scheme.id}`, btn, '删除', '确认删除方案', () => {
+          const res = mutateConfig(latest => removeCustomScheme(latest, scheme.id));
+          activeCustomSchemeId = '';
+          customBatchMode = false;
+          customSelectedIds.clear();
+          closeSchemeInlineForm();
+          resetCustomForm({ collapse: true });
+          renderHeaderAndTabs();
+          renderCustomList();
+          renderHistory();
+          if (res.saved) {
+            flashSaved();
+            notify('info', `已删除方案「${scheme.name}」`);
+          }
+        });
+        return;
+      }
+
+      if (action === 'scheme-export') {
+        syncConfigFromStorage();
+        const scheme = resolveActiveScheme();
+        const payload = exportSchemeData(config, scheme.id);
+        const safeFileName = `anti-archaic-scheme-${scheme.name.replace(/[\\/:*?"<>|\s]+/g, '_') || 'custom'}.json`;
+        const ok = triggerDownloadJson(doc, payload, safeFileName);
+        if (ok) {
+          notify('success', `已导出方案「${scheme.name}」分享包（群友合并导入即自动建方案）`);
+        } else {
+          const txt = JSON.stringify(payload, null, 2);
+          try {
+            const clip = doc.defaultView?.navigator?.clipboard || (typeof navigator !== 'undefined' ? navigator.clipboard : null);
+            if (clip && typeof clip.writeText === 'function') {
+              await clip.writeText(txt);
+              notify('success', `已复制方案「${scheme.name}」JSON 到剪贴板`);
+              return;
+            }
+          } catch {
+            // ignore
+          }
+          notify('warning', '当前环境不支持直接下载，请在同步与备份页使用导出功能');
         }
         return;
       }
@@ -10653,7 +11691,7 @@ export function initTavernHelper(customEnv = null) {
         const res = applyAntiArchaic(sample, { ...draft, enabled: true });
         outBox.style.display = 'block';
         if (!res.changed) {
-          const hasActiveCustom = draft.customEnabled && draft.customRules.some(r => r.enabled);
+          const hasActiveCustom = iterCustomRules(draft, { enabledOnly: true }).length > 0;
           const emptyHint = !draft.builtinEnabled && !hasActiveCustom
             ? '未命中任何规则（当前内置规则与自定义规则均未启用生效，原样保留）'
             : '未命中任何规则（原样保留）';
@@ -10706,9 +11744,21 @@ export function initTavernHelper(customEnv = null) {
 
       if (action === 'jump-custom') {
         const name = String(btn.getAttribute('data-aa-name') || '');
+        const reqSchemeId = btn.getAttribute('data-aa-scheme-id');
+        if (reqSchemeId !== null && getCustomScheme(config, reqSchemeId)) {
+          activeCustomSchemeId = reqSchemeId;
+        } else {
+          const hit = iterCustomRules(config, { enabledOnly: false }).find(e => e.rule.name === name);
+          if (hit) activeCustomSchemeId = hit.schemeId;
+        }
         activeTab = 'custom';
+        lastMainTab = 'custom';
+        customBatchMode = false;
+        customSelectedIds.clear();
         customSearch = name;
         customFilter = 'all';
+        closeSchemeInlineForm();
+        resetCustomForm({ collapse: true });
         const searchEl = overlay.querySelector('#aa-custom-search');
         const filterEl = overlay.querySelector('#aa-custom-filter');
         if (searchEl) searchEl.value = name;
@@ -10878,12 +11928,9 @@ export function initTavernHelper(customEnv = null) {
           notify('warning', parsed.error || '补丁正则无效');
           return;
         }
-        const res = mutateConfig(latest => ({
-          ...latest,
-          customRules: latest.customRules.map(r =>
-            r.id === hr.ruleId ? { ...r, find: parsed.normalizedRegex, isRegex: true } : r
-          )
-        }));
+        const res = mutateConfig(
+          latest => mutateCustomRuleById(latest, hr.ruleId, r => ({ ...r, find: parsed.normalizedRegex, isRegex: true })).config
+        );
         renderAll();
         if (res.saved) {
           notify('success', `已为自定义规则「${hr.ruleName}」追加防误杀排除环视（可点重配最新楼层立即生效）`);
@@ -10894,10 +11941,7 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'disable-mistake-custom') {
         const id = String(btn.getAttribute('data-aa-id') || '');
         if (!id) return;
-        const res = mutateConfig(latest => ({
-          ...latest,
-          customRules: latest.customRules.map(r => (r.id === id ? { ...r, enabled: false } : r))
-        }));
+        const res = mutateConfig(latest => mutateCustomRuleById(latest, id, r => ({ ...r, enabled: false })).config);
         renderAll();
         if (res.saved) notify('info', '已停用该自定义规则（可点重配最新楼层立即还原）');
         return;
@@ -10908,10 +11952,7 @@ export function initTavernHelper(customEnv = null) {
         if (!id) return;
         armTwoStep(`del-mistake-custom:${id}`, btn, '删除规则', '确认删除', () => {
           if (editingCustomId === id) resetCustomForm();
-          const res = mutateConfig(latest => ({
-            ...latest,
-            customRules: latest.customRules.filter(r => r.id !== id)
-          }));
+          const res = mutateConfig(latest => mutateCustomRuleById(latest, id, () => null).config);
           renderAll();
           if (res.saved) notify('info', '已删除该自定义规则');
         });
@@ -10942,37 +11983,24 @@ export function initTavernHelper(customEnv = null) {
         const nIdx = Number(btn.getAttribute('data-aa-nidx'));
         const sug = lastAnalysis?.hunks?.[hIdx]?.newRuleSuggestions?.[nIdx];
         if (!sug) return;
-        syncConfigFromStorage();
-        const dup = config.customRules.some(
-          r => r.find === sug.find && r.replace === sug.replace && Boolean(r.isRegex) === Boolean(sug.isRegex)
-        );
-        if (dup) {
-          notify('info', `自定义规则「${sug.name}」已存在`);
-          return;
-        }
+        const targetScheme = resolveActiveScheme();
+        let appendRes = null;
         const res = mutateConfig(latest => {
-          const exists = latest.customRules.some(
-            r => r.find === sug.find && r.replace === sug.replace && Boolean(r.isRegex) === Boolean(sug.isRegex)
-          );
-          if (exists) return latest;
-          return {
-            ...latest,
-            customRules: [
-              {
-                id: makeRuleId(latest.customRules.length),
-                name: sug.name,
-                find: sug.find,
-                replace: sug.replace,
-                isRegex: Boolean(sug.isRegex),
-                enabled: true
-              },
-              ...latest.customRules
-            ]
-          };
+          appendRes = appendCustomRuleToScheme(latest, targetScheme.id, {
+            name: sug.name,
+            find: sug.find,
+            replace: sug.replace,
+            isRegex: Boolean(sug.isRegex),
+            enabled: true
+          });
+          return appendRes.config;
         });
         renderAll();
-        if (res.saved) {
-          notify('success', `已添加防误杀自定义规则「${sug.name}」（点重配最新 AI 楼层立即生效）`);
+        if (appendRes && appendRes.duplicate) {
+          notify('info', `规则「${sug.name}」已存在于「${appendRes.schemeName}」`);
+        } else if (res.saved && appendRes && appendRes.added) {
+          const offNote = getSchemeInactiveSuffix(targetScheme.id);
+          notify('success', `已添加规则「${sug.name}」至「${appendRes.schemeName}」（点重配最新 AI 楼层立即生效）${offNote}`);
         }
         return;
       }
@@ -10991,23 +12019,24 @@ export function initTavernHelper(customEnv = null) {
         }
         if (errBox) errBox.textContent = '';
         const name = `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`;
-        const res = mutateConfig(latest => ({
-          ...latest,
-          customRules: [
-            {
-              id: makeRuleId(latest.customRules.length),
-              name,
-              find,
-              replace,
-              isRegex,
-              enabled: true
-            },
-            ...latest.customRules
-          ]
-        }));
+        const targetScheme = resolveActiveScheme();
+        let appendRes = null;
+        const res = mutateConfig(latest => {
+          appendRes = appendCustomRuleToScheme(latest, targetScheme.id, {
+            name,
+            find,
+            replace,
+            isRegex,
+            enabled: true
+          });
+          return appendRes.config;
+        });
         renderAll();
-        if (res.saved) {
-          notify('success', `已添加自定义规则「${name}」`);
+        if (appendRes && appendRes.duplicate) {
+          notify('info', `规则「${name}」已存在于「${appendRes.schemeName}」`);
+        } else if (res.saved && appendRes && appendRes.added) {
+          const offNote = getSchemeInactiveSuffix(targetScheme.id);
+          notify('success', `已添加规则「${name}」至「${appendRes.schemeName}」${offNote}`);
         }
         return;
       }
@@ -11132,6 +12161,37 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'builtin-copy-to-scheme') {
+        const name = String(btn.getAttribute('data-aa-name') || '');
+        const base = BUILTIN_MAP.get(name);
+        if (!base) return;
+        const ov = config.ruleOverrides[name];
+        const findRegex = ov ? ov.findRegex : base.findRegex;
+        const replaceStr = ov ? ov.replaceString : base.replaceString;
+        const targetScheme = resolveActiveScheme();
+        let appendRes = null;
+        const res = mutateConfig(latest => {
+          appendRes = appendCustomRuleToScheme(latest, targetScheme.id, {
+            name: `[借用] ${base.name}`,
+            find: findRegex,
+            replace: replaceStr,
+            isRegex: true,
+            enabled: true
+          });
+          return appendRes.config;
+        });
+        renderHeaderAndTabs();
+        renderCustomList();
+        if (appendRes && appendRes.duplicate) {
+          notify('info', `该内置规则已存在于「${appendRes.schemeName}」`);
+        } else if (res.saved && appendRes && appendRes.added) {
+          const offNote = getSchemeInactiveSuffix(targetScheme.id);
+          flashSaved();
+          notify('success', `已借用「${base.name}」到「${appendRes.schemeName}」${offNote}`);
+        }
+        return;
+      }
+
       if (action === 'custom-submit') {
         const find = String(overlay.querySelector('#aa-cf-find')?.value || '').trim();
         const replace = String(overlay.querySelector('#aa-cf-replace')?.value ?? '');
@@ -11147,36 +12207,58 @@ export function initTavernHelper(customEnv = null) {
           return;
         }
 
+        const targetScheme = resolveActiveScheme();
         let savedItem = null;
+        let appendRes = null;
+        let editMissing = false;
+        let savedSchemeId = targetScheme.id;
+        const editingIdSnapshot = editingCustomId;
+        const wasEditing = Boolean(editingIdSnapshot);
         const res = mutateConfig(latest => {
-          const nextList = [...latest.customRules];
           const computedName = name || `${find.slice(0, 18)}→${replace === '' ? '空' : replace.slice(0, 12)}`;
-          if (editingCustomId) {
-            const idx = nextList.findIndex(x => x.id === editingCustomId);
-            const editedItem = {
-              id: editingCustomId,
-              name: computedName,
-              find,
-              replace,
-              isRegex,
-              enabled: idx >= 0 ? nextList[idx].enabled : true
-            };
-            savedItem = editedItem;
-            if (idx >= 0) nextList[idx] = editedItem;
-            else nextList.unshift(editedItem);
-          } else {
-            savedItem = {
-              id: makeRuleId(nextList.length),
-              name: computedName,
-              find,
-              replace,
-              isRegex,
-              enabled: true
-            };
-            nextList.unshift(savedItem);
+          if (editingIdSnapshot) {
+            const mut = mutateCustomRuleById(latest, editingIdSnapshot, prev => {
+              savedItem = {
+                id: prev.id,
+                name: computedName,
+                find,
+                replace,
+                isRegex,
+                enabled: prev.enabled
+              };
+              return savedItem;
+            });
+            if (mut.found) {
+              savedSchemeId = mut.schemeId || '';
+              return mut.config;
+            }
+            editMissing = true;
+            return latest;
           }
-          return { ...latest, customRules: nextList };
+          appendRes = appendCustomRuleToScheme(latest, targetScheme.id, {
+            name: computedName,
+            find,
+            replace,
+            isRegex,
+            enabled: true
+          });
+          savedItem = appendRes.rule;
+          savedSchemeId = appendRes.schemeId;
+          return appendRes.config;
         });
+        if (editMissing) {
+          resetCustomForm();
+          renderHeaderAndTabs();
+          renderCustomList();
+          notify('warning', '该规则已被删除，未保存修改');
+          return;
+        }
+        if (!wasEditing && appendRes && appendRes.duplicate) {
+          msgBox.style.color = '#fde68a';
+          msgBox.textContent = `该规则已存在于「${appendRes.schemeName}」，未重复添加`;
+          notify('info', `该规则已存在于「${appendRes.schemeName}」`);
+          return;
+        }
         resetCustomForm();
         renderHeaderAndTabs();
         renderCustomList();
@@ -11192,7 +12274,9 @@ export function initTavernHelper(customEnv = null) {
             : `「${savedItem.name}」仅临时生效（写入本地存储失败），且当前搜索/筛选条件未显示该条`;
         }
         if (res.saved) {
-          notify('success', '自定义规则已保存');
+          const offNote = getSchemeInactiveSuffix(savedSchemeId);
+          const actualSchemeName = appendRes?.schemeName || targetScheme.name;
+          notify('success', `${wasEditing ? '自定义规则已保存修改' : `已添加到「${actualSchemeName}」`}${offNote}`);
         }
         return;
       }
@@ -11209,12 +12293,107 @@ export function initTavernHelper(customEnv = null) {
         return;
       }
 
+      if (action === 'custom-batch-toggle') {
+        if (config.customSchemes.length === 0) {
+          notify('info', '请先点击「+ 新建」创建一个方案后再移动规则');
+          return;
+        }
+        customBatchMode = !customBatchMode;
+        if (!customBatchMode) customSelectedIds.clear();
+        renderCustomList();
+        return;
+      }
+
+      if (action === 'custom-batch-select-all') {
+        if (!customBatchMode) return;
+        for (const id of lastRenderedCustomMatchedIds) customSelectedIds.add(id);
+        overlay.querySelectorAll('#aa-custom-list .aa-custom-chk').forEach(chk => {
+          const cid = chk.getAttribute('data-aa-cid') || '';
+          if (customSelectedIds.has(cid)) {
+            chk.checked = true;
+            const card = chk.closest ? chk.closest('.aa-item') : null;
+            if (card && card.style) {
+              card.style.borderColor = 'rgba(96,165,250,0.55)';
+              card.style.background = 'rgba(59,130,246,0.08)';
+            }
+          }
+        });
+        updateCustomBatchUi();
+        return;
+      }
+
+      if (action === 'custom-batch-select-none') {
+        if (!customBatchMode) return;
+        customSelectedIds.clear();
+        overlay.querySelectorAll('#aa-custom-list .aa-custom-chk').forEach(chk => {
+          chk.checked = false;
+          const card = chk.closest ? chk.closest('.aa-item') : null;
+          if (card && card.style) {
+            card.style.borderColor = '';
+            card.style.background = '';
+          }
+        });
+        updateCustomBatchUi();
+        return;
+      }
+
+      if (action === 'custom-batch-move') {
+        const scheme = resolveActiveScheme();
+        const validSet = new Set(scheme.rules.map(r => r.id));
+        const ids = Array.from(customSelectedIds).filter(id => validSet.has(id));
+        if (ids.length === 0) {
+          notify('info', '请先勾选要移动的规则');
+          return;
+        }
+        const targetSel = overlay.querySelector('#aa-custom-move-target');
+        const targetId = targetSel ? String(targetSel.value || '') : customMoveTargetId;
+        const targetScheme = getCustomScheme(config, targetId);
+        if (!targetScheme || targetScheme.id === scheme.id) {
+          notify('warning', '请选择一个与当前方案不同的目标方案');
+          return;
+        }
+        let moveRes = null;
+        const res = mutateConfig(
+          latest => {
+            moveRes = moveCustomRulesToScheme(latest, ids, targetScheme.id);
+            return moveRes.config;
+          },
+          { rollbackOnWriteError: true }
+        );
+        if (!res.saved) {
+          renderHeaderAndTabs();
+          renderCustomList();
+          return;
+        }
+        if (moveRes && moveRes.movedCount > 0) {
+          const movedSet = new Set(ids);
+          if (editingCustomId && movedSet.has(editingCustomId)) {
+            resetCustomForm({ collapse: true });
+          }
+          customSelectedIds.clear();
+          customBatchMode = false;
+          const dupNote = moveRes.duplicateCount > 0 ? `（其中 ${moveRes.duplicateCount} 条目标方案已存在，已自动去重）` : '';
+          const offNote = getSchemeInactiveSuffix(targetScheme.id);
+          renderHeaderAndTabs();
+          renderCustomList();
+          renderHistory();
+          flashSaved();
+          notify('success', `已将 ${moveRes.movedCount} 条规则移至「${moveRes.targetSchemeName}」${dupNote}${offNote}`);
+        } else if (moveRes && moveRes.error) {
+          renderHeaderAndTabs();
+          renderCustomList();
+          notify('warning', moveRes.error);
+        } else {
+          renderHeaderAndTabs();
+          renderCustomList();
+          notify('info', '没有需要移动的规则');
+        }
+        return;
+      }
+
       if (action === 'custom-toggle') {
         const id = btn.getAttribute('data-aa-id');
-        const res = mutateConfig(latest => ({
-          ...latest,
-          customRules: latest.customRules.map(r => (r.id === id ? { ...r, enabled: !r.enabled } : r))
-        }));
+        const res = mutateConfig(latest => mutateCustomRuleById(latest, id, r => ({ ...r, enabled: !r.enabled })).config);
         renderHeaderAndTabs();
         renderCustomList();
         if (res.saved) flashSaved();
@@ -11224,17 +12403,19 @@ export function initTavernHelper(customEnv = null) {
       if (action === 'custom-edit') {
         const id = btn.getAttribute('data-aa-id');
         syncConfigFromStorage();
-        const target = config.customRules.find(r => r.id === id);
+        const foundEntry = iterCustomRules(config, { enabledOnly: false }).find(e => e.rule.id === id);
+        const target = foundEntry ? foundEntry.rule : null;
         if (!target) {
           renderHeaderAndTabs();
           renderCustomList();
           notify('warning', '该自定义规则已不存在，列表已刷新');
           return;
         }
+        activeCustomSchemeId = foundEntry.schemeId;
         editingCustomId = target.id;
         const formDet = overlay.querySelector('#aa-custom-form-details');
         if (formDet) formDet.open = true;
-        overlay.querySelector('#aa-custom-form-title').textContent = `编辑自定义规则：${target.name}`;
+        overlay.querySelector('#aa-custom-form-title').textContent = `编辑规则（${foundEntry.schemeName}）：${target.name}`;
         overlay.querySelector('#aa-cf-submit-btn').textContent = '保存修改';
         overlay.querySelector('#aa-cf-cancel-btn').style.display = '';
         overlay.querySelector('#aa-cf-find').value = target.find;
@@ -11250,10 +12431,7 @@ export function initTavernHelper(customEnv = null) {
         const id = btn.getAttribute('data-aa-id');
         armTwoStep(`del-custom:${id}`, btn, '删除', '确认删除', () => {
           if (editingCustomId === id) resetCustomForm();
-          const res = mutateConfig(latest => ({
-            ...latest,
-            customRules: latest.customRules.filter(r => r.id !== id)
-          }));
+          const res = mutateConfig(latest => mutateCustomRuleById(latest, id, () => null).config);
           renderHeaderAndTabs();
           renderCustomList();
           renderHistory();
@@ -11358,11 +12536,12 @@ export function initTavernHelper(customEnv = null) {
           setScanStatus('warn', '请先勾选至少 1 条候选短语。');
           return;
         }
+        const targetScheme = resolveActiveScheme();
         const targetMsgId = typeof scanTargetMessageId === 'number' && scanTargetMessageId >= 0 ? scanTargetMessageId : null;
         const shouldRewash = Boolean(scanReprocessChecked && targetMsgId !== null);
         let applyRes = null;
         const saveRes = mutateConfig(latest => {
-          applyRes = applyScannedCandidatesToConfig(latest, selected);
+          applyRes = applyScannedCandidatesToConfig(latest, selected, targetScheme.id);
           return applyRes.config;
         });
         const addedCount = applyRes ? applyRes.added.length : 0;
@@ -11380,10 +12559,13 @@ export function initTavernHelper(customEnv = null) {
           return;
         }
 
+        const latestScheme = getCustomScheme(config, targetScheme.id) || targetScheme;
         let rewashMsg = '';
         if (shouldRewash) {
           if (!config.customEnabled) {
             rewashMsg = '；当前「自定义规则总开关」处于关闭状态，恢复开启后即可生效';
+          } else if (!latestScheme.enabled) {
+            rewashMsg = `；当前目标方案「${latestScheme.name}」处于关闭状态，仅入库未补洗`;
           } else {
             try {
               const pRes = await processMessage(targetMsgId, { force: true });
@@ -11402,10 +12584,11 @@ export function initTavernHelper(customEnv = null) {
         if (destroyed || !overlay.isConnected) return;
         const skipTxt = skippedCount > 0 ? `（跳过 ${skippedCount} 条无效或重复项）` : '';
         const storageHint = saveRes.saved ? '' : '（注意：写入本地存储失败，仅本页临时生效）';
-        const fullMsg = `已一键加入 ${addedCount} 条窄规则至自定义列表顶部${skipTxt}${rewashMsg}${storageHint}。`;
+        const inactiveHint = !rewashMsg ? getSchemeInactiveSuffix(latestScheme.id) : '';
+        const fullMsg = `已一键加入 ${addedCount} 条窄规则至「${latestScheme.name}」顶部${skipTxt}${rewashMsg}${inactiveHint}${storageHint}。`;
         setScanStatus(saveRes.saved ? 'ok' : 'warn', fullMsg);
         if (saveRes.saved) {
-          notify('success', `已加入 ${addedCount} 条 AI 扫描规则${rewashMsg}`);
+          notify('success', `已加入 ${addedCount} 条 AI 扫描规则至「${latestScheme.name}」${rewashMsg}${inactiveHint}`);
         }
         return;
       }
@@ -11741,6 +12924,8 @@ export function initTavernHelper(customEnv = null) {
           }
           clearPendingImportPreview({ hidePreview: true });
           overlay.querySelector('#aa-import-text').value = '';
+          customBatchMode = false;
+          customSelectedIds.clear();
           syncGeneralInputs();
           resetCustomForm();
           editingBuiltinName = null;
@@ -11749,7 +12934,7 @@ export function initTavernHelper(customEnv = null) {
           if (saveRes && saveRes.saved) {
             msgBox.style.color = '#6ee7b7';
             const switchNotes = `${config.builtinEnabled ? '' : '内置已总关 ｜ '}${config.customEnabled ? '' : '自定义已总关 ｜ '}`;
-            msgBox.textContent = `导入已生效（${switchNotes}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条）`;
+            msgBox.textContent = `导入已生效（${switchNotes}白名单 ${s.whitelistCount} 个 ｜ 停用内置 ${s.disabledCount} 条 ｜ 改写内置 ${s.overrideCount} 条 ｜ 自定义 ${s.customRuleCount} 条 ｜ 附加方案 ${s.schemeCount || 0} 个）`;
             notify('success', '配置导入成功');
           } else {
             msgBox.style.color = '#fde68a';
@@ -11774,8 +12959,12 @@ export function initTavernHelper(customEnv = null) {
           clearPatrolPool(configStore);
           editingQuarantineId = null;
           quarantineUncheckedIds.clear();
+          activeCustomSchemeId = '';
+          customBatchMode = false;
+          customSelectedIds.clear();
+          closeSchemeInlineForm();
           syncGeneralInputs();
-          resetCustomForm();
+          resetCustomForm({ collapse: true });
           resetCustomSearch();
           editingBuiltinName = null;
           expandedHistoryRule = null;
