@@ -9827,7 +9827,7 @@ ${m.content}`);
       syncScannerInputs();
       renderPatrolConfirmBar(
         `<div class="aa-row" style="justify-content:space-between;">
-          <span style="color:#fde68a;">已开启后台巡检（使用外部接口 <b>${escHtml(state.scannerSettings.model)}</b>）：每来 1 楼新回复都会静默扫描 1 次并消耗 API 额度；若在「AI 调教」切为自动收编模式还会自动新增自定义规则并补洗当楼，建议先在「同步与备份」导出备份。</span>
+          <span style="color:#fde68a;">已开启后台巡检（使用外部接口 <b>${escHtml(state.scannerSettings.model)}</b>）：每来 1 楼新回复都会静默扫描 1 次并消耗 API 额度。</span>
           <button type="button" class="aa-btn sm" data-aa-action="patrol-confirm-cancel">知道了</button>
         </div>`,
         true
