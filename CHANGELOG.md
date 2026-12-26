@@ -11,6 +11,19 @@
 
 ---
 
+## [Unreleased]
+
+### 源码模块化重构与测试分片（零功能变更、产物与导出 100% 兼容）
+- **酒馆助手源码由 1.3 万行单文件拆分为模块化架构**（`tavern-helper/src/` + [build-tavern-helper.js](build-tavern-helper.js) + [package.json](package.json)）：
+  - 引入唯一开发构建依赖 `esbuild`（零外部运行时依赖），编译产物 [dist/anti-archaic.js](dist/anti-archaic.js) 继续保持单文件 ESM 与全部 84 个公开导出 100% 不变，并在构建末尾保留顶层 `export const SCRIPT_VERSION = "vX.Y.Z";` 声明以 100% 兼容线上老版本 `validateHotReloadSource()` 热更新正则校验。
+  - 将原 `tavern-helper/runtime.js`（13,250 行）按零循环依赖 DAG 拆分为 21 个独立模块（单文件 174 ~ 1,715 行）：
+    - 纯逻辑核心层（10 个文件）：`constants.js`、`config.js`、`import-export.js`、`engine.js`、`diff.js`、`mistake-analyzer.js`、`ai-config.js`、`ai-scanner.js`、`updater.js`、`env.js`；
+    - 运行时与 UI 层（11 个文件）：`runtime.js`、`index.js`、`ui/panel.css`、`ui/panel-template.js`、`ui/panel.js` 及按 6 个标签页拆分的 `ui/tab-general.js`、`ui/tab-builtin.js`、`ui/tab-custom.js`、`ui/tab-mistake.js`、`ui/tab-ai.js`、`ui/tab-settings.js`（统一经由显式 `rt` 运行时桥接与 `ctx.state` / `ctx.views` 协作，消除 5,700 行大闭包耦合）。
+- **测试套件分片化**（[test-scripts.js](test-scripts.js) + `tests/01-*.test.js` ~ `06-*.test.js` + `tests/helpers.js`）：
+  - 将原 4,920 行单文件测试拆分为 6 个独立功能分片，保留 `node test-scripts.js` 全量入口兼容，并支持按分片或单文件独立运行；在 `tests/02-helper-core.test.js` 补齐打包产物老版本热更新正则自检断言。
+
+---
+
 ## [v1.3.4] - 2026-12-26
 
 > 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；酒馆助手升级为 6 标签 + 顶栏 `🔧` 设置页极简架构，新增双通道「AI 调教」与预设条目式提示词管理、免跨域一键拉取模型、持久化微黄「待审隔离区」与受控后台巡检、双向「正文调教」、轻量「自定义多方案」（含淡绿生效胶囊、单方案分享导出、批量多选跨方案移动）及内置规则单条「借用」。

@@ -1,6 +1,6 @@
 /**
- * 将根目录全部 regex-*.json 与 tavern-helper/runtime.js 编译打包为：
- *   1. dist/anti-archaic.js（酒馆助手单文件 ESM 脚本，零外部依赖）
+ * 将根目录全部 regex-*.json 与 tavern-helper/src/ 模块化源码编译打包为：
+ *   1. dist/anti-archaic.js（酒馆助手单文件 ESM 脚本，零外部运行时依赖）
  *   2. ⭐导入这个-古法杀古风酒馆助手脚本.json（可直接导入酒馆助手的远程加载脚本壳）
  *
  * 玩家在酒馆助手中导入该 .json，或新建 1 条脚本写入一行即可使用：
@@ -18,6 +18,62 @@ const { loadRuleFiles, validateRules } = require('./rules-common');
 const DEFAULT_REPO = 'yue-234/anti-archaic-regex';
 const WRAPPER_FILENAME = '⭐导入这个-古法杀古风酒馆助手脚本.json';
 const WRAPPER_SCRIPT_ID = '8b2f6c1e-4a7d-4e92-9f31-5a6c8e1d4b09';
+const DEFAULT_ENTRY_PATH = path.join(__dirname, 'tavern-helper', 'src', 'index.js');
+
+function loadEsbuild() {
+  if (process.env.ESBUILD_PATH && fs.existsSync(process.env.ESBUILD_PATH)) {
+    return require(process.env.ESBUILD_PATH);
+  }
+  try {
+    return require('esbuild');
+  } catch {
+    throw new Error('未找到 esbuild，请先运行 npm install 或设置环境变量 ESBUILD_PATH');
+  }
+}
+
+function buildBannerComment({ version, repo, ruleCount }) {
+  return [
+    '/**',
+    ' * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本',
+    ` * 仓库：https://github.com/${repo}`,
+    ` * 版本：${version}（三段式版本规范：v大版本.小版本.维护号）`,
+    ` * 内置规则：${ruleCount} 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）`,
+    ' *',
+    ' * 用法（酒馆助手新建 1 条脚本，仅写这一行）：',
+    ` *   import 'https://gcore.jsdelivr.net/gh/${repo}@main/dist/anti-archaic.js'`,
+    ' */'
+  ].join('\n');
+}
+
+/**
+ * 保证打包产物保留 `export const SCRIPT_VERSION = "vX.Y.Z";` 顶层声明，
+ * 以 100% 兼容线上老版本 validateHotReloadSource / rewriteScriptImportContent 的版本提取正则。
+ */
+function ensureInlineScriptVersionExport(code, scriptVersion) {
+  const declRe = /^var\s+SCRIPT_VERSION\s*=\s*(['"][^'"]+['"]);/m;
+  if (!declRe.test(code)) {
+    throw new Error('打包产物缺少 var SCRIPT_VERSION 声明，无法保持老版本热更新正则兼容');
+  }
+  let out = code.replace(declRe, 'export const SCRIPT_VERSION = $1;');
+  // 从末尾聚合 export { ... }; 中剔除 SCRIPT_VERSION，避免重复导出语法错误
+  const tailExportIdx = out.lastIndexOf('\nexport {');
+  if (tailExportIdx < 0) {
+    throw new Error('打包产物缺少末尾聚合 export 块');
+  }
+  const head = out.slice(0, tailExportIdx);
+  const rawTail = out.slice(tailExportIdx);
+  const tail = rawTail.replace(/\r?\n[ \t]*SCRIPT_VERSION,?(?=\r?\n)/, '');
+  if (tail === rawTail) {
+    throw new Error('未能在末尾 export 块中找到并移除 SCRIPT_VERSION，存在重复导出风险');
+  }
+  out = head + tail;
+
+  const verifyMatch = /export\s+const\s+SCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(out);
+  if (!verifyMatch || verifyMatch[1] !== scriptVersion) {
+    throw new Error(`打包产物 SCRIPT_VERSION 校验失败：期望 ${scriptVersion}，实际 ${verifyMatch ? verifyMatch[1] : '缺失'}`);
+  }
+  return out;
+}
 
 function detectCurrentVersion(repoDir) {
   try {
@@ -50,30 +106,71 @@ function detectCurrentVersion(repoDir) {
 
 function buildRuntimeSource(
   packedRules,
-  { version = 'v0.0.0-dev', repo = DEFAULT_REPO, templatePath = path.join(__dirname, 'tavern-helper', 'runtime.js') } = {}
+  {
+    version = 'v0.0.0-dev',
+    repo = DEFAULT_REPO,
+    templatePath = null,
+    entryPath = DEFAULT_ENTRY_PATH
+  } = {}
 ) {
-  const template = fs.readFileSync(templatePath, 'utf8');
   const scriptVersion = version.startsWith('v') ? version : `v${version}`;
   const rulesJson = JSON.stringify(packedRules);
   const ruleCount = packedRules.length;
 
-  const replacements = [
-    ['__VERSION_REPO_RAW__', repo],
-    ['__SCRIPT_VERSION_RAW__', scriptVersion],
-    ['__SCRIPT_VERSION__', JSON.stringify(scriptVersion)],
-    ['__VERSION_REPO__', JSON.stringify(repo)],
-    ['__RULE_COUNT__', String(ruleCount)],
-    ['__RAW_RULES__', rulesJson]
-  ];
+  // 兼容显式传入单文件模板路径的旧调用方式
+  if (templatePath) {
+    const template = fs.readFileSync(templatePath, 'utf8');
+    const replacements = [
+      ['__VERSION_REPO_RAW__', repo],
+      ['__SCRIPT_VERSION_RAW__', scriptVersion],
+      ['__SCRIPT_VERSION__', JSON.stringify(scriptVersion)],
+      ['__VERSION_REPO__', JSON.stringify(repo)],
+      ['__RULE_COUNT__', String(ruleCount)],
+      ['__RAW_RULES__', rulesJson]
+    ];
 
-  let code = template;
-  for (const [token, value] of replacements) {
-    if (!code.includes(token)) {
-      throw new Error(`运行时模板缺少占位符: ${token}`);
+    let code = template;
+    for (const [token, value] of replacements) {
+      if (!code.includes(token)) {
+        throw new Error(`运行时模板缺少占位符: ${token}`);
+      }
+      code = code.split(token).join(value);
     }
-    code = code.split(token).join(value);
+    return code;
   }
-  return code;
+
+  const esbuild = loadEsbuild();
+  const resolvedEntry = path.resolve(entryPath);
+  if (!fs.existsSync(resolvedEntry)) {
+    throw new Error(`缺少酒馆助手模块入口文件: ${resolvedEntry}`);
+  }
+  const result = esbuild.buildSync({
+    entryPoints: [resolvedEntry],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    charset: 'utf8',
+    write: false,
+    legalComments: 'inline',
+    loader: {
+      '.css': 'text'
+    },
+    define: {
+      __SCRIPT_VERSION__: JSON.stringify(scriptVersion),
+      __VERSION_REPO__: JSON.stringify(repo),
+      __RULE_COUNT__: String(ruleCount),
+      __RAW_RULES__: rulesJson
+    },
+    banner: {
+      js: buildBannerComment({ version: scriptVersion, repo, ruleCount })
+    }
+  });
+  const outputFile = result.outputFiles && result.outputFiles[0];
+  if (!outputFile) {
+    throw new Error('esbuild 未产出单文件构建内容');
+  }
+  return ensureInlineScriptVersionExport(outputFile.text, scriptVersion);
 }
 
 function buildWrapperScriptJson({ version = 'v0.0.0-dev', repo = DEFAULT_REPO } = {}) {
@@ -119,8 +216,11 @@ function buildTavernHelper(
     .map(r => [r.file, r.obj.scriptName, r.re.source, r.re.flags, r.obj.replaceString]);
 
   const version = options.version || detectCurrentVersion(repoDir);
-  const templatePath = options.templatePath || path.join(__dirname, 'tavern-helper', 'runtime.js');
-  const code = buildRuntimeSource(packedRules, { version, templatePath });
+  const code = buildRuntimeSource(packedRules, {
+    version,
+    templatePath: options.templatePath || null,
+    entryPath: options.entryPath || DEFAULT_ENTRY_PATH
+  });
   const resolvedOut = path.resolve(outPath);
   fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
   fs.writeFileSync(resolvedOut, code, 'utf8');
@@ -190,5 +290,6 @@ module.exports = {
   buildRuntimeSource,
   buildWrapperScriptJson,
   detectCurrentVersion,
+  ensureInlineScriptVersionExport,
   WRAPPER_FILENAME
 };

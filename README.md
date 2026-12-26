@@ -39,8 +39,9 @@ import 'https://gcore.jsdelivr.net/gh/yue-234/anti-archaic-regex@v1.3.4/dist/ant
 |---|---|
 | `⭐导入这个-古法杀古风酒馆助手脚本.json` | 酒馆助手一键导入脚本壳（自动引用远程 `dist/anti-archaic.js`） |
 | `dist/anti-archaic.js` | 酒馆助手单文件脚本产物（包含全部 298 条规则与 6 标签管理面板，由 `build-tavern-helper.js` 自动生成） |
-| `tavern-helper/runtime.js` | 酒馆助手运行时独立源码 |
-| `build-tavern-helper.js` | 从根目录 `regex-*.json` 编译生成 `dist/anti-archaic.js` 与一键导入壳的零依赖构建脚本 |
+| `tavern-helper/src/` | 酒馆助手模块化源码（10 个纯逻辑核心模块 + 运行时生命周期 + `ui/` 样式/模板与 6 标签视图） |
+| `build-tavern-helper.js` | 使用 `esbuild` 从根目录 `regex-*.json` 与 `tavern-helper/src/` 编译生成零运行时依赖单文件 `dist/anti-archaic.js` 与一键导入壳的构建脚本 |
+| `test-scripts.js` & `tests/` | 工具脚本、工作台安全与酒馆助手分片集成测试套件（支持 `node test-scripts.js` 全量或按分片单独运行） |
 | `tools/purge-cdn.mjs` | 刷新 jsDelivr CDN 缓存的轻量脚本（`node tools/purge-cdn.mjs [--ref vX.Y.Z]`） |
 | `CHANGELOG.md` | 完整项目更新日志 |
 | `regex-*.json` | 298 条 SillyTavern 正则规则（仅作用于 AI 输出 `placement: [2]`，供纯原生正则导入使用） |

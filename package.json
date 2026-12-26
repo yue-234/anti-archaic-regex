@@ -1,0 +1,16 @@
+{
+  "name": "anti-archaic-regex",
+  "private": true,
+  "description": "古法杀古风（anti-archaic-regex）SillyTavern 去古风正则集与酒馆助手单文件脚本",
+  "scripts": {
+    "build": "node build-tavern-helper.js",
+    "test": "node test-regex.js && node test-scripts.js",
+    "test:regex": "node test-regex.js",
+    "test:scripts": "node test-scripts.js",
+    "snapshot": "node snapshot-rules.js",
+    "check": "node check-new-rules.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
