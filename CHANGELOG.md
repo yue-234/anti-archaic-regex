@@ -13,6 +13,14 @@
 
 ## [Unreleased]
 
+### 变量净化误杀防护与 `<JSONPatch>` 排除路径修复
+- **修复 `<JSONPatch>` 净化绕过排除变量名与内置保护键的缺陷**（[tavern-helper/src/engine.js](tavern-helper/src/engine.js)）：
+  - `sanitizeJsonPatchBlocksInMessage` 在清洗每条 `opItem.value` 前先解析 RFC 6901 `opItem.path`，统一经由变量跳过判定器校验 `excludeVarKeys` 与内置保护键（`schema`、`$meta`、`VOID*` 等），并向嵌套对象/数组透传 `baseSegments`，消除此前纯字符串 `value` 绕过排除列表导致地址/地点等变量被误杀的问题。
+- **升级 `excludeVarKeys` 支持路径通配与跨作用域对齐**（[tavern-helper/src/engine.js](tavern-helper/src/engine.js)）：
+  - 在 100% 兼容旧版单键与前缀通配的基础上，新增前后/多段通配（如 `*地点`）及路径级规则（支持 `.` / `/` 分隔与 `*` 跨层通配，如 `群像助手.*.地点`、`事件/群像助手/*`）；`mvu.stat_data.*` 与 `patch:/*` 自动跨作用域对齐，确保 MVU 变量树与正文 `<JSONPatch>` 同步受保护，且拦截纯 `*`/`*.*` 误配。
+- **本轮替换明细新增一键「+ 排除「变量键」」快捷按钮**（[tavern-helper/src/ui/tab-general.js](tavern-helper/src/ui/tab-general.js)、[tavern-helper/src/ui/panel-template.js](tavern-helper/src/ui/panel-template.js)）：
+  - 针对带 `varPath` 的变量替换记录自动剥离数组下标与 `(json)` 标记提取末级键名（如 `地点`），点击即可直接加入「排除变量名 / 路径」而不污染正文全局白名单；同步补充 [tests/03-helper-mvu-variables.test.js](tests/03-helper-mvu-variables.test.js) 与 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归单测。
+
 ### 源码模块化重构与测试分片（零功能变更、产物与导出 100% 兼容）
 - **酒馆助手源码由 1.3 万行单文件拆分为模块化架构**（`tavern-helper/src/` + [build-tavern-helper.js](build-tavern-helper.js) + [package.json](package.json)）：
   - 引入唯一开发构建依赖 `esbuild`（零外部运行时依赖），编译产物 [dist/anti-archaic.js](dist/anti-archaic.js) 继续保持单文件 ESM 与全部 84 个公开导出 100% 不变，并在构建末尾保留顶层 `export const SCRIPT_VERSION = "vX.Y.Z";` 声明以 100% 兼容线上老版本 `validateHotReloadSource()` 热更新正则校验。

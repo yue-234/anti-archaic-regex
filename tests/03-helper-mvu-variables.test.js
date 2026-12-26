@@ -567,6 +567,194 @@ function registerTests(test) {
     rtShared.destroy();
     assert.strictEqual(legacySessionMap.get('anti_archaic_helper_session_v1'), '{"sentinel":true}', '重复 destroy() 不得覆盖新实例会话');
   });
+
+  test('变量路径排除与 JSONPatch 路径拦截回归（防地址/地点类变量误杀）', async () => {
+    const { pathToFileURL } = require('url');
+    const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+    const mod = await import(pathToFileURL(distPath).href);
+
+    const customCfg = {
+      enabled: true,
+      builtinEnabled: false,
+      customEnabled: true,
+      customRules: [
+        { id: 'r_linyuan', name: '林缘→林间', find: '林缘', replace: '林间', isRegex: false, enabled: true }
+      ]
+    };
+
+    const mvuTree = {
+      stat_data: {
+        事件: {
+          群像助手: {
+            活跃: {
+              星野光: {
+                地点: '山林区-艾尔文海姆-林缘之环-烁露林口道路口',
+                简介: '星野光独自穿过林缘小径'
+              },
+              林小雨: {
+                地点: '山林区-艾尔文海姆-林缘之环-西口',
+                简介: '林小雨在林缘等候'
+              }
+            }
+          },
+          主线: {
+            地点: '城外林缘营地',
+            当前地点: '山林区-林缘哨所',
+            地点备注: '林缘风大'
+          },
+          列表: ['林缘路口', '林缘营火']
+        }
+      }
+    };
+
+    // 1. 不排除时，默认复现替换行为
+    const baseRes = mod.sanitizeVariableTree(mvuTree, customCfg, { pathPrefix: 'mvu' });
+    assert.strictEqual(baseRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林间之环-烁露林口道路口');
+    assert.strictEqual(baseRes.data.stat_data.事件.群像助手.活跃.星野光.简介, '星野光独自穿过林间小径');
+
+    // 2. 单键排除 `地点`：保护全部 `地点` 字段，不影响同级 `简介`、`当前地点`、`地点备注`
+    const byKeyRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: ['地点'] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(byKeyRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口');
+    assert.strictEqual(byKeyRes.data.stat_data.事件.群像助手.活跃.林小雨.地点, '山林区-艾尔文海姆-林缘之环-西口');
+    assert.strictEqual(byKeyRes.data.stat_data.事件.主线.地点, '城外林缘营地');
+    assert.strictEqual(byKeyRes.data.stat_data.事件.群像助手.活跃.星野光.简介, '星野光独自穿过林间小径');
+    assert.strictEqual(byKeyRes.data.stat_data.事件.主线.当前地点, '山林区-林间哨所');
+    assert.strictEqual(byKeyRes.data.stat_data.事件.主线.地点备注, '林间风大');
+
+    // 3. 通配键名 `*地点`：同时保护 `地点` 与 `当前地点`，不误放 `地点备注`
+    const byGlobKeyRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: ['*地点'] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(byGlobKeyRes.data.stat_data.事件.主线.地点, '城外林缘营地');
+    assert.strictEqual(byGlobKeyRes.data.stat_data.事件.主线.当前地点, '山林区-林缘哨所');
+    assert.strictEqual(byGlobKeyRes.data.stat_data.事件.主线.地点备注, '林间风大');
+
+    // 4. 路径通配 `群像助手.*.地点`：仅保护群像助手子树下的 `地点`，不误放 `主线.地点` 与 `星野光.简介`
+    const byPathWildRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: ['群像助手.*.地点'] }, { pathPrefix: 'mvu#3' });
+    assert.strictEqual(byPathWildRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口');
+    assert.strictEqual(byPathWildRes.data.stat_data.事件.群像助手.活跃.林小雨.地点, '山林区-艾尔文海姆-林缘之环-西口');
+    assert.strictEqual(byPathWildRes.data.stat_data.事件.群像助手.活跃.星野光.简介, '星野光独自穿过林间小径');
+    assert.strictEqual(byPathWildRes.data.stat_data.事件.主线.地点, '城外林间营地');
+
+    // 5. 精确作用域路径 `mvu.stat_data.事件.群像助手.活跃.星野光.地点`：仅保护星野光的地点，同级林小雨照常净化
+    const exactRule = 'mvu.stat_data.事件.群像助手.活跃.星野光.地点';
+    const byExactRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: [exactRule] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(byExactRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口');
+    assert.strictEqual(byExactRes.data.stat_data.事件.群像助手.活跃.林小雨.地点, '山林区-艾尔文海姆-林间之环-西口');
+
+    // 6. 数组下标路径排除 `事件.列表.0`
+    const byArrIdxRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: ['事件.列表.0'] }, { pathPrefix: 'mvu' });
+    assert.deepStrictEqual(byArrIdxRes.data.stat_data.事件.列表, ['林缘路口', '林间营火']);
+
+    // 7. 误配纯通配 `*` / `**` / `**/*` / `**.*` / `/**` 不得导致整棵变量树与 JSONPatch 被静默跳过
+    const safeWildCfg = { ...customCfg, excludeVarKeys: ['*', '**', '***', '*.*', '**/*', '**.*', '/*', '/**'] };
+    const safeWildRes = mod.sanitizeVariableTree(mvuTree, safeWildCfg, { pathPrefix: 'mvu' });
+    assert.strictEqual(safeWildRes.data.stat_data.事件.主线.地点, '城外林间营地', '纯多星号通配不得误跳过整棵变量树');
+    const safeWildPatch = mod.applyAntiArchaic(
+      '<JSONPatch>[{"op":"replace","path":"/事件/主线/地点","value":"城外林缘营地"}]</JSONPatch>',
+      { ...safeWildCfg, protectCodeAndTags: true, sanitizeVariables: true }
+    );
+    assert.ok(safeWildPatch.text.includes('"城外林间营地"'), '纯多星号通配不得误跳过 JSONPatch');
+
+    // 7b. `**` 作为中间路径段（如 `群像助手.**.地点`）与 `mvu`/`msg`/`patch` 对称跨作用域、chat 隔离
+    const byDoubleStarRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: ['群像助手.**.地点'] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(byDoubleStarRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口');
+    assert.strictEqual(byDoubleStarRes.data.stat_data.事件.主线.地点, '城外林间营地');
+
+    // mvu.stat_data.* 同步保护 msg.stat_data.*；patch:/* 反向同步保护 mvu 与 msg
+    const mvuToMsgRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: [exactRule] }, { pathPrefix: 'msg' });
+    assert.strictEqual(mvuToMsgRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口', 'mvu.stat_data.* 应同步保护降级到 msg.stat_data.* 的变量');
+    assert.strictEqual(mvuToMsgRes.data.stat_data.事件.群像助手.活跃.林小雨.地点, '山林区-艾尔文海姆-林间之环-西口');
+
+    const patchRule = 'patch:/事件/群像助手/活跃/星野光/地点';
+    const patchToMvuRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: [patchRule] }, { pathPrefix: 'mvu' });
+    const patchToMsgRes = mod.sanitizeVariableTree(mvuTree, { ...customCfg, excludeVarKeys: [patchRule] }, { pathPrefix: 'msg' });
+    assert.strictEqual(patchToMvuRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口', 'patch:/* 应反向保护 mvu.stat_data.*');
+    assert.strictEqual(patchToMsgRes.data.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口', 'patch:/* 应反向保护 msg.stat_data.*');
+
+    // chat 作用域隔离：chat.事件.主线.地点 仅跳过 chat，绝不跳过 mvu、无前缀调用或 JSONPatch
+    const chatRuleCfg = { ...customCfg, excludeVarKeys: ['chat.事件.主线.地点'] };
+    const chatScopeRes = mod.sanitizeVariableTree({ 事件: { 主线: { 地点: '城外林缘营地' } } }, chatRuleCfg, { pathPrefix: 'chat' });
+    const noPrefixChatRes = mod.sanitizeVariableTree({ 事件: { 主线: { 地点: '城外林缘营地' } } }, chatRuleCfg);
+    const mvuScopeRes = mod.sanitizeVariableTree(mvuTree, chatRuleCfg, { pathPrefix: 'mvu' });
+    assert.strictEqual(chatScopeRes.data.事件.主线.地点, '城外林缘营地', 'chat.* 应正常跳过 chat 作用域');
+    assert.strictEqual(noPrefixChatRes.data.事件.主线.地点, '城外林间营地', 'chat.* 不应穿透无前缀调用');
+    assert.strictEqual(mvuScopeRes.data.stat_data.事件.主线.地点, '城外林间营地', 'chat.* 不应影响 mvu 作用域');
+
+    // 7c. RFC 6901 ~1/~0 与含 `/`、`.` 特殊键名精确匹配 + `sanitizeVariableTreeInPlace` 路径通配回归
+    const specialKeyTree = { stat_data: { 事件: { '地点/坐标': '林缘之环', 'Dr.Smith': '林缘医生', 简介: '林缘风吹' } } };
+    const specialKeyRes = mod.sanitizeVariableTree(specialKeyTree, { ...customCfg, excludeVarKeys: ['地点/坐标', 'Dr.Smith'] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(specialKeyRes.data.stat_data.事件['地点/坐标'], '林缘之环', '字面含 / 的单键应可被排除');
+    assert.strictEqual(specialKeyRes.data.stat_data.事件['Dr.Smith'], '林缘医生', '字面含 . 的单键应可被排除');
+    assert.strictEqual(specialKeyRes.data.stat_data.事件.简介, '林间风吹');
+
+    const escapedPatchMsg = '<JSONPatch>[{"op":"replace","path":"/事件/地点~1坐标","value":"林缘之环"},{"op":"replace","path":"/事件/列表/-","value":"林缘新增项"}]</JSONPatch>';
+    const escapedPatchRes = mod.applyAntiArchaic(escapedPatchMsg, {
+      ...customCfg,
+      protectCodeAndTags: true,
+      sanitizeVariables: true,
+      excludeVarKeys: ['地点/坐标', '事件.列表.*']
+    });
+    assert.ok(escapedPatchRes.text.includes('"林缘之环"'), 'JSONPatch ~1 转义键应被 地点/坐标 拦截');
+    assert.ok(escapedPatchRes.text.includes('"林缘新增项"'), 'JSONPatch /- 追加路径应被 事件.列表.* 拦截');
+
+    const inPlaceTree = JSON.parse(JSON.stringify(mvuTree));
+    const inPlaceRes = mod.sanitizeVariableTreeInPlace(inPlaceTree, { ...customCfg, excludeVarKeys: ['群像助手.*.地点', '事件.列表.0'] }, { pathPrefix: 'mvu' });
+    assert.strictEqual(inPlaceRes.changed, true);
+    assert.strictEqual(inPlaceTree.stat_data.事件.群像助手.活跃.星野光.地点, '山林区-艾尔文海姆-林缘之环-烁露林口道路口', '原地净化应遵守路径通配');
+    assert.deepStrictEqual(inPlaceTree.stat_data.事件.列表, ['林缘路口', '林间营火'], '原地净化应遵守数组下标排除');
+
+    // 8. <JSONPatch> 同步遵守 excludeVarKeys（单键 / 路径通配 / mvu.stat_data 跨作用域映射）及内置保护键
+    const patchMsg =
+      '正文：他穿过林缘。\n' +
+      '<UpdateVariable>\n' +
+      '<JSONPatch>\n' +
+      JSON.stringify([
+        { op: 'replace', path: '/事件/群像助手/活跃/星野光/地点', value: '山林区-艾尔文海姆-林缘之环-烁露林口道路口' },
+        { op: 'replace', path: '/事件/群像助手/活跃/星野光/简介', value: '星野光在林缘巡逻' },
+        { op: 'replace', path: '/事件/群像助手', value: { 活跃: { 林小雨: { 地点: '山林区-林缘之环', 简介: '林缘小径' } } } },
+        { op: 'replace', path: '/事件/主线/地点', value: '城外林缘营地' },
+        { op: 'replace', path: '/schema/desc', value: '林缘架构说明' },
+        { op: 'replace', path: '/$meta/title', value: '林缘元数据' },
+        { op: 'replace', path: '/VOID2', value: '林缘预设槽位' }
+      ], null, 2) +
+      '\n</JSONPatch>\n</UpdateVariable>';
+
+    const patchByKey = mod.applyAntiArchaic(patchMsg, {
+      ...customCfg,
+      protectCodeAndTags: true,
+      sanitizeVariables: true,
+      excludeVarKeys: ['地点']
+    });
+    assert.ok(patchByKey.text.startsWith('正文：他穿过林间。'), '正文不受 excludeVarKeys 影响，仍应正常替换');
+    assert.ok(patchByKey.text.includes('"山林区-艾尔文海姆-林缘之环-烁露林口道路口"'), 'JSONPatch 顶层单字符串 value 的排除键必须原样保留');
+    assert.ok(patchByKey.text.includes('"星野光在林间巡逻"'), 'JSONPatch 未排除字段应正常净化');
+    assert.ok(patchByKey.text.includes('"地点": "山林区-林缘之环"'), 'JSONPatch 嵌套对象 value 里的排除键也必须原样保留');
+    assert.ok(patchByKey.text.includes('"简介": "林间小径"'), 'JSONPatch 嵌套对象 value 里的非排除键应正常净化');
+    assert.ok(patchByKey.text.includes('"城外林缘营地"'), '单键排除 `地点` 应同时保护 /事件/主线/地点');
+    assert.ok(patchByKey.text.includes('"林缘架构说明"'), 'JSONPatch 必须遵守内置保护键 schema');
+    assert.ok(patchByKey.text.includes('"林缘元数据"'), 'JSONPatch 必须遵守内置保护键 $meta');
+    assert.ok(patchByKey.text.includes('"林缘预设槽位"'), 'JSONPatch 必须遵守内置保护键 VOID*');
+
+    // 路径通配 `群像助手.*.地点` 在 JSONPatch 中同时拦截直接路径与嵌套对象，并放行 `/事件/主线/地点`
+    const patchByPathWild = mod.applyAntiArchaic(patchMsg, {
+      ...customCfg,
+      protectCodeAndTags: true,
+      sanitizeVariables: true,
+      excludeVarKeys: ['群像助手.*.地点']
+    });
+    assert.ok(patchByPathWild.text.includes('"山林区-艾尔文海姆-林缘之环-烁露林口道路口"'), 'JSONPatch 应命中路径通配 群像助手.*.地点');
+    assert.ok(patchByPathWild.text.includes('"地点": "山林区-林缘之环"'), 'JSONPatch 嵌套对象应拼接 baseSegments 并命中 群像助手.*.地点');
+    assert.ok(patchByPathWild.text.includes('"城外林间营地"'), '不在群像助手下的 /事件/主线/地点 应正常净化');
+
+    // 带 `mvu.stat_data.` 前缀的完整路径规则也能跨作用域同步拦截 JSONPatch 的对应逻辑路径
+    const patchByMvuFull = mod.applyAntiArchaic(patchMsg, {
+      ...customCfg,
+      protectCodeAndTags: true,
+      sanitizeVariables: true,
+      excludeVarKeys: [exactRule]
+    });
+    assert.ok(patchByMvuFull.text.includes('"山林区-艾尔文海姆-林缘之环-烁露林口道路口"'), 'mvu.stat_data.* 路径规则应同步拦截对应的 JSONPatch 路径');
+    assert.ok(patchByMvuFull.text.includes('"地点": "山林区-林间之环"'), '未命中的林小雨地点应正常净化');
+  });
 }
 
 module.exports = registerTests;

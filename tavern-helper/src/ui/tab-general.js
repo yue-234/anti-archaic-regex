@@ -10,7 +10,8 @@ import {
   iterCustomRules
 } from '../config.js';
 import {
-  applyAntiArchaic
+  applyAntiArchaic,
+  extractVarLeafKey
 } from '../engine.js';
 import {
   formatPairsPreview
@@ -46,7 +47,7 @@ export function setupGeneralTab(ctx) {
   const renderExcludeChips = () => {
     const sum = overlay.querySelector('#aa-ex-summary');
     if (sum) {
-      sum.textContent = `高级排除项（排除块/标签 ${rt.config.excludeBlocks.length} · 排除变量名 ${rt.config.excludeVarKeys.length}）`;
+      sum.textContent = `高级排除项（排除块/标签 ${rt.config.excludeBlocks.length} · 排除变量 ${rt.config.excludeVarKeys.length}）`;
     }
     const bBox = overlay.querySelector('#aa-exblock-chips');
     if (bBox) {
@@ -64,7 +65,7 @@ export function setupGeneralTab(ctx) {
     const vBox = overlay.querySelector('#aa-exvar-chips');
     if (vBox) {
       if (rt.config.excludeVarKeys.length === 0) {
-        vBox.innerHTML = '<span class="aa-muted" style="font-size:11px;">暂无额外排除变量名（已默认关闭聊天级变量扫描并内置跳过 VOID*）</span>';
+        vBox.innerHTML = '<span class="aa-muted" style="font-size:11px;">暂无额外排除变量（支持键名如 地点、前缀如 sys_*、路径如 群像助手.*.地点；已内置跳过 VOID*）</span>';
       } else {
         vBox.innerHTML = rt.config.excludeVarKeys
           .map(
@@ -73,6 +74,36 @@ export function setupGeneralTab(ctx) {
           )
           .join('');
       }
+    }
+  };
+
+  const syncQuickExcludeVarButtons = (fallbackBtn = null) => {
+    const excludedSet = new Set(
+      rt.config.excludeVarKeys.map(x => String(x || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const seen = new Set();
+    const targets = [];
+    const nodes = overlay.querySelectorAll?.('[data-aa-action="quick-exclude-var"]') || [];
+    for (const node of nodes) {
+      if (node && !seen.has(node)) {
+        seen.add(node);
+        targets.push(node);
+      }
+    }
+    if (fallbackBtn && fallbackBtn.isConnected && !seen.has(fallbackBtn)) {
+      targets.push(fallbackBtn);
+    }
+    for (const b of targets) {
+      const k = String(b.getAttribute?.('data-aa-varkey') || '').trim();
+      if (!k) continue;
+      const excluded = excludedSet.has(k.toLowerCase());
+      const shortLeaf = k.length > 8 ? `${k.slice(0, 8)}…` : k;
+      b.textContent = excluded ? `已排除「${shortLeaf}」` : `+ 排除「${shortLeaf}」`;
+      if (excluded) b.classList.remove('primary');
+      else b.classList.add('primary');
+      b.title = excluded
+        ? `变量「${k}」已在排除列表中`
+        : `将变量键「${k}」加入排除变量项（后续跳过该字段的 MVU 变量与 JSONPatch 净化，不影响正文）`;
     }
   };
 
@@ -112,6 +143,7 @@ export function setupGeneralTab(ctx) {
     if (patrolEl) patrolEl.checked = Boolean(state.scannerSettings.autoPatrolEnabled);
     renderWhitelistChips();
     renderExcludeChips();
+    syncQuickExcludeVarButtons();
   };
 
   const readGeneralDraft = () => ({
@@ -170,12 +202,22 @@ export function setupGeneralTab(ctx) {
     if (!raw) return;
     const keys = raw.split(/[\r\n,，、]+/).map(s => s.trim()).filter(Boolean);
     if (keys.length === 0) return;
-    const res = mutateConfig(latest => ({
-      ...latest,
-      excludeVarKeys: Array.from(new Set([...latest.excludeVarKeys, ...keys]))
-    }));
+    const res = mutateConfig(latest => {
+      const seen = new Set(latest.excludeVarKeys.map(x => String(x || '').trim().toLowerCase()));
+      const next = [...latest.excludeVarKeys];
+      for (const k of keys) {
+        const lk = k.toLowerCase();
+        if (!seen.has(lk)) {
+          seen.add(lk);
+          next.push(k);
+        }
+      }
+      return { ...latest, excludeVarKeys: next };
+    });
     inp.value = '';
     renderExcludeChips();
+    renderHistory();
+    syncQuickExcludeVarButtons();
     if (res.saved) flashSaved();
   };
 
@@ -223,6 +265,14 @@ export function setupGeneralTab(ctx) {
         const fixBtn = !d.varPath && d.from
           ? `<button type="button" class="aa-btn sm primary" data-aa-action="fix-detail-item" data-aa-from="${escHtml(d.from)}" data-aa-to="${escHtml(d.to ?? '')}" data-aa-cb="${escHtml(d.contextBefore || '')}" data-aa-ca="${escHtml(d.contextAfter || '')}">误杀修补</button>`
           : '';
+        const varLeafKey = d.varPath ? extractVarLeafKey(d.varPath) : '';
+        const isVarExcluded = varLeafKey
+          ? rt.config.excludeVarKeys.some(x => String(x || '').trim().toLowerCase() === varLeafKey.toLowerCase())
+          : false;
+        const shortVarLeaf = varLeafKey.length > 8 ? `${varLeafKey.slice(0, 8)}…` : varLeafKey;
+        const excludeVarBtn = varLeafKey
+          ? `<button type="button" class="aa-btn sm${isVarExcluded ? '' : ' primary'}" data-aa-action="quick-exclude-var" data-aa-varkey="${escHtml(varLeafKey)}" title="${escHtml(isVarExcluded ? `变量「${varLeafKey}」已在排除列表中` : `将变量键「${varLeafKey}」加入排除变量项（后续跳过该字段的 MVU 变量与 JSONPatch 净化，不影响正文）`)}">${isVarExcluded ? `已排除「${escHtml(shortVarLeaf)}」` : `+ 排除「${escHtml(shortVarLeaf)}」`}</button>`
+          : '';
         return `
           <div class="aa-detail-row">
             <div style="flex:1;min-width:220px;">
@@ -236,6 +286,7 @@ export function setupGeneralTab(ctx) {
             </div>
             <div class="aa-row">
               ${fixBtn}
+              ${excludeVarBtn}
               <button type="button" class="aa-btn sm" data-aa-action="quick-whitelist" data-aa-word="${escHtml(d.from)}">+ 白名单</button>
               ${jumpBtn}
             </div>
@@ -411,6 +462,8 @@ export function setupGeneralTab(ctx) {
         excludeVarKeys: latest.excludeVarKeys.filter(x => x !== val)
       }));
       renderExcludeChips();
+      renderHistory();
+      syncQuickExcludeVarButtons();
       if (res.saved) flashSaved();
     },
     { armParentSelector: '.aa-chip', defaultTitle: '移除', armedTitle: '再次点击确认移除' }
@@ -506,6 +559,33 @@ export function setupGeneralTab(ctx) {
   const mid = Number(btn.getAttribute('data-aa-mid'));
   state.expandedLogMessageId = state.expandedLogMessageId === mid ? null : mid;
   renderHistory();
+  return;
+    },
+    'quick-exclude-var': async (btn, ev) => {
+  const varKey = String(btn.getAttribute('data-aa-varkey') || '').trim();
+  if (!varKey) return;
+  const exists = rt.config.excludeVarKeys.some(x => String(x || '').trim().toLowerCase() === varKey.toLowerCase());
+  if (exists) {
+    showActionFeedback('info', `变量「${varKey}」已在排除列表中（如需恢复本轮变量，可点「撤回上次替换」）。`);
+    return;
+  }
+  const res = mutateConfig(latest => ({
+    ...latest,
+    excludeVarKeys: latest.excludeVarKeys.some(x => String(x || '').trim().toLowerCase() === varKey.toLowerCase())
+      ? latest.excludeVarKeys
+      : [...latest.excludeVarKeys, varKey]
+  }));
+  syncGeneralInputs();
+  renderHistory();
+  syncQuickExcludeVarButtons(btn);
+  if (res.saved) {
+    flashSaved();
+    showActionFeedback(
+      'ok',
+      `已将变量「${varKey}」加入排除项，后续净化变量与 JSONPatch 将跳过该字段（不影响正文）；如需还原刚才的变量改动，请点「撤回上次替换」。`
+    );
+    notify('success', `已将变量「${varKey}」加入排除项（可在高级排除项中改写为路径如 群像助手.*.${varKey}）`);
+  }
   return;
     },
     'quick-whitelist': async (btn, ev) => {

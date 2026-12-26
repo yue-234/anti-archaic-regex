@@ -106,9 +106,9 @@ ${scopedCss}
                 </div>
                 <div>
                   <div class="aa-row" style="justify-content:space-between;margin-bottom:5px;">
-                    <span class="aa-muted" style="font-size:11.5px;color:#cbd5e1;"><b>排除变量名</b>（净化变量时跳过指定键名或前缀如 <code>prompt</code>、<code>sys_*</code>；已内置跳过 <code>VOID*</code>）</span>
+                    <span class="aa-muted" style="font-size:11.5px;color:#cbd5e1;"><b>排除变量名 / 路径</b>（支持键名如 <code>地点</code>、通配如 <code>sys_*</code>、路径如 <code>群像助手.*.地点</code>，同步保护 MVU 与 <code>&lt;JSONPatch&gt;</code>；已内置跳过 <code>VOID*</code>）</span>
                     <div class="aa-row" style="gap:6px;">
-                      <input id="aa-exvar-input" class="aa-input" style="width:190px;padding:3px 8px;font-size:11.5px;" type="text" placeholder="变量名或前缀* 回车..." />
+                      <input id="aa-exvar-input" class="aa-input" style="width:210px;padding:3px 8px;font-size:11.5px;" type="text" placeholder="键名或路径如 地点 / 群像助手.*.地点" />
                       <button type="button" class="aa-btn sm" data-aa-action="add-exvar-chip">添加</button>
                     </div>
                   </div>

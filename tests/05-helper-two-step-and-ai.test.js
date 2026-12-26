@@ -481,6 +481,70 @@ function registerTests(test) {
       assert.strictEqual(confirmBtn.classList.contains('danger'), false);
       await clickEl(confirmBtn);
       assert.deepStrictEqual(uiRt.getConfig().whitelist, ['全新覆盖词', '合并新增词'], '合并模式保持一次点击即可生效');
+
+      // (d) 变量替换明细快捷按钮：+ 排除「地点」一键加入 excludeVarKeys、多行同键同步与删芯片回弹、不污染白名单
+      uiRt.setConfig({
+        sanitizeVariables: true,
+        excludeVarKeys: [],
+        whitelist: ['全新覆盖词'],
+        customEnabled: true,
+        customRules: [{ id: 'r_ui_ly', name: '林缘→林间', find: '林缘', replace: '林间', isRegex: false, enabled: true }]
+      });
+      getOrMakeById('#aa-sanitize-vars').checked = true;
+      getOrMakeById('#aa-test-input').value =
+        '<UpdateVariable><JSONPatch>[{"op":"replace","path":"/事件/群像助手/活跃/星野光/地点/0","value":"山林区-艾尔文海姆-林缘之环"},{"op":"replace","path":"/事件/地点~1坐标","value":"林缘坐标"},{"op":"replace","path":"/事件/地点\\"A&<B>","value":"林缘特殊"}]</JSONPatch></UpdateVariable>';
+      const testBtn = createMockEl('button', { attrs: { 'data-aa-action': 'test' } });
+      await clickEl(testBtn);
+      const testOut = getOrMakeById('#aa-test-output');
+      assert.ok(
+        testOut.innerHTML.includes('data-aa-action="quick-exclude-var" data-aa-varkey="地点"'),
+        '变量替换明细应自动剥离数组下标并渲染 + 排除「地点」快捷按钮'
+      );
+      assert.ok(
+        testOut.innerHTML.includes('data-aa-action="quick-exclude-var" data-aa-varkey="地点/坐标"'),
+        'JSONPatch 中 ~1 转义键名应解码后写入 data-aa-varkey'
+      );
+      assert.ok(
+        testOut.innerHTML.includes('data-aa-varkey="地点&quot;A&amp;&lt;B&gt;"'),
+        '含特殊字符的变量键名写入 data-aa-varkey 时必须严格 HTML 转义'
+      );
+      const quickExVarBtn1 = createMockEl('button', {
+        classes: ['aa-btn', 'sm', 'primary'],
+        attrs: { 'data-aa-action': 'quick-exclude-var', 'data-aa-varkey': '地点' }
+      });
+      const quickExVarBtn2 = createMockEl('button', {
+        classes: ['aa-btn', 'sm', 'primary'],
+        attrs: { 'data-aa-action': 'quick-exclude-var', 'data-aa-varkey': '地点' }
+      });
+      quickExVarBtn1.isConnected = true;
+      quickExVarBtn2.isConnected = true;
+      const prevQsa = overlayRef.querySelectorAll;
+      overlayRef.querySelectorAll = sel =>
+        sel === '[data-aa-action="quick-exclude-var"]' ? [quickExVarBtn1, quickExVarBtn2] : prevQsa(sel);
+      try {
+        await clickEl(quickExVarBtn1);
+        assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, ['地点'], '点击快捷按钮应直接将变量键加入 excludeVarKeys');
+        assert.deepStrictEqual(uiRt.getConfig().whitelist, ['全新覆盖词'], '快捷排除变量绝不得污染正文白名单');
+        assert.strictEqual(quickExVarBtn1.textContent, '已排除「地点」', '点击后当前按钮应即时切换为已排除状态');
+        assert.strictEqual(quickExVarBtn2.textContent, '已排除「地点」', '试跑区同叶键的其余按钮也应同步切换为已排除状态');
+        assert.strictEqual(quickExVarBtn1.classList.contains('primary'), false);
+        assert.strictEqual(quickExVarBtn2.classList.contains('primary'), false);
+        // 再次点击同一按钮应幂等去重
+        await clickEl(quickExVarBtn1);
+        assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, ['地点'], '重复点击快捷排除按钮不得重复写入');
+
+        // 在高级排除项二次点击删除芯片后，明细快捷按钮应同步回弹为蓝色「+ 排除「地点」」
+        const exVarDelBtn = exVarBox.children[0].children[0];
+        await clickEl(exVarDelBtn);
+        assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, ['地点'], '删除芯片首次点击不得立即删除');
+        await clickEl(exVarDelBtn);
+        assert.deepStrictEqual(uiRt.getConfig().excludeVarKeys, [], '删除芯片二次点击后应清空排除变量');
+        assert.strictEqual(quickExVarBtn1.textContent, '+ 排除「地点」', '删除芯片后快捷排除按钮应回弹为可排除态');
+        assert.strictEqual(quickExVarBtn2.textContent, '+ 排除「地点」', '删除芯片后其余同键按钮也应同步回弹');
+        assert.strictEqual(quickExVarBtn1.classList.contains('primary'), true);
+      } finally {
+        overlayRef.querySelectorAll = prevQsa;
+      }
     } finally {
       if (uiRt) uiRt.destroy();
       if (prevDocument === undefined) delete globalThis.document;

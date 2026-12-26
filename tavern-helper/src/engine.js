@@ -315,35 +315,229 @@ export function hitMapToArray(hitMap) {
   return [...hitMap.entries()].map(([name, count]) => ({ name, count }));
 }
 
-function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace = false, pathPrefix = '', skipKeys } = {}) {
+const VAR_SCOPE_ROOTS = new Set(['mvu', 'msg', 'chat', 'patch']);
+const VAR_META_SEGMENTS = new Set(['mvu', 'msg', 'chat', 'patch', 'stat_data', 'display_data', 'delta_data']);
+
+function decodeJsonPointerSegment(seg) {
+  return String(seg || '').replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+function parseJsonPointerSegments(pointer) {
+  if (typeof pointer !== 'string' || !pointer) return [];
+  const raw = pointer.startsWith('/') ? pointer.slice(1) : pointer;
+  if (!raw) return [];
+  return raw.split('/').map(decodeJsonPointerSegment).filter(s => s.length > 0);
+}
+
+function splitVarPathSegments(rawPath) {
+  let s = String(rawPath || '').trim();
+  if (!s) return [];
+  const out = [];
+  const isPatch = /^patch:/i.test(s);
+  if (isPatch) {
+    out.push('patch');
+    s = s.slice(6);
+  }
+  s = s.replace(/\(json\)/gi, '');
+  s = s.replace(/\[([^\]]+)\]/g, '.$1');
+  const parts = s.split(/[./]+/);
+  for (let i = 0; i < parts.length; i++) {
+    let seg = parts[i].trim();
+    if (!seg) continue;
+    if (isPatch) seg = decodeJsonPointerSegment(seg);
+    if (out.length === 0) {
+      seg = seg.replace(/^(mvu|msg|chat)#\d+$/i, '$1');
+    }
+    out.push(seg);
+  }
+  return out;
+}
+
+/**
+ * 从展示用的变量路径（如 `mvu.stat_data.事件.群像助手.活跃.星野光.地点`、`patch:/事件/地点`、`mvu.stat_data.列表[0]`）
+ * 提取最有意义的末级业务键名，用于快捷排除按钮。
+ */
+export function extractVarLeafKey(varPath) {
+  const segs = splitVarPathSegments(varPath);
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const seg = segs[i];
+    if (!seg) continue;
+    if (/^\d+$/.test(seg) || seg === '-') continue;
+    if (VAR_META_SEGMENTS.has(seg.toLowerCase())) continue;
+    return seg;
+  }
+  return '';
+}
+
+function matchGlobSegment(pattern, text) {
+  if (pattern === '*') return true;
+  if (!pattern.includes('*')) return pattern === text;
+  let pi = 0;
+  let ti = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (ti < text.length) {
+    if (pi < pattern.length && pattern[pi] === text[ti]) {
+      pi++;
+      ti++;
+    } else if (pi < pattern.length && pattern[pi] === '*') {
+      starIdx = pi;
+      matchIdx = ti;
+      pi++;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx++;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === '*') pi++;
+  return pi === pattern.length;
+}
+
+// 线性状态集推进：检查 ruleSegs 能否从 targetSegs[startIdx..] 完整消费并停在某个段边界（单段 '*' 匹配 >=1 个连续段）
+function matchRuleFrom(ruleSegs, targetSegs, startIdx) {
+  let positions = new Set([startIdx]);
+  for (let r = 0; r < ruleSegs.length; r++) {
+    const pat = ruleSegs[r];
+    const nextPos = new Set();
+    if (pat === '*') {
+      let minStart = Infinity;
+      for (const p of positions) {
+        if (p < minStart) minStart = p;
+      }
+      if (minStart === Infinity) return false;
+      for (let k = minStart + 1; k <= targetSegs.length; k++) {
+        nextPos.add(k);
+      }
+    } else {
+      for (const p of positions) {
+        if (p < targetSegs.length && matchGlobSegment(pat, targetSegs[p])) {
+          nextPos.add(p + 1);
+        }
+      }
+    }
+    if (nextPos.size === 0) return false;
+    positions = nextPos;
+  }
+  return positions.size > 0;
+}
+
+function createVarSkipMatcher(protectedKeys, excludeVarKeys) {
+  const userExcludeVarExact = new Set();
+  const userExcludeVarGlobs = [];
+  const userExcludePathRules = [];
+
+  for (const rawKey of excludeVarKeys || []) {
+    const trimmed = String(rawKey || '').trim();
+    if (!trimmed) continue;
+    const isPathRule = /[./]/.test(trimmed) || /^patch:/i.test(trimmed);
+    if (!isPathRule) {
+      const lower = trimmed.toLowerCase();
+      if (/^\*+$/.test(lower)) continue;
+      if (lower.includes('*')) {
+        userExcludeVarGlobs.push(lower.replace(/\*+/g, '*'));
+      } else {
+        userExcludeVarExact.add(lower);
+      }
+      continue;
+    }
+
+    const segs = splitVarPathSegments(trimmed).map(s => s.toLowerCase().replace(/\*+/g, '*'));
+    if (segs.length === 0 || segs.every(s => s === '*')) continue;
+
+    const anchored = VAR_SCOPE_ROOTS.has(segs[0]);
+    // 兼容字面含 '.' 或 '/' 的单段键名（如 Dr.Smith、地点/坐标），同时保留路径规则能力
+    if (!anchored && !trimmed.includes('*')) {
+      userExcludeVarExact.add(trimmed.toLowerCase());
+    }
+    const altSegsList = [];
+    let unanchoredFallback = null;
+    if (anchored) {
+      if ((segs[0] === 'mvu' || segs[0] === 'msg') && segs[1] === 'stat_data' && segs.length > 2) {
+        const peerScope = segs[0] === 'mvu' ? 'msg' : 'mvu';
+        altSegsList.push([peerScope, 'stat_data', ...segs.slice(2)]);
+        altSegsList.push(['patch', ...segs.slice(2)]);
+      } else if (segs[0] === 'patch' && segs.length > 1) {
+        altSegsList.push(['mvu', 'stat_data', ...segs.slice(1)]);
+        altSegsList.push(['msg', 'stat_data', ...segs.slice(1)]);
+      }
+      if (segs[0] !== 'chat' && segs.length > 1) {
+        unanchoredFallback = segs.slice(1);
+      }
+    }
+    userExcludePathRules.push({ segs, anchored, altSegsList, unanchoredFallback });
+  }
+
+  const isSkippedKey = key => {
+    const k = String(key ?? '');
+    if (!k) return false;
+    if (protectedKeys.has(k) || k.startsWith('__')) return true;
+    // 默认保护常见预设宏隐藏变量槽位（如 chat.VOID / VOID1 / VOID2），避免洗坏预设提示词
+    if (/^VOID\d*$/i.test(k)) return true;
+    const lower = k.toLowerCase();
+    if (userExcludeVarExact.has(lower)) return true;
+    for (const pat of userExcludeVarGlobs) {
+      if (matchGlobSegment(pat, lower)) return true;
+    }
+    return false;
+  };
+
+  const isSkippedPath = segs => {
+    if (userExcludePathRules.length === 0 || !Array.isArray(segs) || segs.length === 0) return false;
+    const targetLower = segs.map(s => String(s ?? '').toLowerCase());
+    const hasScope = VAR_SCOPE_ROOTS.has(targetLower[0]);
+    const logicalStart = hasScope ? 1 : 0;
+
+    for (const rule of userExcludePathRules) {
+      if (rule.anchored) {
+        if (hasScope) {
+          if (matchRuleFrom(rule.segs, targetLower, 0)) return true;
+          for (const alt of rule.altSegsList) {
+            if (matchRuleFrom(alt, targetLower, 0)) return true;
+          }
+        } else if (rule.unanchoredFallback && matchRuleFrom(rule.unanchoredFallback, targetLower, 0)) {
+          return true;
+        }
+      } else {
+        for (let start = logicalStart; start < targetLower.length; start++) {
+          if (matchRuleFrom(rule.segs, targetLower, start)) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const shouldSkipEntry = (key, nextSegs) => isSkippedKey(key) || isSkippedPath(nextSegs);
+
+  const shouldSkipFullPath = (fullSegs, checkSegmentKeysFrom = 0) => {
+    if (!Array.isArray(fullSegs) || fullSegs.length === 0) return false;
+    for (let i = checkSegmentKeysFrom; i < fullSegs.length; i++) {
+      if (isSkippedKey(fullSegs[i])) return true;
+    }
+    return isSkippedPath(fullSegs);
+  };
+
+  return {
+    isSkippedKey,
+    isSkippedPath,
+    shouldSkipEntry,
+    shouldSkipFullPath
+  };
+}
+
+function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace = false, pathPrefix = '', skipKeys, baseSegments } = {}) {
   const config = normalizeConfig(userConfig);
   if (!config.enabled || input === null || input === undefined) {
     return { data: input, changed: false, hitCount: 0, hits: [], details: [] };
   }
 
   const protectedKeys = skipKeys instanceof Set ? skipKeys : DEFAULT_PROTECTED_VAR_KEYS;
-  const userExcludeVarExact = new Set();
-  const userExcludeVarPrefixes = [];
-  for (const rawKey of config.excludeVarKeys || []) {
-    const norm = String(rawKey || '').trim().toLowerCase();
-    if (!norm) continue;
-    if (norm.endsWith('*') && norm.length > 1) {
-      userExcludeVarPrefixes.push(norm.slice(0, -1));
-    } else {
-      userExcludeVarExact.add(norm);
-    }
-  }
-  const isSkippedVarKey = key => {
-    if (protectedKeys.has(key) || key.startsWith('__')) return true;
-    // 默认保护常见预设宏隐藏变量槽位（如 chat.VOID / VOID1 / VOID2），避免洗坏预设提示词
-    if (/^VOID\d*$/i.test(key)) return true;
-    const lower = key.toLowerCase();
-    if (userExcludeVarExact.has(lower)) return true;
-    for (const p of userExcludeVarPrefixes) {
-      if (lower.startsWith(p)) return true;
-    }
-    return false;
-  };
+  const skipMatcher = createVarSkipMatcher(protectedKeys, config.excludeVarKeys);
+  const rootSegs = Array.isArray(baseSegments)
+    ? [...baseSegments]
+    : splitVarPathSegments(pathPrefix);
   const textConfig = { ...config, enabled: true, sanitizeVariables: false };
   const hitMap = new Map();
   const details = [];
@@ -353,7 +547,7 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
   const visitedInPlace = new WeakSet();
   const clonedMap = new WeakMap();
 
-  const walk = (node, curPath, depth, localInPlace) => {
+  const walk = (node, curPath, curSegs, depth, localInPlace) => {
     if (depth > 32) return node;
     if (typeof node === 'string') {
       if (shouldSkipVariableString(node)) return node;
@@ -364,7 +558,7 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
           if (isPlainObjectOrArray(parsedJson)) {
             const beforeHits = hitCount;
             const jsonPath = curPath ? `${curPath}(json)` : '(json)';
-            const nextParsed = walk(parsedJson, jsonPath, depth + 1, false);
+            const nextParsed = walk(parsedJson, jsonPath, curSegs, depth + 1, false);
             if (hitCount > beforeHits) {
               const lead = /^\s*/.exec(node)[0];
               const trail = /\s*$/.exec(node)[0];
@@ -404,7 +598,9 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
       if (Array.isArray(node)) {
         if (localInPlace) {
           for (let i = 0; i < node.length; i++) {
-            const nextVal = walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1, localInPlace);
+            const nextSegs = [...curSegs, String(i)];
+            if (skipMatcher.isSkippedPath(nextSegs)) continue;
+            const nextVal = walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, nextSegs, depth + 1, localInPlace);
             if (nextVal !== node[i]) node[i] = nextVal;
           }
           return node;
@@ -412,7 +608,12 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
         const outArr = [];
         clonedMap.set(node, outArr);
         for (let i = 0; i < node.length; i++) {
-          outArr.push(walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, depth + 1, localInPlace));
+          const nextSegs = [...curSegs, String(i)];
+          if (skipMatcher.isSkippedPath(nextSegs)) {
+            outArr.push(node[i]);
+            continue;
+          }
+          outArr.push(walk(node[i], curPath ? `${curPath}[${i}]` : `[${i}]`, nextSegs, depth + 1, localInPlace));
         }
         return outArr;
       }
@@ -421,13 +622,14 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
       const out = localInPlace ? node : {};
       if (!localInPlace) clonedMap.set(node, out);
       for (const k of keys) {
-        if (isSkippedVarKey(k)) {
+        const nextSegs = [...curSegs, k];
+        if (skipMatcher.shouldSkipEntry(k, nextSegs)) {
           if (!localInPlace) out[k] = node[k];
           continue;
         }
         const nextPath = curPath ? `${curPath}.${k}` : k;
         const prevVal = node[k];
-        const nextVal = walk(prevVal, nextPath, depth + 1, localInPlace);
+        const nextVal = walk(prevVal, nextPath, nextSegs, depth + 1, localInPlace);
         if (localInPlace) {
           if (nextVal !== prevVal) out[k] = nextVal;
         } else {
@@ -440,7 +642,7 @@ function runVariableTreeSanitizer(input, userConfig = DEFAULT_CONFIG, { inPlace 
     }
   };
 
-  const data = walk(input, pathPrefix, 0, inPlace);
+  const data = walk(input, pathPrefix, rootSegs, 0, inPlace);
   return {
     data,
     changed,
@@ -476,6 +678,7 @@ export function sanitizeJsonPatchBlocksInMessage(text, userConfig = DEFAULT_CONF
     return { text, changed: false, hitCount: 0, hits: [], details: [] };
   }
 
+  const skipMatcher = createVarSkipMatcher(DEFAULT_PROTECTED_VAR_KEYS, config.excludeVarKeys);
   const hitMap = new Map();
   const details = [];
   let hitCount = 0;
@@ -512,8 +715,19 @@ export function sanitizeJsonPatchBlocksInMessage(text, userConfig = DEFAULT_CONF
       if (!opItem || typeof opItem !== 'object' || Array.isArray(opItem)) return opItem;
       if (String(opItem.op || '').toLowerCase() === 'test') return opItem;
       if (!Object.prototype.hasOwnProperty.call(opItem, 'value')) return opItem;
+      const patchSegs = typeof opItem.path === 'string' && opItem.path
+        ? parseJsonPointerSegments(opItem.path)
+        : [];
+      const fullPatchSegs = ['patch', ...patchSegs];
+      if (patchSegs.length > 0 && skipMatcher.shouldSkipFullPath(fullPatchSegs, 1)) {
+        return opItem;
+      }
       const pathLabel = typeof opItem.path === 'string' && opItem.path ? `patch:${opItem.path}` : `patch[${idx}]`;
-      const valRes = sanitizeVariableTree(opItem.value, { ...config, enabled: true }, { pathPrefix: pathLabel });
+      const valRes = sanitizeVariableTree(
+        opItem.value,
+        { ...config, enabled: true },
+        { pathPrefix: pathLabel, baseSegments: fullPatchSegs }
+      );
       if (!valRes.changed) return opItem;
       arrayChanged = true;
       hitCount += valRes.hitCount;
