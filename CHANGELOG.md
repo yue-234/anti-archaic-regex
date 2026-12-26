@@ -13,6 +13,12 @@
 
 ## [Unreleased]
 
+---
+
+## [v1.3.6] - 2026-12-26
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；升级 AI 调教默认扫描提示词为高召回严格版（放开行动选项扫描、扩充 6 类词锚点与跨词粘连自检），修复 2 字古风专词被强制锁死窄环视导致漏替换的问题，新增淡橙 `2字整词` UI 提醒徽章，并清理后台巡检开启提示中的废弃文案。
+
 ### AI 调教扫描提示词升级（高召回严格版）与 2 字专词默认整词修复
 - **修复 2 字古风专词被强制锁死双边环视导致同楼选项卡/跨句漏替换的问题**（[tavern-helper/src/ai-scanner.js](tavern-helper/src/ai-scanner.js)）：
   - `buildAiScanRuleOptions` 取消此前对 `word.length <= 2` 一刀切强制 `preferNarrowFirst` 的覆盖，改为尊重 AI 明确返回的 `narrow: false`（如 `货郎`/`伍长`/`铁匣`/`皮袄`/`大牢` 等明确 2 字古风专词默认优先全局整词，通杀正文、`<summary>`、`<options>` 及后续新楼层，同时下拉与隔离区仍保留窄环视切换）；1 字词、空删、AI 标 `narrow: true` 及省略 `narrow` 字段的 2 字词继续安全默认走窄环视；在「AI 调教」与「待审隔离区」中对 2 字整词候选统一标注淡橙 **`2字整词`** 提醒徽章（无隐形黑名单，透明防跨词粘连），并同步补齐 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 与 [tests/06-helper-dev4-and-schemes.test.js](tests/06-helper-dev4-and-schemes.test.js) 回归断言。
