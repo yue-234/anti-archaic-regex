@@ -13,13 +13,19 @@
 
 ## [Unreleased]
 
+---
+
+## [v1.3.5] - 2026-12-26
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；修复 `<JSONPatch>` 绕过变量排除与内置保护键的问题，升级 `excludeVarKeys` 支持路径通配与跨作用域对齐，本轮替换明细新增一键「+ 排除「变量键」」快捷按钮，并将酒馆助手源码与测试套件完成 `esbuild` 模块化拆分。
+
 ### 变量净化误杀防护与 `<JSONPatch>` 排除路径修复
 - **修复 `<JSONPatch>` 净化绕过排除变量名与内置保护键的缺陷**（[tavern-helper/src/engine.js](tavern-helper/src/engine.js)）：
   - `sanitizeJsonPatchBlocksInMessage` 在清洗每条 `opItem.value` 前先解析 RFC 6901 `opItem.path`，统一经由变量跳过判定器校验 `excludeVarKeys` 与内置保护键（`schema`、`$meta`、`VOID*` 等），并向嵌套对象/数组透传 `baseSegments`，消除此前纯字符串 `value` 绕过排除列表导致地址/地点等变量被误杀的问题。
 - **升级 `excludeVarKeys` 支持路径通配与跨作用域对齐**（[tavern-helper/src/engine.js](tavern-helper/src/engine.js)）：
-  - 在 100% 兼容旧版单键与前缀通配的基础上，新增前后/多段通配（如 `*地点`）及路径级规则（支持 `.` / `/` 分隔与 `*` 跨层通配，如 `群像助手.*.地点`、`事件/群像助手/*`）；`mvu.stat_data.*` 与 `patch:/*` 自动跨作用域对齐，确保 MVU 变量树与正文 `<JSONPatch>` 同步受保护，且拦截纯 `*`/`*.*` 误配。
+  - 在 100% 兼容旧版单键与前缀通配的基础上，新增前后/多段通配（如 `*地点`）及路径级规则（支持 `.` / `/` 分隔与 `*` / `**` 跨层通配，如 `群像助手.*.地点`、`事件/群像助手/*`）；`mvu.stat_data.*`、`msg.stat_data.*` 与 `patch:/*` 自动对称跨作用域对齐，`chat.*` 严格隔离，兼容字面含 `.`/`/` 及 RFC 6901 `~1` 转义键名，且拦截纯 `*`/`**`/`**/*` 误配。
 - **本轮替换明细新增一键「+ 排除「变量键」」快捷按钮**（[tavern-helper/src/ui/tab-general.js](tavern-helper/src/ui/tab-general.js)、[tavern-helper/src/ui/panel-template.js](tavern-helper/src/ui/panel-template.js)）：
-  - 针对带 `varPath` 的变量替换记录自动剥离数组下标与 `(json)` 标记提取末级键名（如 `地点`），点击即可直接加入「排除变量名 / 路径」而不污染正文全局白名单；同步补充 [tests/03-helper-mvu-variables.test.js](tests/03-helper-mvu-variables.test.js) 与 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归单测。
+  - 针对带 `varPath` 的变量替换记录自动剥离数组下标与 `(json)` 标记提取末级键名（如 `地点`），点击即可直接加入「排除变量名 / 路径」而不污染正文全局白名单，且与高级排除项增删芯片及试跑区同键按钮实时同步；同步补充 [tests/03-helper-mvu-variables.test.js](tests/03-helper-mvu-variables.test.js) 与 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归单测。
 
 ### 源码模块化重构与测试分片（零功能变更、产物与导出 100% 兼容）
 - **酒馆助手源码由 1.3 万行单文件拆分为模块化架构**（`tavern-helper/src/` + [build-tavern-helper.js](build-tavern-helper.js) + [package.json](package.json)）：
