@@ -108,9 +108,12 @@ export function setupAiTab(ctx) {
           : item.batchConflict
             ? 'aa-scan-card is-warn'
             : 'aa-scan-card';
+        const isTwoCharWhole = !item.isRegex && String(item.sourceWord || item.find || '').length === 2;
         const modeBadge = item.isRegex
           ? `<span class="aa-badge" data-aa-scan-mode-tag="${idx}">正则</span>`
-          : `<span class="aa-badge ok" data-aa-scan-mode-tag="${idx}">字面</span>`;
+          : isTwoCharWhole
+            ? `<span class="aa-badge warn" data-aa-scan-mode-tag="${idx}" title="2 字整词将全局替换，入库前请确认不易与其他字粘连误杀（如「在下→在下雨」），拿不准请在下方切换为窄环视">2字整词</span>`
+            : `<span class="aa-badge ok" data-aa-scan-mode-tag="${idx}">字面</span>`;
         const badges = [
           modeBadge,
           `<span class="aa-badge" data-aa-scan-occ="${idx}">命中 ${item.occurrences} 处</span>`
@@ -469,8 +472,12 @@ export function setupAiTab(ctx) {
       item.occurrences = countRuleMatchesInText(cleaned, item.find, item.isRegex);
       const modeTag = overlay.querySelector(`[data-aa-scan-mode-tag="${idx}"]`);
       if (modeTag) {
-        modeTag.textContent = item.isRegex ? '正则' : '字面';
-        modeTag.className = item.isRegex ? 'aa-badge' : 'aa-badge ok';
+        const isTwoCharWhole = !item.isRegex && String(item.find || '').length === 2;
+        modeTag.textContent = item.isRegex ? '正则' : isTwoCharWhole ? '2字整词' : '字面';
+        modeTag.className = item.isRegex ? 'aa-badge' : isTwoCharWhole ? 'aa-badge warn' : 'aa-badge ok';
+        modeTag.title = isTwoCharWhole
+          ? '2 字整词将全局替换，入库前请确认不易与其他字粘连误杀（如「在下→在下雨」），拿不准请在下方切换为窄环视'
+          : '';
       }
       const occEl = overlay.querySelector(`[data-aa-scan-occ="${idx}"]`);
       if (occEl) occEl.textContent = `命中 ${item.occurrences} 处`;

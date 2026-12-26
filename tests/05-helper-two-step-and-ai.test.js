@@ -1095,6 +1095,7 @@ function registerTests(test) {
       await clickAction('ai-scan-parse-manual');
       const manualHtml = getById('#aa-scan-results').innerHTML;
       assert.strictEqual(manualHtml.includes('微沉'), true);
+      assert.strictEqual(manualHtml.includes('2字整词'), true, '2 字整词候选应渲染淡橙「2字整词」提醒徽章便于人工一眼复核防跨词粘连');
       assert.strictEqual(manualHtml.includes('<img onerror='), false, '候选卡片渲染必须严格转义 HTML 防 XSS');
       assert.strictEqual(manualHtml.includes('&lt;img onerror='), true);
 

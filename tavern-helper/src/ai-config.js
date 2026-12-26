@@ -65,7 +65,7 @@ const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
     role: 'system',
     enabled: true,
     content: [
-      '仅输出纯 JSON 数组，无任何解释文字（reason 限 8~20 字；单字词或易与现代常见词粘连歧义的 2 字词设 narrow:true，明确的中式古旧专词/称谓/官制/器物/成语哪怕只有 2 字也设 narrow:false 以便整词通杀）：',
+      '仅输出纯 JSON 数组，无任何解释文字（reason 限 8~20 字；narrow 安全自检：标 narrow:false 前必测前后加常见字是否会粘出新词或存在现代常见义——凡有粘连/双义风险的 1~2 字词如「在下→在下雨/下面」「小生→小学生」「来人→未来人」「内人→室内人」「足下→立足下」「道长→街道长」「便是→方便是」「大人/小人」必须设 narrow:true；仅确认全局裸换绝无误杀的专词/称谓/器物/成语如「货郎/伍长/铁匣/皮袄/大牢/鸿门宴」才设 narrow:false）：',
       '示例（西幻含多类出戏词）：',
       '输入：那行脚商紧了紧长衫，求他过目并画押，免得被都头关进天牢，两人像演了场鸿门宴，他只踱步盯着檀木匣。',
       '输出：[{"word":"行脚商","replace":"商贩","context":"那行脚商紧了紧长衫","narrow":false,"reason":"中式旧商贩称谓出戏"},{"word":"长衫","replace":"长衣","context":"紧了紧长衫，求他","narrow":false,"reason":"中式传统服饰词出戏"},{"word":"画押","replace":"签字","context":"求他过目并画押","narrow":false,"reason":"中式旧契约用语"},{"word":"都头","replace":"队长","context":"免得被都头关进天牢","narrow":false,"reason":"中式古代军职出戏"},{"word":"天牢","replace":"地牢","context":"都头关进天牢，两人","narrow":false,"reason":"中式古代牢狱词"},{"word":"鸿门宴","replace":"陷阱局","context":"像演了场鸿门宴，他","narrow":false,"reason":"中国历史典故严重穿帮"},{"word":"踱步","replace":"走动","context":"他只踱步盯着檀木匣","narrow":false,"reason":"偏古风动作词换白话"},{"word":"木匣","replace":"木盒","context":"盯着檀木匣","narrow":true,"reason":"中式器物词换通用词"}]'

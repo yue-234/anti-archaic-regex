@@ -471,6 +471,7 @@ export function setupCustomTab(ctx) {
                     <b style="font-size:13px;color:#fef3c7;">${escHtml(it.sourceWord)} → ${escHtml(repDisp)}</b>
                     <span class="aa-badge warn">暂未启用</span>
                     <button type="button" class="aa-q-mode-pill ${it.isRegex ? '' : 'is-whole'}" data-aa-action="quarantine-toggle-mode" data-aa-qid="${escHtml(it.id)}" ${toggleable ? '' : 'disabled'} title="${escHtml(modeTitle)}">${modeLabel}${toggleable ? ' ⇄' : ''}</button>
+                    ${!it.isRegex && String(it.sourceWord || '').length === 2 ? '<span class="aa-badge warn" title="2 字整词将全局替换，转正前请确认不易与其他字粘连误杀，拿不准可点左侧切回窄环视">2字整词</span>' : ''}
                     ${it.n > 1 ? `<span class="aa-badge">×${it.n}</span>` : ''}
                     <code style="font-size:11px;color:#cbd5e1;opacity:0.85;">${escHtml(it.find)}</code>
                   </div>
