@@ -721,10 +721,25 @@ function registerTests(test) {
     assert.strictEqual(guiCand.replace, '回来');
     assert.strictEqual(guiCand.options.some(o => o.id === 'direct-word'), false, '单字选项中绝不能出现裸单字全局替换');
 
+    const zhouziCand = parsedCand.candidates.find(c => c.sourceWord === '舟子');
+    assert.ok(zhouziCand, '明确标为 narrow:false 的 2 字古风专词「舟子」应保留为候选');
+    assert.strictEqual(zhouziCand.isRegex, false, '2字明确专词（narrow:false）应默认优先全局整词，避免同楼选项/后续楼层换上下文漏换');
+    assert.strictEqual(zhouziCand.find, '舟子');
+    assert.strictEqual(zhouziCand.selectedOptionId, 'direct-word');
+    assert.strictEqual(zhouziCand.options.some(o => o.isRegex), true, '2字整词默认下仍应保留环视选项供手动收窄');
+
     const chuitiaoCand = parsedCand.candidates.find(c => c.sourceWord === '垂髫');
     assert.ok(chuitiaoCand);
-    assert.strictEqual(chuitiaoCand.find, '/(?<=个)垂髫(?=少)/g', '2字词默认优先最窄双边环视，同时提供全局整词切换');
+    assert.strictEqual(chuitiaoCand.find, '/(?<=个)垂髫(?=少)/g', '标为 narrow:true 的易歧义 2 字词应继续优先最窄双边环视，同时提供全局整词切换');
     assert.strictEqual(chuitiaoCand.options.some(o => o.id === 'direct-word' && o.find === '垂髫'), true);
+
+    const omittedNarrowRes = mod.parseAndValidateAiScanCandidates(
+      '[{"word":"舟子","replace":"船夫","context":"舟子是个哑人","reason":"未显式传narrow时2字词保守走环视"}]',
+      sampleBody,
+      mod.DEFAULT_CONFIG
+    );
+    assert.strictEqual(omittedNarrowRes.ok, true);
+    assert.strictEqual(omittedNarrowRes.candidates[0].isRegex, true, 'AI 省略 narrow 字段时 2 字词应继续保守默认环视');
 
     assert.strictEqual(parsedCand.candidates.length, 3, '整句改写、含标点长句、AI手写正则、幻觉、白名单、重复与含原词替换应全部被拦截');
 

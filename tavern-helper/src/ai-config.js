@@ -53,7 +53,7 @@ const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
     enabled: true,
     content: [
       '提交 JSON 前逐条自检，违反任意一条直接舍弃该词：',
-      '1. 只扫正文：忽略状态栏、论坛体与编号选项；严禁抓取 5 字以上短句、人名、地名、组织名、技能/道具专名（如角色名、城堡名、旅店专名）。',
+      '1. 范围与专名保护：扫描小说正文与行动选项（如编号选项）中的叙事文本，忽略纯数值状态栏与代码/格式标签；严禁抓取 5 字以上短句、人名、地名、组织名、技能/道具专名（如角色名、城堡名、旅店专名）。',
       '2. 严守硬格式：word 为 1~4 字且在原文真实出现；replace 不得等于 word 且不得包含 word（如「铁匣」换「铁盒」而非「铁匣盒」）。',
       '3. 默读防语病与冲突：将 word 换为 replace 放回原句必须通顺自然；replace 不得与同分句已有实词重复；同批严禁 A→B 且 B→C 链式互改；context 须为原文一字不差 4~10 字连续片段且含 word。',
       '4. 仅当全文通篇都是极其干净的现代白话、确实无任何中式/古旧嫌疑词时才返回 []。'
@@ -65,7 +65,7 @@ const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
     role: 'system',
     enabled: true,
     content: [
-      '仅输出纯 JSON 数组，无任何解释文字（reason 限 8~20 字；易歧义 1~2 字词设 narrow:true，明确中式古旧专词或成语设 false）：',
+      '仅输出纯 JSON 数组，无任何解释文字（reason 限 8~20 字；单字词或易与现代常见词粘连歧义的 2 字词设 narrow:true，明确的中式古旧专词/称谓/官制/器物/成语哪怕只有 2 字也设 narrow:false 以便整词通杀）：',
       '示例（西幻含多类出戏词）：',
       '输入：那行脚商紧了紧长衫，求他过目并画押，免得被都头关进天牢，两人像演了场鸿门宴，他只踱步盯着檀木匣。',
       '输出：[{"word":"行脚商","replace":"商贩","context":"那行脚商紧了紧长衫","narrow":false,"reason":"中式旧商贩称谓出戏"},{"word":"长衫","replace":"长衣","context":"紧了紧长衫，求他","narrow":false,"reason":"中式传统服饰词出戏"},{"word":"画押","replace":"签字","context":"求他过目并画押","narrow":false,"reason":"中式旧契约用语"},{"word":"都头","replace":"队长","context":"免得被都头关进天牢","narrow":false,"reason":"中式古代军职出戏"},{"word":"天牢","replace":"地牢","context":"都头关进天牢，两人","narrow":false,"reason":"中式古代牢狱词"},{"word":"鸿门宴","replace":"陷阱局","context":"像演了场鸿门宴，他","narrow":false,"reason":"中国历史典故严重穿帮"},{"word":"踱步","replace":"走动","context":"他只踱步盯着檀木匣","narrow":false,"reason":"偏古风动作词换白话"},{"word":"木匣","replace":"木盒","context":"盯着檀木匣","narrow":true,"reason":"中式器物词换通用词"}]'

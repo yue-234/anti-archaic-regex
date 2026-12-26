@@ -226,7 +226,7 @@ function buildAiScanRuleOptions(word, replace, ctxBefore, ctxAfter, { narrow = t
   const mustBeNarrow = word.length <= 1 || replace === '';
   const filtered = mustBeNarrow ? rawOptions.filter(o => o.id !== 'direct-word') : rawOptions;
 
-  const preferNarrowFirst = mustBeNarrow || word.length <= 2 || narrow;
+  const preferNarrowFirst = mustBeNarrow || narrow;
   const priorityMap = preferNarrowFirst
     ? { 'both-lookaround': 0, lookahead: 1, lookbehind: 2, 'whole-after': 3, 'whole-before': 4, 'direct-word': 5 }
     : { 'direct-word': 0, 'both-lookaround': 1, lookahead: 2, lookbehind: 3, 'whole-after': 4, 'whole-before': 5 };

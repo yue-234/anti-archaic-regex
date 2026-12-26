@@ -356,18 +356,31 @@ function registerTests(test) {
     const itemYiChe = m1.items.find(it => it.sourceWord === '驿车');
     const itemGui = m1.items.find(it => it.sourceWord === '归');
     const itemBaiQiang = m1.items.find(it => it.sourceWord === '白墙黛瓦');
-    assert.ok(itemYiChe && itemYiChe.isRegex === true && Boolean(itemYiChe.narrowFind), '2 字专词默认保持最窄环视防误杀');
+    assert.ok(itemYiChe && itemYiChe.isRegex === false && itemYiChe.find === '驿车' && Boolean(itemYiChe.narrowFind), '标为 narrow:false 的 2 字专词默认整词入池并保留 narrowFind 备用');
     assert.strictEqual(mod.canTogglePatrolPoolItemMode(itemYiChe), true, '2 字非空替换且有 narrowFind 应支持 1 键切整词/窄环视');
     assert.strictEqual(mod.canTogglePatrolPoolItemMode(itemGui), false, '单字古动词必须锁死最窄环视禁止切裸整词');
     assert.ok(itemBaiQiang && itemBaiQiang.isRegex === false && itemBaiQiang.find === '白墙黛瓦', '4 字专词默认应按整词入池提升复用率');
 
-    // 1 键切换「窄环视 <-> 整词」+ 重复入池计数累加 + 60 条 FIFO 上限
+    // 标为 narrow:true 的 2 字易歧义词入池时仍保持最窄环视防误杀
+    const candAmbiguous2 = mod.parseAndValidateAiScanCandidates(
+      JSON.stringify([{ word: '正逢', replace: '正赶上', context: '我归时正逢雨', narrow: true }]),
+      '我归时正逢雨天，路过满载干草的驿车，回望那片白墙黛瓦。',
+      { ...mod.DEFAULT_CONFIG, builtinEnabled: false }
+    );
+    const poolAmbiguous2 = mod.mergeCandidatesIntoPatrolPool([], candAmbiguous2.candidates, '我归时正逢雨天，路过满载干草的驿车，回望那片白墙黛瓦。');
+    assert.ok(poolAmbiguous2.items[0] && poolAmbiguous2.items[0].isRegex === true && Boolean(poolAmbiguous2.items[0].narrowFind), '标为 narrow:true 的 2 字易歧义词默认保持最窄环视防误杀');
+
+    // 1 键切换「整词 <-> 窄环视」+ 重复入池计数累加 + 60 条 FIFO 上限
     const toggledYiChe = mod.togglePatrolPoolItemMode(m1.items, itemYiChe.id);
     assert.strictEqual(toggledYiChe.changed, true);
     const afterToggleYiChe = toggledYiChe.items.find(it => it.id === itemYiChe.id);
-    assert.strictEqual(afterToggleYiChe.isRegex, false);
-    assert.strictEqual(afterToggleYiChe.find, '驿车');
-    const m2 = mod.mergeCandidatesIntoPatrolPool(toggledYiChe.items, [candForPool.candidates.find(c => c.sourceWord === '驿车')]);
+    assert.strictEqual(afterToggleYiChe.isRegex, true);
+    assert.strictEqual(afterToggleYiChe.find, itemYiChe.narrowFind);
+    const toggledBackYiChe = mod.togglePatrolPoolItemMode(toggledYiChe.items, itemYiChe.id);
+    assert.strictEqual(toggledBackYiChe.changed, true);
+    assert.strictEqual(toggledBackYiChe.items.find(it => it.id === itemYiChe.id).isRegex, false);
+    assert.strictEqual(toggledBackYiChe.items.find(it => it.id === itemYiChe.id).find, '驿车');
+    const m2 = mod.mergeCandidatesIntoPatrolPool(toggledBackYiChe.items, [candForPool.candidates.find(c => c.sourceWord === '驿车')]);
     assert.strictEqual(m2.updatedCount, 1);
     assert.strictEqual(m2.items[0].sourceWord, '驿车');
     assert.strictEqual(m2.items[0].n, 2, '同词复现应累加命中次数并置顶');
@@ -699,11 +712,14 @@ function registerTests(test) {
       await getNode22('#aa-quarantine-box').dispatch('keydown', { key: 'Enter', target: editInp });
       assert.strictEqual(mod.loadPatrolPool(ui22Storage).find(it => it.id === specialId).sourceReplace, '四轮马车', '含引号反斜杠的 qid 行内回车保存应成功且不抛 DOMException');
 
-      // (4) 切换整词模式 + 免确认秒删 1 条
+      // (4) 2 字专词（narrow:false）默认整词入池，支持一键切换窄环视与切回整词 + 免确认秒删 1 条
       const idSecond = seededPool[1].id;
       const idThird = seededPool[2].id;
+      assert.strictEqual(mod.loadPatrolPool(ui22Storage).find(it => it.id === specialId).isRegex, false, 'narrow:false 的 2 字专词应默认以整词入池');
       await click22('quarantine-toggle-mode', { 'data-aa-qid': specialId });
-      assert.strictEqual(mod.loadPatrolPool(ui22Storage).find(it => it.id === specialId).isRegex, false, 'quarantine-toggle-mode 应切为整词');
+      assert.strictEqual(mod.loadPatrolPool(ui22Storage).find(it => it.id === specialId).isRegex, true, 'quarantine-toggle-mode 首次点击应切为窄环视');
+      await click22('quarantine-toggle-mode', { 'data-aa-qid': specialId });
+      assert.strictEqual(mod.loadPatrolPool(ui22Storage).find(it => it.id === specialId).isRegex, false, 'quarantine-toggle-mode 二次点击应切回整词');
       await click22('quarantine-delete', { 'data-aa-qid': idThird });
       assert.strictEqual(mod.loadPatrolPool(ui22Storage).length, 2, '免确认删除应立即从隔离池移除');
 
