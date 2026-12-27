@@ -507,7 +507,7 @@ function buildCompactPatrolSnippet(candidate, rawText = '') {
   return '';
 }
 
-const VALID_REVIEW_NOTE_KINDS = new Set(['drop', 'narrow', 'whole', 'keep']);
+const VALID_REVIEW_NOTE_KINDS = new Set(['drop', 'narrow', 'whole', 'keep', 'rewrite']);
 
 function normalizePatrolReviewNote(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -517,7 +517,7 @@ function normalizePatrolReviewNote(raw) {
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
-    .slice(0, 28);
+    .slice(0, 56);
   if (!why) return null;
   return { kind, why };
 }
@@ -547,6 +547,7 @@ function normalizePatrolPoolItem(raw, fallbackIdx = 0) {
     n
   };
   if (raw.unchecked === true) out.unchecked = true;
+  if (raw.manualEdit === true) out.manualEdit = true;
   const reviewNote = normalizePatrolReviewNote(raw.reviewNote);
   if (reviewNote) out.reviewNote = reviewNote;
   return out;
@@ -716,33 +717,86 @@ export function togglePatrolPoolItemMode(poolItems, id) {
   return { items: next, changed };
 }
 
+function hasAdjacentSnippetOverlap(snippet, sourceWord, replacement) {
+  if (!snippet || !sourceWord || !replacement) return false;
+  const isWordChar = ch => Boolean(ch) && /[\u4e00-\u9fffA-Za-z0-9]/.test(ch);
+  const firstRep = replacement[0];
+  const lastRep = replacement[replacement.length - 1];
+  let from = 0;
+  while (from < snippet.length) {
+    const idx = snippet.indexOf(sourceWord, from);
+    if (idx < 0) break;
+    const prevChar = idx > 0 ? snippet[idx - 1] : '';
+    const nextChar = idx + sourceWord.length < snippet.length ? snippet[idx + sourceWord.length] : '';
+    if ((isWordChar(prevChar) && prevChar === firstRep) || (isWordChar(nextChar) && nextChar === lastRep)) {
+      return true;
+    }
+    from = idx + sourceWord.length;
+  }
+  return false;
+}
+
+function validatePatrolReplaceCandidate(target, rawReplace, usedKeyCounts = null, options = {}) {
+  const rawStr = String(rawReplace ?? '');
+  if (/[\r\n]/.test(rawStr)) {
+    return { ok: false, error: '替换词不能包含换行', rep: '' };
+  }
+  const rep = rawStr.trim();
+  if (rep.length > 16) {
+    return { ok: false, error: '替换词长度不能超过 16 字', rep };
+  }
+  if (rep === target.sourceWord || (rep && rep.includes(target.sourceWord))) {
+    return { ok: false, error: '替换词不能等于或包含原词', rep };
+  }
+  if (!rep && !target.isRegex && !target.narrowFind) {
+    return { ok: false, error: '整词模式不支持改为空删，请先切窄环视', rep };
+  }
+  if (usedKeyCounts && rep !== target.sourceReplace) {
+    const targetKey = `${target.sourceWord}\0${rep}`;
+    if ((usedKeyCounts.get(targetKey) || 0) > 0) {
+      return { ok: false, error: '隔离区已存在相同原词与替换词', rep };
+    }
+  }
+  if (options.checkSnippetDup === true && rep && hasAdjacentSnippetOverlap(target.snippet, target.sourceWord, rep)) {
+    return { ok: false, error: '替换词与紧邻上下文构成叠字重复', rep };
+  }
+  return { ok: true, error: null, rep };
+}
+
 export function updatePatrolPoolItemReplace(poolItems, id, nextReplace) {
   const items = normalizePatrolPool(poolItems);
-  const rep = String(nextReplace ?? '').trim();
   const target = items.find(it => it.id === id);
-  if (!target) return { ok: false, error: '未找到该待审条目', items };
-  if (rep === target.sourceWord || (rep && rep.includes(target.sourceWord))) {
-    return { ok: false, error: '替换词不能等于或包含原词', items };
+  if (!target) return { ok: false, changed: false, error: '未找到该待审条目', items };
+  const rawStr = String(nextReplace ?? '');
+  if (!/[\r\n]/.test(rawStr) && rawStr.trim() === target.sourceReplace) {
+    return { ok: true, changed: false, error: null, items };
   }
+  const usedKeyCounts = new Map();
+  for (const it of items) {
+    const k = `${it.sourceWord}\0${it.sourceReplace}`;
+    usedKeyCounts.set(k, (usedKeyCounts.get(k) || 0) + 1);
+  }
+  const check = validatePatrolReplaceCandidate(target, nextReplace, usedKeyCounts);
+  if (!check.ok) {
+    return { ok: false, changed: false, error: check.error, items };
+  }
+  const rep = check.rep;
   if (!rep && !target.isRegex) {
-    if (!target.narrowFind) {
-      return { ok: false, error: '整词模式不支持改为空删，请先切窄环视', items };
-    }
     const next = items.map(it => {
       if (it.id !== id) return it;
-      const base = { ...it, sourceReplace: '', find: it.narrowFind, isRegex: true };
+      const base = { ...it, sourceReplace: '', find: it.narrowFind, isRegex: true, manualEdit: true };
       delete base.reviewNote;
       return base;
     });
-    return { ok: true, error: null, items: next };
+    return { ok: true, changed: true, error: null, items: next };
   }
   const next = items.map(it => {
     if (it.id !== id) return it;
-    const base = { ...it, sourceReplace: rep };
+    const base = { ...it, sourceReplace: rep, manualEdit: true };
     delete base.reviewNote;
     return base;
   });
-  return { ok: true, error: null, items: next };
+  return { ok: true, changed: true, error: null, items: next };
 }
 
 export function promotePatrolPoolItems(userConfig, poolItems, targetIds, targetSchemeId = '') {
@@ -1045,52 +1099,64 @@ export async function requestAiArchaicScan({ env = null, settings = DEFAULT_SCAN
 const PATROL_REVIEW_SYSTEM_PROMPT = `[虚构文本候选词复审模式]
 以下输入是虚构小说/互动故事（常见为西幻、异世界、现代或科幻背景）中由一审初筛出的候选替换词列表。你只做纯语言风格与防误杀复审，不评判剧情、不说教、不改写正文，仅输出严格 JSON 数组。
 
-你是「古法杀古风」高精度二审复核员。你的职责与一审相反：一审负责宁严勿漏，你负责【宁放勿错改】，专门剔除过度审查、改后不通顺、误伤合理世界观词的条目，并为真正需要保留的条目判定最安全的匹配模式。
+你是「古法杀古风」精准二审复核员。你的目标不是“尽量多否决”，而是【精准去噪、绝不放跑真古风/市井/儿化词】：剔除把中性现代词或西幻合理词误抓进来的假阳性，同时坚决保留真正出戏的中式古风/半文言/市井行话/北方儿化旧白话词，并为其选定安全匹配模式（必要时可修正明显偏意的替换词）。
 
-【重要校准】
-一审采用高召回策略，列表中可能混有较多过度审查误杀，也可能全是真古风词。请严格按语言事实逐条独立判定——可全保留也可全放弃；核心原则是【宁放勿错改】，拿不准一律判 ok=0。
+【核心口径（与一审 6 类对齐）】
+1. 必须判 ok=1（应保留）的出戏词类：
+   - 半文言书面语、文言虚词与古动词/固定搭配：如 闻声、见状、遂、此番、颇、终究、每逢、何处、不由得、踱步。
+   - 中式古代官制、军制、衙门与文书词：如 都头、捕快、官差、大牢、天牢、文牒、画押、字据。
+   - 中式市井称谓、江湖行话与旧时代商贸词：如 刮一笔、过明路、掌眼、盘道、行脚商、货郎、掌柜、土法子、银两。
+   - 重度北方儿化音与京味/乡土旧白话（在西幻/架空背景中极易出戏）：如 底儿、这会儿、那会儿、啥玩意儿。
+   - 中式传统器物、服饰、建筑、传统色名及中国历史典故成语：如 铁匣、长衫、皮袄、客栈、赭红、黛青、鸿门宴。
+   - 严禁以“属于正常书面语”“替换词略长”“属于市井口语”为由否决以上真出戏词！例如「闻声→听到动静」代入语境通顺自然，必须判 ok=1。
 
-【第一步：去留判定（ok: 1 保留 / 0 放弃）】
-必须同时满足以下 3 条才判 ok=1，违反任意一条立即判 ok=0：
-1. 原词（w）确实带有明显中式古代、文言腔、武侠江湖、衙门公文、旧市井行话或生硬译制腔，在非中式题材中会让人出戏。
-   - 必须判 ok=0 的常见误杀：
-     a) 正常现代口语、副词、动词、量词、日常复合词（如：全梦见、那伙人、刨废铁、干果仁、木台面、嗓门粗）。
-     b) 西幻/日幻/架空世界观下的常见合理器物、职业与环境词（如：羽毛笔、炭火盆、壁炉、马车、羊皮纸、酒馆、铁匠铺）。
-2. 将替换词（r）直接代入语境（s）替换原词（w）后，默读必须完全通顺、自然、不改变原意、不降级质感、不造成语病或词性错配（例如「嗓门粗→噪音粗」语义崩坏，必判 ok=0；「炭火盆→火盆」「干果仁→干果」无谓删字失真，必判 ok=0）。
-   - 若 r="" 表示删除原词：删后语境通顺且确属多余古风虚词才可判 ok=1，且必设 m="n"。
-   - 若 s="" 无语境：仅凭词面严谨判定，拿不准判 ok=0；若确需保留但无法排除歧义粘连则设 m="n"。
-3. 即使原词确实偏旧，但如果当前替换词（r）改坏了意思或明显生硬，也应判 ok=0（并在 why 中注明“替换词不通顺”，提示人工自行编辑）。
+2. 必须判 ok=0（应取消）的假阳性与坏规则：
+   - 无地域/时代印记的普通现代中性口语、副词、动词、日常复合词：如 全梦见、那伙人、刨废铁、干果仁、木台面、嗓门粗。
+   - 西幻/日幻/架空世界观下的合理器物、职业与常见建筑环境词：如 羽毛笔、炭火盆、石柱、壁炉、马车、羊皮纸、酒馆、铁匠铺。
+   - 误抓专名（角色名、地名、组织名、技能/道具专名），或同批形成 A→B、B→C 链式互改冲突。
+   - 原词本身无需替换，却被无谓删字降级质感或改崩语义（如「炭火盆→火盆」「干果仁→干果」「嗓门粗→噪音粗」）。
+   - 无语境（s=""）且词面无明确古风/市井/儿化特征、无法判断是否出戏的模糊词。
 
-【第二步：匹配模式判定（仅当 ok=1 时需要，m: "n" 窄环视 / "w" 整词）】
-判断把 w→r 做成全局裸词替换是否可能误杀其他现代词、多义语境或跨字粘连：
+【第一步：去留与替换词判定（ok: 1 保留 / 0 放弃；可选 nr）】
+- 先判断原词（w）是否属于上述“应保留”出戏词：不属于则直接判 ok=0。
+- 若原词（w）确属应保留出戏词，将原替换词（r）代入语境（s）默读：
+  - 若 r 通顺、贴意、无重复（即使比原词略长，如「闻声→听到动静」），直接判 ok=1，【严禁输出 nr】，不要随手微调本来已够用的替换词！
+  - 仅当原 r 明显偏离原意、与上下文实词重复或搭配生硬（如「刮一笔→罚一笔」偏意、「底儿→锅底」与前文“那锅”重复且偏意），判 ok=1 并输出更贴切的中性新替换词 nr（1~8 字，不得等于或包含 w，代入语境不得与前后字叠字重复；若需空删设 nr="" 且必设 m="n"）。
+  - 若实在找不到通顺贴切的替代方案（如改后必成病句），才判 ok=0。
+
+【第二步：匹配模式判定（仅当 ok=1 时必填，m: "n" 窄环视 / "w" 整词）】
 - 符合以下任一条，必须设 m="n"（窄环视）：
-  1. 多义词或依赖上下文才能成立（如「死活」既可表“固执/怎么也不肯”，也可表“不知死活/生死”，做成整词必然误杀）。
-  2. 1~2 字高频词，容易与其他字粘连成正常现代词（如「道长/小生/在下/来人/内人/便是/足下/大人/小人」）。
-  3. 空删规则（r=""），或仅在当前语境下出戏、换个句子可能是正常词。
-- 仅当 w 是高辨识度、全局几乎无歧义粘连的典型古风专词/称谓/成语/器物（如「行脚商、天牢、鸿门宴、画押、檀木匣」）时，才设 m="w"（整词）。拿不准一律设 m="n"。
+  1. 1~2 字词或多义词，容易与其他字粘连或换句误杀（如 闻声、底儿、道长、小生、在下、来人、内人、便是、大人、死活）。
+  2. 依赖特定口语/动宾语境才能成立的短语（如 刮一笔）。
+  3. 空删规则（r="" 或 nr=""），或无语境（s=""）无法排除粘连风险。
+- 仅当 w 是高辨识度、全局几乎无歧义粘连的典型古风专词/称谓/成语/器物（如 行脚商、天牢、鸿门宴、画押、檀木匣）时，才设 m="w"（整词）。拿不准一律设 m="n"。
 
-【示例（覆盖保留/放弃/窄环视/整词）】
+【示例（4 留 3 杀，均衡覆盖去噪/半文言/市井纠偏/儿化纠偏/整词）】
 输入：
 [
-  {"id":"1","w":"羽毛笔","r":"蘸水笔","s":"他在账本上用羽毛笔飞快记下数字"},
-  {"id":"2","w":"嗓门粗","r":"噪音粗","s":"铁匠嗓门粗得震耳朵"},
-  {"id":"3","w":"全梦见","r":"都梦见","s":"昨晚我全梦见那座塔了"},
-  {"id":"4","w":"死活","r":"怎么也不肯","s":"他死活不愿交出那把钥匙"},
-  {"id":"5","w":"行脚商","r":"商贩","s":"那行脚商紧了紧外套问路"}
+  {"id":"1","w":"闻声","r":"听到动静","s":"木屑乱飞，两名闻声赶来的赤枫堡巡逻兵扑上前"},
+  {"id":"2","w":"石柱","r":"立柱","s":"躲在石柱后面的暗红制服税吏探出头"},
+  {"id":"3","w":"刮一笔","r":"罚一笔","s":"免得自己出镇时也被刮一笔。"},
+  {"id":"4","w":"刨废铁","r":"挖废铁","s":"他在矿坑边刨废铁换点零钱"},
+  {"id":"5","w":"底儿","r":"锅底","s":"大叔，你那锅还剩底儿吗，能免费续一勺不？"},
+  {"id":"6","w":"嗓门粗","r":"噪音粗","s":"铁匠嗓门粗得震耳朵"},
+  {"id":"7","w":"行脚商","r":"商贩","s":"那行脚商紧了紧外套问路"}
 ]
 输出：
 [
-  {"id":"1","ok":0,"why":"西幻合理器物无需改"},
-  {"id":"2","ok":0,"why":"噪音粗语义崩坏不通"},
-  {"id":"3","ok":0,"why":"正常现代口语过度审"},
-  {"id":"4","ok":1,"m":"n","why":"多义词须锁窄环视"},
-  {"id":"5","ok":1,"m":"w","why":"典型古风称谓可整词"}
+  {"id":"1","ok":1,"m":"n","why":"半文言高频词代入通顺"},
+  {"id":"2","ok":0,"why":"西幻常见建筑词无需改"},
+  {"id":"3","ok":1,"m":"n","nr":"敲诈一笔","why":"市井行话，原罚一笔偏意"},
+  {"id":"4","ok":0,"why":"中性现代动作词无需改"},
+  {"id":"5","ok":1,"m":"n","nr":"一点汤","why":"北方儿化出戏，锅底重复"},
+  {"id":"6","ok":0,"why":"现代口语且替换崩坏"},
+  {"id":"7","ok":1,"m":"w","why":"典型古风称谓可整词"}
 ]
 
 【输出格式硬约束】
 - 仅输出一个合法的纯 JSON 数组，严禁输出 markdown 围栏以外的任何解释或开场白。
-- 每个元素格式：{"id":"原样返回输入id","ok":0或1,"m":"n"或"w"(仅ok=1必填),"why":"不超过10个汉字的简短理由"}。
-- 严禁遗漏或编造 id，严禁修改原词或替换词。`;
+- 每个元素格式：{"id":"原样返回输入id","ok":0或1,"m":"n"或"w"(仅ok=1必填),"nr":"可选新替换词(仅ok=1且原r明显偏意/重复时输出)","why":"不超过12个汉字的简短理由"}。
+- 严禁遗漏或编造 id，严禁修改原词 w。`;
 
 export function buildPatrolReviewMessages(poolItems) {
   const list = normalizePatrolPool(poolItems);
@@ -1290,13 +1356,17 @@ export function parsePatrolReviewDecisions(rawReply, sentItemsOrMap) {
       }
     }
 
+    // 提示严（<=12字）、代码宽（<=20字），避免温和长理由被误截
     const why = String(row.why ?? row.reason ?? '')
       .replace(/[\r\n\t]+/g, ' ')
       .replace(/\s{2,}/g, ' ')
       .trim()
       .slice(0, 20);
 
-    decisions.set(targetItem.id, { ok: okVal, mode, why });
+    const hasNr = okVal === 1 && typeof row.nr === 'string';
+    const nr = hasNr ? row.nr : null;
+
+    decisions.set(targetItem.id, { ok: okVal, mode, why, hasNr, nr });
   }
 
   const missingCount = Math.max(0, totalSent - decisions.size);
@@ -1335,9 +1405,16 @@ export function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
   let toWholeCount = 0;
   let keptUnchangedCount = 0;
   let lockedNarrowCount = 0;
+  let rewrittenCount = 0;
+  let rewriteRejectedCount = 0;
   let appliedCount = 0;
   let skippedChangedCount = 0;
 
+  const usedKeyCounts = new Map();
+  for (const it of items) {
+    const k = `${it.sourceWord}\0${it.sourceReplace}`;
+    usedKeyCounts.set(k, (usedKeyCounts.get(k) || 0) + 1);
+  }
   const isSameNote = (a, b) => Boolean(a && b && a.kind === b.kind && a.why === b.why);
 
   const nextItems = items.map(it => {
@@ -1364,56 +1441,119 @@ export function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
       return note ? { ...it, unchecked: true, reviewNote: note } : { ...it, unchecked: true };
     }
 
-    const toggleable = canTogglePatrolPoolItemMode(it);
-    if (!toggleable) {
-      let note = null;
-      if (d.mode === 'w') {
-        lockedNarrowCount++;
-        note = normalizePatrolReviewNote({
-          kind: 'keep',
-          why: d.why ? `${d.why.slice(0, 18)}（已锁窄环视防误杀）` : '单字/空删已锁定窄环视'
-        });
-      } else {
-        note = normalizePatrolReviewNote({ kind: 'keep', why: d.why || '保留窄环视' });
+    let working = it;
+    let rewritten = false;
+    let autoNarrowByEmpty = false;
+    const prevReplace = it.sourceReplace;
+    const wasEmptyReplace = prevReplace === '';
+
+    if (d.hasNr && !it.manualEdit && typeof d.nr === 'string') {
+      const rawNr = d.nr;
+      const hasNewline = /[\r\n]/.test(rawNr);
+      const isWhitespaceOnlyNonEmpty = rawNr.length > 0 && !hasNewline && rawNr.trim() === '';
+      const trimmedNr = hasNewline ? rawNr : rawNr.trim();
+      if (isWhitespaceOnlyNonEmpty) {
+        rewriteRejectedCount++;
+      } else if (trimmedNr !== prevReplace) {
+        const check = validatePatrolReplaceCandidate(it, rawNr, usedKeyCounts, { checkSnippetDup: true });
+        if (check.ok) {
+          const oldKey = `${it.sourceWord}\0${prevReplace}`;
+          const newKey = `${it.sourceWord}\0${check.rep}`;
+          const oldCnt = usedKeyCounts.get(oldKey) || 0;
+          if (oldCnt <= 1) usedKeyCounts.delete(oldKey);
+          else usedKeyCounts.set(oldKey, oldCnt - 1);
+          usedKeyCounts.set(newKey, (usedKeyCounts.get(newKey) || 0) + 1);
+
+          rewritten = true;
+          rewrittenCount++;
+          poolChanged = true;
+          if (check.rep === '' && !it.isRegex) {
+            working = { ...it, sourceReplace: '', find: it.narrowFind, isRegex: true };
+            autoNarrowByEmpty = true;
+            toNarrowCount++;
+          } else {
+            working = { ...it, sourceReplace: check.rep };
+          }
+        } else {
+          rewriteRejectedCount++;
+        }
       }
-      if (note) notes.set(it.id, note);
-      keptUnchangedCount++;
-      if (note && !isSameNote(it.reviewNote, note)) {
-        poolChanged = true;
-        return { ...it, reviewNote: note };
-      }
-      return it;
     }
 
-    if (d.mode === 'n' || d.mode === 'w') {
+    const wasEmptyToNonEmpty = rewritten && wasEmptyReplace && working.sourceReplace !== '';
+    const toggleable = !wasEmptyToNonEmpty && canTogglePatrolPoolItemMode(working);
+    let modeChangeTag = '';
+    if (!toggleable) {
+      if (d.mode === 'w') {
+        lockedNarrowCount++;
+      }
+    } else if (d.mode === 'n' || d.mode === 'w') {
       const wantRegex = d.mode === 'n';
-      if (Boolean(it.isRegex) !== wantRegex) {
+      if (Boolean(working.isRegex) !== wantRegex) {
         poolChanged = true;
         if (wantRegex) {
           toNarrowCount++;
-          const note = normalizePatrolReviewNote({ kind: 'narrow', why: d.why || '防误杀改窄环视' });
-          if (note) notes.set(it.id, note);
-          return note
-            ? { ...it, find: it.narrowFind, isRegex: true, reviewNote: note }
-            : { ...it, find: it.narrowFind, isRegex: true };
+          modeChangeTag = 'narrow';
+          working = { ...working, find: working.narrowFind, isRegex: true };
+        } else {
+          toWholeCount++;
+          modeChangeTag = 'whole';
+          working = { ...working, find: working.sourceWord, isRegex: false };
         }
-        toWholeCount++;
-        const note = normalizePatrolReviewNote({ kind: 'whole', why: d.why || '低风险专词改整词' });
-        if (note) notes.set(it.id, note);
-        return note
-          ? { ...it, find: it.sourceWord, isRegex: false, reviewNote: note }
-          : { ...it, find: it.sourceWord, isRegex: false };
       }
     }
 
-    keptUnchangedCount++;
-    const keepNote = normalizePatrolReviewNote({ kind: 'keep', why: d.why || '核验通过，维持原模式' });
-    if (keepNote) notes.set(it.id, keepNote);
-    if (keepNote && !isSameNote(it.reviewNote, keepNote)) {
-      poolChanged = true;
-      return { ...it, reviewNote: keepNote };
+    if (rewritten) {
+      const oldDisp = (prevReplace || '空').slice(0, 8);
+      const newDisp = (working.sourceReplace || '空').slice(0, 8);
+      const modeSuffix =
+        modeChangeTag === 'narrow'
+          ? '，并切窄环视'
+          : modeChangeTag === 'whole'
+            ? '，并切整词'
+            : autoNarrowByEmpty
+              ? d.mode === 'w'
+                ? '，已切并锁窄环视'
+                : '，并切窄环视'
+              : !toggleable && d.mode === 'w'
+                ? '（已锁窄环视）'
+                : '';
+      const whySuffix = d.why ? `，${d.why}` : '';
+      const note = normalizePatrolReviewNote({
+        kind: 'rewrite',
+        why: `原「${oldDisp}」→「${newDisp}」${modeSuffix}${whySuffix}`
+      });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
     }
-    return it;
+
+    if (modeChangeTag === 'narrow') {
+      const note = normalizePatrolReviewNote({ kind: 'narrow', why: d.why || '防误杀改窄环视' });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
+    }
+    if (modeChangeTag === 'whole') {
+      const note = normalizePatrolReviewNote({ kind: 'whole', why: d.why || '低风险专词改整词' });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
+    }
+
+    keptUnchangedCount++;
+    const keepNote = normalizePatrolReviewNote({
+      kind: 'keep',
+      why:
+        !toggleable && d.mode === 'w'
+          ? d.why
+            ? `${d.why.slice(0, 18)}（已锁窄环视防误杀）`
+            : '单字/空删已锁定窄环视'
+          : d.why || (toggleable ? '核验通过，维持原模式' : '保留窄环视')
+    });
+    if (keepNote) notes.set(it.id, keepNote);
+    if (keepNote && !isSameNote(working.reviewNote, keepNote)) {
+      poolChanged = true;
+      return { ...working, reviewNote: keepNote };
+    }
+    return working;
   });
 
   return {
@@ -1427,6 +1567,8 @@ export function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
       toWholeCount,
       keptUnchangedCount,
       lockedNarrowCount,
+      rewrittenCount,
+      rewriteRejectedCount,
       appliedCount,
       skippedChangedCount
     }

@@ -1,7 +1,7 @@
 /**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
  * 仓库：https://github.com/yue-234/anti-archaic-regex
- * 版本：v1.3.7（三段式版本规范：v大版本.小版本.维护号）
+ * 版本：v1.3.8（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：298 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
@@ -12,7 +12,7 @@
 var define_RAW_RULES_default = [["regex-0个人想看演武.json", "0个人想看演武", "(演武)", "g", "训练"], ["regex-一个正则把哈基米骟了四次.json", "一个正则把哈基米骟了四次", "(?<=早|午|晚|用)膳", "g", "餐"], ["regex-你家射精用的是水吗傻逼哈基米？ (1).json", "你家射精用的是水吗傻逼哈基米？", "(?<!太)(?:阳精|精水|精浆)(?!灵)", "g", "精液"], ["regex-俩得意凑一块炸飞哈基米的妈.json", "俩得意凑一块炸飞哈基米的妈", "(得意门生)", "g", "好学生"], ["regex-修习滚犊子.json", "修习滚犊子", "(修习)", "g", "学习"], ["regex-冰冰冰！？.json", "冰冰冰！？", "(玄冰)", "g", "蓝冰"], ["regex-剑诀滚.json", "剑诀滚", "剑诀", "g", "架势"], ["regex-去你妈的时辰.json", "去你妈的时辰", "(?<!小半个)(?<![星位生诞寿忌吉婚娶看挑选问算定良卯申午辰日子])时辰|钟头|钟点(?!房|工|费|计)", "g", "小时"], ["regex-去你妈的糖球！哈基米糖丸了！.json", "去你妈的糖球！哈基米糖丸了！", "(糖球|糖豆)", "g", "糖果"], ["regex-去你妹的星位时辰.json", "去你妹的星位时辰", "(星位时辰)", "g", "星象"], ["regex-古你妈逼 (2).json", "古你妈逼", "(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代里])", "g", "古代"], ["regex-古言你牛魔酬宾.json", "古言你牛魔酬宾", "(古言)", "g", "咒语"], ["regex-啊没手使啊没手使.json", "啊没手使啊没手使", "(纤纤玉手|玉手)", "g", "手"], ["regex-妥帖滚犊子.json", "妥帖滚犊子", "(妥帖)", "g", "稳妥"], ["regex-学究滚.json", "学究滚", "(学究)", "g", "学者"], ["regex-寒暄滚犊子.json", "寒暄滚犊子", "(寒暄)", "g", "问候"], ["regex-御剑检察官请去艹成步堂.json", "御剑检察官请去艹成步堂", "御剑(?!怜侍)", "g", "操纵剑"], ["regex-御膳房滚犊子.json", "御膳房滚犊子", "(御膳房)", "g", "厨房"], ["regex-怎么到了sillytavern还能看见孝子.json", "怎么到了sillytavern还能看见孝子", "(孝敬您老人家了)", "g", "送你了"], ["regex-杀一二三成→少许.json", "杀一二三成→少许", "一成(?!不变)|二成|三成", "g", "少许"], ["regex-杀一刻钟_一盏茶_一盅茶.json", "杀一刻钟|一盏茶|一盅茶", "一刻钟|一盏茶|一盅茶", "g", "十五分钟"], ["regex-杀一时三刻→一会儿.json", "杀一时三刻→一会儿", "一时三刻", "g", "一会儿"], ["regex-杀一炷香_小半个时辰→半小时.json", "杀一炷香|小半个时辰→半小时", "一炷香|小半个时辰", "g", "半小时"], ["regex-杀七八九十成→许多.json", "杀七八九十成→许多", "七成(?!新)|八成(?!新|是|会|要|饱|像)|九成(?!新|饱)|十成(?!十)", "g", "许多"], ["regex-杀万载→万年.json", "杀万载→万年", "万载(?!难逢|一遇|千秋|难遇)", "g", "万年"], ["regex-杀三更_子夜_夜半等→深夜.json", "杀三更|子夜|夜半等→深夜", "三更半夜|半夜三更|三更|子夜|夜半|中夜", "g", "深夜"], ["regex-杀三茶六饭→一日三餐.json", "杀三茶六饭→一日三餐", "三茶六饭", "g", "一日三餐"], ["regex-杀上房→上等客房.json", "杀上房→上等客房", "上房(?![顶梁揭门檐屋爬梯瓦去了])", "g", "上等客房"], ["regex-杀下盘.json", "杀下盘", "下盘", "g", "重心"], ["regex-杀不二法门.json", "杀不二法门", "不二法门", "g", "捷径"], ["regex-杀不日→不久.json", "杀不日→不久", "不日(?![本])", "g", "不久"], ["regex-杀不茶不饭→不饮不食.json", "杀不茶不饭→不饮不食", "不茶不饭", "g", "不饮不食"], ["regex-杀丑时_寅时_四更→凌晨.json", "杀丑时|寅时|四更→凌晨", "(?<![小])丑时|寅时|四更", "g", "凌晨"], ["regex-杀丫鬟→女仆.json", "杀丫鬟→女仆", "丫鬟", "g", "女仆"], ["regex-杀丹火→炉火.json", "杀丹火→炉火", "丹火", "g", "炉火"], ["regex-杀丹田→魔力核心.json", "杀丹田|魔力核心", "丹田", "g", "魔力核心"], ["regex-杀丹药_灵丹_辟谷丹→药丸.json", "杀丹药|灵丹|辟谷丹→药丸", "(?:丹药|灵丹|辟谷丹)", "g", "药丸"], ["regex-杀主子.json", "杀主子", "主子", "g", "主人"], ["regex-杀五更→天亮前.json", "杀五更→天亮前", "五更时分|五更天|五更", "g", "天亮前"], ["regex-杀京城→王都.json", "杀京城|王都", "(?<![北南东西])京城", "g", "王都"], ["regex-杀亲王府→亲王宅邸.json", "杀亲王府→亲王宅邸", "亲王府(?!邸)", "g", "亲王宅邸"], ["regex-杀人走茶凉→人走席散.json", "杀人走茶凉→人走席散", "人走茶凉", "g", "人走席散"], ["regex-杀以太_内力_真气_斗气.json", "杀以太|内力|灵气|真气|斗气", "以太|内力|灵气(?!一动)|真气(?!人|派)|(?<![跟和与生闹][我你他她]?)斗气(?!了|话|着|呢)", "g", "魔力"], ["regex-杀休要→别再.json", "杀休要→别再", "休要", "g", "别再"], ["regex-杀伙计_杂役.json", "杀伙计|杂役→侍者", "(?<!跑堂)(?<![老侍])伙计|杂役", "g", "侍者"], ["regex-杀何须.json", "杀何须", "何须", "g", "何必"], ["regex-杀作东→请客.json", "杀作东→请客", "作东(?![道家方])", "g", "请客"], ["regex-杀便是→就是.json", "杀便是→就是", "(?<!方|随)便是", "g", "就是"], ["regex-杀修为.json", "杀修为", "修为", "g", "经验"], ["regex-杀偏殿→侧厅.json", "杀偏殿→侧厅", "偏殿", "g", "侧厅"], ["regex-杀催动→发动.json", "杀催动→发动", "催动", "g", "发动"], ["regex-杀兑付→支付.json", "杀兑付→支付", "(?<![承汇])兑付", "g", "支付"], ["regex-杀党羽→同伙.json", "杀党羽→同伙", "党羽", "g", "同伙"], ["regex-杀兵刃.json", "杀兵刃", "兵刃", "g", "武器"], ["regex-杀军机处_军械处_行辕_大帐.json", "杀军机处|军械处|行辕|大帐", "军机处|军械处|行辕|大帐(?!篷)", "g", "指挥部"], ["regex-杀军部→军务院.json", "杀军部→军务院", "军部(?!署)", "g", "军务院"], ["regex-杀冷笑.json", "杀冷笑", "冷笑(?!话)", "g", "乐"], ["regex-杀几钱→多少钱.json", "杀几钱→多少钱", "几钱(?!银子|重)", "g", "多少钱"], ["regex-杀几钱重→多重.json", "杀几钱重→多重", "几钱重", "g", "多重"], ["regex-杀几钱银子→几枚钱币.json", "杀几钱银子→几枚钱币", "几钱银子", "g", "几枚钱币"], ["regex-杀刀客→冒险者.json", "杀刀客→冒险者", "刀客(?!塔)", "g", "冒险者"], ["regex-杀分堂_堂口→分部.json", "杀分堂|堂口→分部", "(?<![部十几划过满])分堂(?!(?:[食皇兄弟姐妹哥表叔伯姑婶舅姨亲]|区(?!域)))|(?<![教礼食澡灵大讲祠课公厅中前后门弄学佛禅医药殿店庙阁])堂口", "g", "分部"], ["regex-杀刹那_瞬息_转瞬_霎时.json", "杀刹那|瞬息|转瞬|霎时", "刹那|瞬息|转瞬|霎时", "g", "瞬间"], ["regex-杀医官.json", "杀医官", "医官", "g", "医师"], ["regex-杀午后两刻.json", "杀午后两刻", "午后两刻", "g", "下午一点"], ["regex-杀午时→中午.json", "杀午时→中午", "(?<![中下晌当正])午时三刻|(?<![中下晌当正])午时", "g", "中午"], ["regex-杀半宿→半夜.json", "杀半宿→半夜", "半宿", "g", "半夜"], ["regex-杀半晌_顷刻间_片刻_弹指_须臾_俄顷_顷刻_少顷_少焉_有顷_顷之.json", "杀半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻|少顷|少焉|有顷|顷之", "半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻(?!间)|少顷|少焉|有顷|顷之", "g", "一会儿"], ["regex-杀半柱香→半小时.json", "杀半柱香→半小时", "半柱香|半炷香", "g", "半小时"], ["regex-杀卫戍→守备.json", "杀卫戍→守备", "卫戍", "g", "守备"], ["regex-杀卯时_辰时→早上.json", "杀卯时|辰时→早上", "(?<![点])卯时|(?<![生诞寿忌])辰时", "g", "早上"], ["regex-杀卷宗_奏折_折子.json", "杀卷宗|奏折|折子", "卷宗|奏折|(?<!火|存|工资)折子(?!戏)", "g", "文件"], ["regex-杀叨扰.json", "杀叨扰", "叨扰", "g", "打扰"], ["regex-杀同侪→同学.json", "杀同侪→同学", "同侪", "g", "同学"], ["regex-杀同僚→同事.json", "杀同僚→同事", "同僚", "g", "同事"], ["regex-杀名贵木材→橡木.json", "杀名贵木材→橡木", "金丝楠木|金丝楠|紫檀木|紫檀|黄花梨木|黄花梨|花梨木|楠木|檀香木|檀木|沉香木|沉香|乌木|黑檀木|黑檀|鸡翅木|酸枝木|酸枝|红酸枝|黄杨木|铁力木|瘿木|红木|红松原木|红松|香樟木|樟木|榉木|老榆木|榆木|冷杉木|胡桃木", "g", "橡木"], ["regex-杀周天.json", "杀周天", "周天", "g", "魔力循环"], ["regex-杀四五六成→些许.json", "杀四五六成→些许", "四成|五成|六成", "g", "些许"], ["regex-杀四肢百骸→全身.json", "杀四肢百骸|全身", "四肢百骸", "g", "全身"], ["regex-杀回春→治愈.json", "杀回春|治愈", "(?<![大万天地手木物春])回春", "g", "治愈"], ["regex-杀回路.json", "杀回路", "(?<!的)回路", "g", ""], ["regex-杀多谢.json", "杀多谢", "多谢", "g", "谢谢"], ["regex-杀夜阑人静→夜深人静.json", "杀夜阑人静→夜深人静", "夜阑人静|夜阑更深", "g", "夜深人静"], ["regex-杀大人→阁下.json", "杀大人→阁下", "(?<!正直)(?<![长成伟正巨高老小])大人(?![物国小有年纪们])", "g", "阁下"], ["regex-杀大氅.json", "杀大氅", "大氅", "g", "斗篷"], ["regex-杀大马金刀→大模大样.json", "杀大马金刀→大模大样", "大马金刀", "g", "大模大样"], ["regex-杀奉了.json", "杀奉了", "奉了", "g", "接受了"], ["regex-杀奋笔疾书.json", "杀奋笔疾书", "奋笔疾书", "g", "刷刷写个不停"], ["regex-杀好一个→真是个.json", "杀好一个→真是个", "好一个", "g", "真是个"], ["regex-杀妖孽→邪物.json", "杀妖孽→邪物", "妖孽", "g", "邪物"], ["regex-杀嬷嬷.json", "杀嬷嬷", "嬷嬷", "g", "阿姨"], ["regex-杀子时→晚上11点.json", "杀子时→晚上11点", "(?<![奶孩面样女男妻儿桌椅鞋房骗疯票点身院刀筷本法路银屋镜裙袜帽袖脖肚嗓脑杯盘瓶盒袋架轮种狮兔猴蚊鸽燕叶麦豆桃橘瓜勺柜箱胡旗钉绳棍板小日])子时|(?<=[次明当昨前生那这每早同第二三四五六七八九十]日)子时", "g", "晚上11点"], ["regex-杀孽障_孽畜.json", "杀孽障|孽畜", "孽障|孽畜", "g", "混蛋"], ["regex-杀官牒_文牒_路引等→通行证.json", "杀官牒|文牒|路引等→通行证", "通关文牒|官牒|文牒|通关文书|路引|凭信|过所(?![以有])", "g", "通行证"], ["regex-杀定夺.json", "杀定夺", "定夺", "g", "再做决定"], ["regex-杀客官.json", "杀客官", "客官", "g", "客人"], ["regex-杀小二_跑堂.json", "杀店小二|小二|跑堂→侍者", "(?:店小二|跑堂伙计|跑堂的小二|跑堂的|跑堂|小二)", "g", "侍者"], ["regex-杀小厮→侍从.json", "杀小厮→侍从", "小厮", "g", "侍从"], ["regex-杀小女子（量词后）→女子.json", "杀小女子（量词后）→女子", "(?<=[个位名那这])小女子", "g", "女子"], ["regex-杀小祖宗→小家伙.json", "杀小祖宗→小家伙", "小祖宗", "g", "小家伙"], ["regex-杀少侠→冒险者.json", "杀少侠→冒险者", "少侠", "g", "冒险者"], ["regex-杀少城主→城主之子.json", "杀少城主→城主之子", "少城主", "g", "城主之子"], ["regex-杀屏退.json", "杀屏退", "屏退", "g", "退下"], ["regex-杀岁末→年底.json", "杀岁末→年底", "岁末", "g", "年底"], ["regex-杀巨贾.json", "杀巨贾", "巨贾", "g", "富商"], ["regex-杀差事.json", "杀差事", "差事", "g", "任务"], ["regex-杀巳时→上午.json", "杀巳时→上午", "巳时", "g", "上午"], ["regex-杀床榻_龙榻_软榻.json", "杀床榻|龙榻|软榻", "床榻|龙榻|软榻", "g", "床"], ["regex-杀归城.json", "杀归城", "归城", "g", "回城"], ["regex-杀得嘞.json", "杀得嘞", "得嘞", "g", "好的"], ["regex-杀心中一凛→心里一紧.json", "杀心中一凛→心里一紧", "心中一凛", "g", "心里一紧"], ["regex-杀心念电转→念头飞转.json", "杀心念电转→念头飞转", "心念电转", "g", "念头飞转"], ["regex-杀恩准_首肯.json", "杀恩准|首肯", "恩准|首肯", "g", "批准"], ["regex-杀恭敬不如宾地→空.json", "杀恭敬不如宾地→空", "恭敬不如宾地", "g", ""], ["regex-杀息怒→冷静.json", "杀息怒→冷静", "(?<!消|信)息怒", "g", "冷静"], ["regex-杀您赏的_你赏的→你给我的.json", "杀您赏的|你赏的→你给我的", "(?:您|你)赏的", "g", "你给我的"], ["regex-杀戌时_亥时_一更_二更→晚上.json", "杀戌时|亥时|一更|二更→晚上", "一更时分|二更时分|戌时|亥时|一更|二更", "g", "晚上"], ["regex-杀手令→书面命令.json", "杀手令→书面命令", "手令", "g", "书面命令"], ["regex-杀打更→巡夜.json", "杀打更→巡夜", "打更", "g", "巡夜"], ["regex-杀护心镜.json", "杀护心镜", "护心镜", "g", "胸甲"], ["regex-杀拊掌→拍手.json", "杀拊掌→拍手", "拊掌", "g", "拍手"], ["regex-杀拍花子.json", "杀拍花子", "拍花子", "g", "捕奴队"], ["regex-杀拱卫.json", "杀拱卫", "拱卫", "g", "守着"], ["regex-杀指教.json", "杀指教", "指教", "g", "解答"], ["regex-杀捏诀_掐诀等→施法.json", "杀捏诀|掐诀|法诀→施法", "掐指捏诀|掐动法诀|捏起法诀|捏一个诀|捏了个诀|捏诀|掐诀|捏指成诀", "g", "施法"], ["regex-杀捻须→捋胡子.json", "杀捻须→捋胡子", "捻须", "g", "捋胡子"], ["regex-杀掌柜的_掌柜.json", "杀掌柜的|掌柜", "老?掌柜的|老?掌柜", "g", "老板"], ["regex-杀掌灯时分→入夜.json", "杀掌灯时分→入夜", "掌灯时分|掌灯时候", "g", "入夜"], ["regex-杀提点.json", "杀提点", "提点", "g", "提醒"], ["regex-杀撩袍→撩起长袍.json", "杀撩袍→撩起长袍", "撩袍", "g", "撩起长袍"], ["regex-杀放肆.json", "杀放肆", "放肆", "g", "无礼"], ["regex-杀敛衽→整理衣襟.json", "杀敛衽→整理衣襟", "敛衽", "g", "整理衣襟"], ["regex-杀散兵.json", "杀散兵", "散兵", "g", "佣兵"], ["regex-杀文吏.json", "杀文吏", "文吏", "g", "抄写员"], ["regex-杀斟茶→倒茶.json", "杀斟茶→倒茶", "斟茶", "g", "倒茶"], ["regex-杀方才.json", "杀方才", "方才", "g", "刚才"], ["regex-杀日上三竿.json", "杀日上三竿", "日上三竿", "g", "上午"], ["regex-杀日昳_晡时.json", "杀日昳|晡时", "日昳|晡时", "g", "下午"], ["regex-杀日暮_薄暮.json", "杀日暮|薄暮", "日暮|薄暮", "g", "傍晚"], ["regex-杀旬日→十来天.json", "杀旬日→十来天", "(?<!上|中|下|本)旬日", "g", "十来天"], ["regex-杀晌午_亭午_日中_正午.json", "杀晌午|亭午|日中|正午", "晌午|亭午|日中(?!关|友|则|韩)|正午", "g", "中午"], ["regex-杀暗自思忖→暗自琢磨.json", "杀暗自思忖→暗自琢磨", "暗自思忖", "g", "暗自琢磨"], ["regex-杀更鼓→钟声.json", "杀更鼓→钟声", "更鼓", "g", "钟声"], ["regex-杀有门道→诀窍.json", "杀有门道→诀窍", "(?<=有)门道(?![很太窄宽])", "g", "诀窍"], ["regex-杀朔望→月圆之夜.json", "杀朔望→月圆之夜", "朔望(?!月)", "g", "月圆之夜"], ["regex-杀朝堂→议事厅.json", "杀朝堂→议事厅", "朝堂", "g", "议事厅"], ["regex-杀未时→下午.json", "杀未时→下午", "(?<![尚还])未时", "g", "下午"], ["regex-杀术法→法术.json", "杀术法→法术", "(?<![技战艺学医武魔美马权手])术法(?![规则])", "g", "法术"], ["regex-杀朱印_印鉴_手印.json", "杀朱印|印鉴|手印", "朱印|印鉴|手印", "g", "指纹"], ["regex-杀来日_他日→日后.json", "杀来日|他日→日后", "(?<!未|本)来日|他日", "g", "日后"], ["regex-杀柔荑→纤细的手.json", "杀柔荑→纤细的手", "柔荑", "g", "纤细的手"], ["regex-杀桃花运_好桃花_喜气→好运.json", "杀桃花运|好桃花|喜气→好运", "桃花运|好桃花|喜气", "g", "好运"], ["regex-杀歇息.json", "杀歇息", "歇息", "g", "休息"], ["regex-杀此番.json", "杀此番", "此番", "g", "这次"], ["regex-杀武者→战士.json", "杀武者→战士", "武者", "g", "战士"], ["regex-杀死胡同→死巷.json", "杀死胡同→死巷", "死胡同", "g", "死巷"], ["regex-杀残茶剩饭→残羹剩饭.json", "杀残茶剩饭→残羹剩饭", "残茶剩饭", "g", "残羹剩饭"], ["regex-杀气血.json", "杀气血", "气血", "g", "精力"], ["regex-杀汉白玉_玉石_玉→水晶.json", "杀汉白玉|玉石|玉→水晶（身体部位保留）", "汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手简佩簪足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])", "g", "水晶"], ["regex-杀沏茶→泡茶.json", "杀沏茶→泡茶", "沏茶", "g", "泡茶"], ["regex-杀油灯.json", "杀油灯", "油灯", "g", "蜡烛"], ["regex-杀法度.json", "杀法度", "法度", "g", "法律"], ["regex-杀浊气.json", "杀浊气", "浊气", "g", "气"], ["regex-杀深宫.json", "杀深宫", "深宫", "g", "王宫"], ["regex-杀温养→滋养.json", "杀温养→滋养", "温养", "g", "滋养"], ["regex-杀游方_云游→流浪.json", "杀游方|云游→流浪", "游方|云游", "g", "流浪"], ["regex-杀灵茶→花草茶.json", "杀灵茶→花草茶", "灵茶", "g", "花草茶"], ["regex-杀炼化→转化.json", "杀炼化→转化", "炼化", "g", "转化"], ["regex-杀煞气_血煞_地煞.json", "杀煞气|血煞|地煞", "煞气|血煞|地煞", "g", "邪气"], ["regex-杀猎猎作响→哗啦作响.json", "杀猎猎作响→哗啦作响", "猎猎作响", "g", "哗啦作响"], ["regex-杀玄铁.json", "杀玄铁", "玄铁", "g", "黑铁"], ["regex-杀玉佩→吊坠.json", "杀玉佩→吊坠", "玉佩", "g", "吊坠"], ["regex-杀玉简→卷轴.json", "杀玉简→卷轴", "玉简", "g", "卷轴"], ["regex-杀玉簪→发饰.json", "杀玉簪→发饰", "玉簪", "g", "发饰"], ["regex-杀琼浆→酒.json", "杀琼浆→酒", "琼浆(?:玉液)?", "g", "酒"], ["regex-杀瓮声瓮气→声音低沉.json", "杀瓮声瓮气→声音低沉", "瓮声瓮气", "g", "声音低沉"], ["regex-杀瓷娃娃→玩偶.json", "杀瓷娃娃→玩偶", "瓷娃娃", "g", "玩偶"], ["regex-杀申时.json", "杀申时", "(?<![重引五])申时", "g", "下午3点"], ["regex-杀画师_画匠→画家.json", "杀画师|画匠→画家", "(?<!插|原|漫|动)画师|画匠", "g", "画家"], ["regex-杀病入膏肓→病重.json", "杀病入膏肓→病重", "病入膏肓", "g", "病重"], ["regex-杀白垩岩_白曜石→岩石.json", "杀白垩岩|白曜石→岩石", "白垩岩|白曜石", "g", "岩石"], ["regex-杀白石_青石.json", "杀白石|青石（不接地名后缀）", "(?:白石|青石)(?!(?:[村镇城庄堡寨港湾街路洲岭岛寺塔关山河湖溪谷峰区县市省郡邦国领乡坊巷桥坪岗原林洞泉渊海]|修道院|大?教堂|礼拜堂|[神圣]殿|神[庙龛]|祭坛|魔法?学院|学[院园]|[大小中]学|医院|疗养院|孤儿院|研究[院所]|[公商议]会|市政厅|广场|公园|大道|森林|林地|湿地|沼泽|[草荒高平]原|山地|丘陵|盆地|峡谷|峭壁|矿[坑场脉]|营地|军营|要塞|哨所|驿站|码头|车站|庄园|城堡|宫殿|[王皇]宫|宅邸|[公会旅]馆|酒馆|旅店|博物?馆|图书馆|纪念馆|遗迹))", "g", "石"], ["regex-杀百夫长_千夫长_军汉_军爷_内卫.json", "杀百夫长|千夫长|军汉|军爷|内卫", "百夫长|千夫长|军汉|军爷|内卫", "g", "队长"], ["regex-杀盘缠.json", "杀盘缠", "盘缠", "g", "路费"], ["regex-杀看诊→诊治.json", "杀看诊→诊治", "看诊", "g", "诊治"], ["regex-杀真俊→真好看.json", "杀真俊→真好看", "真俊", "g", "真好看"], ["regex-杀破晓_拂晓_平旦等→黎明.json", "杀拂晓|平旦等→黎明", "(?:拂晓|平旦|昧旦|鸡鸣(?![狗寺]))", "g", "黎明"], ["regex-杀祖宗→先祖.json", "杀祖宗→先祖", "(?<!小|老)祖宗", "g", "先祖"], ["regex-杀神仙.json", "杀神仙", "神仙", "g", "神"], ["regex-杀神兵.json", "杀神兵", "神兵", "g", "魔法武器"], ["regex-杀神通.json", "杀神通", "神通", "g", "法术"], ["regex-杀穿堂风.json", "杀穿堂风", "穿堂风", "g", "风"], ["regex-杀端的是→真是.json", "杀端的是→真是", "端的是", "g", "真是"], ["regex-杀符箓_符印_灵符→符文.json", "杀符箓|符印|灵符→符文", "(?:符箓|符印|灵符)", "g", "符文"], ["regex-杀算盘.json", "杀算盘", "(?<![小打拨])算盘(?!珠|子|档)", "g", "账本"], ["regex-杀粗茶淡饭→粗陋的饭菜.json", "杀粗茶淡饭→粗陋的饭菜", "粗茶淡饭", "g", "粗陋的饭菜"], ["regex-杀红石炭.json", "杀红石炭", "红石炭", "g", "煤炭"], ["regex-杀约莫→大约.json", "杀约莫→大约", "约莫", "g", "大约"], ["regex-杀经脉_经络_气脉_脉络.json", "杀经脉|经络|气脉|脉络", "经脉|经络|气脉|(?<!历史|剧情|思想|社会|故事|情节|发展|城市的|山脉的|交通的|水系的|网络的|文化的|城市|交通|水系|网络|文化|山脉|几条|条)脉络", "g", "魔力通道"], ["regex-杀绝色佳人→美女.json", "杀绝色佳人→美女", "绝色佳人", "g", "美女"], ["regex-杀缘何→为什么.json", "杀缘何→为什么", "缘何", "g", "为什么"], ["regex-杀翌日.json", "杀翌日", "翌日", "g", "第二天"], ["regex-杀老字号→老店.json", "杀老字号→老店", "老字号", "g", "老店"], ["regex-杀老祖宗→先祖.json", "杀老祖宗→先祖", "老祖宗", "g", "先祖"], ["regex-杀肥肉.json", "杀肥肉", "肥肉", "g", "肥羊"], ["regex-杀胡同→巷子.json", "杀胡同→巷子（不接儿化、不吃死胡同）", "(?<!死)胡同(?!儿)", "g", "巷子"], ["regex-杀脆生生→清脆.json", "杀脆生生→清脆", "脆生生(?:儿)?", "g", "清脆"], ["regex-杀自己的账本→打算.json", "杀自己的账本→打算", "(?<=自己的|心里的|各人的)(?:算盘|账本)", "g", "打算"], ["regex-杀自称.json", "杀自称（含小女子/老夫）", "本座|本尊|本王|朕|(?<![个位名那这我奴])小女子(?!我)|(?<![从自打每])小生(?![长活意产计得成病难经存财路])|老夫(?![子人少亲爷妇老])|老身|老子|老奴|老仆|老朽|妾身|奴家|奴婢|咱家|俺|老汉我|(?<![块木土陶锡纸布泥糖面塑瓷铜铁线雕头兵片偶塑料脂璃龊号人制膏牙胶骨玉卑无耻鄙险诈利佞奸贱猥琐的个种])小人(?![偶|书|物|国|儿|得志|作祟|之心|当道|得势|得宠|得逞|嘴脸|行径|伎俩|手段|之辈|之流|鱼|星座])|末将|在下(?![班雨雪棋沉水楼车属坡地单令降滑落跪葬榻午晚场个站秒次位周月日章节行层代页集盘局步巴颌摆腹坠陆房室门窗院馆厂校村镇县市区街巷路桥船机岗田林山台阶梯床狱凡界旬载方面文边游城手马厨药毒刀笔注级达半部段册卷篇]|一[刻秒分时瞬息天年月日周夜班章节次位层站步页盘局代轮幕批版集回季关段篇部卷册期届环招手刀剑杯口眼声场遍趟])|微臣|属下|老头我|小老儿", "g", "我"], ["regex-杀茶不思饭不想→吃不下睡不着.json", "杀茶不思饭不想→吃不下睡不着", "茶不思饭不想", "g", "吃不下睡不着"], ["regex-杀茶余饭后→饭后闲谈.json", "杀茶余饭后→饭后闲谈", "茶余饭后", "g", "饭后闲谈"], ["regex-杀茶几→矮桌.json", "杀茶几→矮桌", "茶几", "g", "矮桌"], ["regex-杀茶博士等→侍者.json", "杀茶博士|茶房|茶童等→侍者", "茶博士|茶房|茶役|茶童|茶僮|茶厮", "g", "侍者"], ["regex-杀茶宴_奉茶等→咖啡.json", "杀茶宴|茶席|茶会→咖啡宴等", "茶宴|茶席", "g", "宴席"], ["regex-杀茶水→茶.json", "杀茶水→茶", "茶水", "g", "茶"], ["regex-杀茶水等→咖啡.json", "杀乌龙茶|普洱茶等→红茶", "(?:乌龙茶|普洱茶|雨前龙井|龙井茶|(?<![市村镇路街])龙井(?![市村镇路街县区站])|碧螺春|大红袍|功夫茶|铁观音)", "g", "红茶"], ["regex-杀茶点_茶食→甜点.json", "杀茶点|茶食→甜点", "茶食", "g", "甜点"], ["regex-杀茶盏_茶盅_茶碗→杯子.json", "杀茶盏|茶盅|茶碗→杯子", "茶[盏盅碗]", "g", "杯子"], ["regex-杀茶经→咖啡典籍.json", "杀茶经→咖啡典籍", "茶经", "g", "咖啡典籍"], ["regex-杀茶艺_茶道→咖啡冲煮.json", "杀茶艺|茶道→咖啡冲煮", "茶艺|茶道", "g", "咖啡冲煮"], ["regex-杀茶话→闲聊.json", "杀茶话→闲聊", "茶话(?!会)", "g", "闲聊"], ["regex-杀茶话会→咖啡聚会.json", "杀茶话会→咖啡聚会", "茶话会", "g", "茶会"], ["regex-杀茶钱等→咖啡钱.json", "杀茶钱|茶资|茶费→咖啡钱", "茶钱|茶资|茶费", "g", "饮品费"], ["regex-杀茶餐厅→咖啡餐馆.json", "杀茶餐厅→咖啡餐馆", "茶餐厅", "g", "咖啡餐馆"], ["regex-杀茶饭不思→粒米未进.json", "杀茶饭不思→粒米未进", "茶饭不思", "g", "粒米未进"], ["regex-杀茶馆→咖啡店.json", "杀茶馆|茶楼|茶肆等→咖啡店", "(?<!奶|果|红|绿|花|冰|乌龙|普洱|龙井)(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶座|茶铺)(?:儿)?", "g", "咖啡店"], ["regex-杀茶马古道→咖啡商道.json", "杀茶马古道→咖啡商道", "茶马古道", "g", "古老商道"], ["regex-杀药师→草药师.json", "杀药师→草药师", "(?<!执业|临床|注册|医院的|门诊的|药房的|窗口的)(?<![草中魔炼毒])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)", "g", "草药师"], ["regex-杀药杵→研杵.json", "杀药杵→研杵", "药杵", "g", "研杵"], ["regex-杀药鼎→炼金炉.json", "杀药鼎→炼金炉", "药鼎", "g", "炼金炉"], ["regex-杀莫要.json", "杀莫要", "莫要", "g", "不要"], ["regex-杀营生.json", "杀营生", "营生", "g", "生意"], ["regex-杀街坊_街坊邻居.json", "杀街坊|街坊邻居", "街坊(?:邻居)?", "g", "邻居"], ["regex-杀衙门_大理寺_刑部_巡缉司.json", "杀衙门|大理寺|刑部|巡缉司", "衙门|大理寺|刑部|巡缉司", "g", "裁判所"], ["regex-杀衣裳→衣服.json", "杀衣裳→衣服", "衣裳", "g", "衣服"], ["regex-杀补遗.json", "杀补遗", "补遗", "g", "通知"], ["regex-杀规费.json", "杀规费", "规费", "g", "费用"], ["regex-杀请了（不接解_结_断）.json", "杀请了（句末问候语）", "(?<=^|[。，！？；：、“”「」『』…\\n])请了(?=[。，！？；：、“”「」『』…\\n]|$)", "g", "您好"], ["regex-杀请安（不接静_排_心_装_检）.json", "杀请安（不接静/排/心/装/检/全/顿/抚等）", "请安(?![静排心装检全顿抚慰放置息睡歇眠葬保家居身神详分宁适稳泰妥然])", "g", "问好"], ["regex-杀诺→明白.json", "杀诺→明白", "(?<=^|[。，！？；：、“”「」『』…\\s])诺(?=[。，！？；：、\\s]|$)", "g", "明白"], ["regex-杀调遣.json", "杀调遣", "调遣", "g", "派遣"], ["regex-杀负手而立→背手站着.json", "杀负手而立→背手站着", "负手而立", "g", "背手站着"], ["regex-杀账房→会计.json", "杀账房|会计", "账房(?![里中内间])", "g", "会计"], ["regex-杀账房（房间）→账务室.json", "杀账房（房间）|账务室", "账房(?=[里中内间])", "g", "账务室"], ["regex-杀货栈.json", "杀货栈", "货栈", "g", "仓库"], ["regex-杀贵妃榻→躺椅.json", "杀贵妃榻→躺椅", "贵妃榻", "g", "躺椅"], ["regex-杀躬身_抱拳.json", "杀躬身|抱拳", "躬身(?!行)|抱拳", "g", "行礼"], ["regex-杀辕门→营门.json", "杀辕门→营门", "辕门", "g", "营门"], ["regex-杀通缉文书.json", "杀通缉文书", "通缉文书", "g", "悬赏令"], ["regex-杀道侣→伴侣.json", "杀道侣→伴侣", "道侣", "g", "伴侣"], ["regex-杀酉时.json", "杀酉时", "酉时", "g", "下午5点"], ["regex-杀酒楼→餐厅.json", "杀酒楼→餐厅", "酒楼", "g", "餐厅"], ["regex-杀金票→金券.json", "杀金票→金券", "金票(?!据)", "g", "金券"], ["regex-杀银号→银行.json", "杀银号→银行", "银号(?!角)", "g", "银行"], ["regex-杀铺子.json", "杀铺子", "(铺子)", "g", "店铺"], ["regex-杀镇纸.json", "杀镇纸", "镇纸", "g", "墨水瓶"], ["regex-杀长戟.json", "杀长戟", "长戟", "g", "长矛"], ["regex-杀门第.json", "杀门第", "门第", "g", "身份"], ["regex-杀门道→情况.json", "杀门道→情况", "(?<!有)门道(?![很太窄宽])", "g", "情况"], ["regex-杀闭关→闭门研习.json", "杀闭关→闭门研习", "(?<![关紧封启开])闭关(?!(?:锁国|自守|政策|排外|绝市|口|卡|隘|键|注|联|系|于|门|修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|研制|调配|打磨|赶工|潜心|苦心|专心|专注|埋头|静心|不出|谢客))", "g", "闭门研习"], ["regex-杀闭关（接动词）→闭门.json", "杀闭关（接动词）→闭门", "(?<![关紧封启开])闭关(?=(?:修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|研制|调配|打磨|赶工|潜心|苦心|专心|专注|埋头|静心|不出|谢客))", "g", "闭门"], ["regex-杀阵法_阵眼.json", "杀阵法|阵眼", "阵法|阵眼", "g", "法阵"], ["regex-杀障眼法→幻象.json", "杀障眼法→幻象", "障眼法", "g", "幻象"], ["regex-杀雕花→雕纹.json", "杀雕花→雕纹", "(?<![果蔬萝卜菜瓜糖冰霜油木石砖竹牙])雕花(?!纹)", "g", "雕纹"], ["regex-杀面如土色.json", "杀面如土色", "面如土色", "g", "神情惊恐"], ["regex-杀颔首→点头.json", "杀颔首→点头", "颔首", "g", "点头"], ["regex-杀驿亭→旅店.json", "杀驿亭→旅店", "驿亭", "g", "旅店"], ["regex-杀驿卒→士兵.json", "杀驿卒→士兵", "驿卒", "g", "士兵"], ["regex-杀髓→空.json", "杀髓→空", "(?<![骨脑脊牙精神真吸入浃])髓(?!质|鞘|腔)", "g", ""], ["regex-杀魂火.json", "杀魂火", "魂火", "g", "灵魂之火"], ["regex-杀鹞子翻身→空中翻身.json", "杀鹞子翻身→空中翻身", "鹞子翻身", "g", "空中翻身"], ["regex-杀黄铜_青铜.json", "杀黄铜|青铜", "黄铜|青铜", "g", "金属"], ["regex-杀龙椅.json", "杀龙椅", "龙椅", "g", "王座"], ["regex-杀龙袍.json", "杀龙袍", "龙袍", "g", "王袍"], ["regex-滚你妈的太师椅 (1).json", "滚你妈的太师椅", "太师椅(?!般的)", "g", "椅子"], ["regex-滚你妈的官道.json", "滚你妈的官道", "(官道)", "g", "公共道路"], ["regex-滚你妈的御膳.json", "滚你妈的御膳", "御膳(?!房)", "g", "大餐"], ["regex-滚你妈的毛笔.json", "滚你妈的毛笔", "(?<!羽)毛笔", "g", "笔"], ["regex-滚你妈的灵性.json", "滚你妈的灵性", "(?<!很有)灵性", "g", ""], ["regex-滚你妈的生机勃勃.json", "滚你妈的生机勃勃", "(生机勃勃|生机盎然|生机勃发|生机蓬勃)", "g", "充满生命力"], ["regex-滚你妈的老爷.json", "滚你妈的老爷", "老爷(?!爷|车|子|们|庙|家)", "g", "先生"], ["regex-滚你妈的赏钱.json", "滚你妈的赏钱", "(赏钱)", "g", "报酬"], ["regex-滚你妈的零嘴.json", "滚你妈的零嘴", "(零嘴)", "g", "零食"], ["regex-演武场滚.json", "演武场滚", "(演武场)", "g", "训练场"], ["regex-烛火已尽，神识回归本我.json", "烛火已尽，神识回归本我", "(神识|识海|神魂)", "g", "意识"], ["regex-王慕霸把你那器灵脚本关了吧，没意思.json", "王慕霸把你那器灵脚本关了吧，没意思", "器灵(?![敏活魂感光巧性度])", "g", "物灵"], ["regex-生机滚.json", "生机滚", "生机(?!勃勃|盎然|勃发|蓬勃)", "g", "生命力"], ["regex-登极握爪.json", "登极握爪", "(登徒子)", "g", "色狼"], ["regex-罡风滚犊子.json", "罡风滚犊子", "罡风", "g", "狂风"], ["regex-老爷子也滚.json", "老爷子也滚", "老爷子", "g", "老先生"], ["regex-膏药滚犊子 (1).json", "膏药滚犊子", "(?<!牙|石|狗皮|病入)膏药|药膏|(?<![牙石狗皮病入虾蟹螺梨杷苓胶蜂唇眼糖])膏(?!腴|蟹|肓)", "g", "药剂"], ["regex-这里不信机缘巧合.json", "这里不信机缘巧合", "机缘(?!巧合)", "g", "机会"], ["regex-这里不招阴阳师.json", "这里不招阴阳师", "阴阳(?!怪气|相隔|两隔)", "g", "元素"], ["regex-这里更不招无常鬼.json", "这里更不招无常鬼", "(阴阳两隔|阴阳相隔)", "g", "彼此不能再相见"], ["regex-道友你牛魔酬宾.json", "道友你牛魔酬宾", "(道友)", "g", "朋友"], ["regex-铜板滚犊子！这里不是ic2！.json", "铜板滚犊子！这里不是IC2！→钱币", "(?<!青)(?:铜板|铜子儿|铜子|铜角子)(?:[ \\t\\u3000、]*(?:和|与|及)?[ \\t\\u3000、]*(?:铜板|铜子儿|铜子|铜角子))*|(?<![这那每几])个钱(?!币)|(?<![赚省花攒存耽误这些那点])大钱(?!包|袋|夹|币|主要|都|还|倒)|(?<![赚省花攒存耽误这些那点])小钱(?!包|袋|夹|币|主要|都|还|倒)", "g", "钱币"], ["regex-镇场子滚.json", "镇场子滚", "(镇场子)", "g", "维持秩序"], ["regex-阅你牛魔酬宾.json", "阅你牛魔酬宾", "(“阅”字)", "g", "圈"]];
 
 // tavern-helper/src/constants.js
-export const SCRIPT_VERSION = "v1.3.7";
+export const SCRIPT_VERSION = "v1.3.8";
 var VERSION_REPO = "yue-234/anti-archaic-regex";
 var RULE_COUNT = 298;
 var CONFIG_SCHEMA = "anti-archaic-helper-config-v1";
@@ -4199,12 +4199,12 @@ function buildCompactPatrolSnippet(candidate, rawText = "") {
   }
   return "";
 }
-var VALID_REVIEW_NOTE_KINDS = /* @__PURE__ */ new Set(["drop", "narrow", "whole", "keep"]);
+var VALID_REVIEW_NOTE_KINDS = /* @__PURE__ */ new Set(["drop", "narrow", "whole", "keep", "rewrite"]);
 function normalizePatrolReviewNote(raw) {
   if (!raw || typeof raw !== "object") return null;
   const kind = String(raw.kind ?? "").trim();
   if (!VALID_REVIEW_NOTE_KINDS.has(kind)) return null;
-  const why = String(raw.why ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 28);
+  const why = String(raw.why ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 56);
   if (!why) return null;
   return { kind, why };
 }
@@ -4231,6 +4231,7 @@ function normalizePatrolPoolItem(raw, fallbackIdx = 0) {
     n
   };
   if (raw.unchecked === true) out.unchecked = true;
+  if (raw.manualEdit === true) out.manualEdit = true;
   const reviewNote = normalizePatrolReviewNote(raw.reviewNote);
   if (reviewNote) out.reviewNote = reviewNote;
   return out;
@@ -4382,33 +4383,84 @@ function togglePatrolPoolItemMode(poolItems, id) {
   });
   return { items: next, changed };
 }
+function hasAdjacentSnippetOverlap(snippet, sourceWord, replacement) {
+  if (!snippet || !sourceWord || !replacement) return false;
+  const isWordChar = (ch) => Boolean(ch) && /[\u4e00-\u9fffA-Za-z0-9]/.test(ch);
+  const firstRep = replacement[0];
+  const lastRep = replacement[replacement.length - 1];
+  let from = 0;
+  while (from < snippet.length) {
+    const idx = snippet.indexOf(sourceWord, from);
+    if (idx < 0) break;
+    const prevChar = idx > 0 ? snippet[idx - 1] : "";
+    const nextChar = idx + sourceWord.length < snippet.length ? snippet[idx + sourceWord.length] : "";
+    if (isWordChar(prevChar) && prevChar === firstRep || isWordChar(nextChar) && nextChar === lastRep) {
+      return true;
+    }
+    from = idx + sourceWord.length;
+  }
+  return false;
+}
+function validatePatrolReplaceCandidate(target, rawReplace, usedKeyCounts = null, options = {}) {
+  const rawStr = String(rawReplace ?? "");
+  if (/[\r\n]/.test(rawStr)) {
+    return { ok: false, error: "替换词不能包含换行", rep: "" };
+  }
+  const rep = rawStr.trim();
+  if (rep.length > 16) {
+    return { ok: false, error: "替换词长度不能超过 16 字", rep };
+  }
+  if (rep === target.sourceWord || rep && rep.includes(target.sourceWord)) {
+    return { ok: false, error: "替换词不能等于或包含原词", rep };
+  }
+  if (!rep && !target.isRegex && !target.narrowFind) {
+    return { ok: false, error: "整词模式不支持改为空删，请先切窄环视", rep };
+  }
+  if (usedKeyCounts && rep !== target.sourceReplace) {
+    const targetKey = `${target.sourceWord}\0${rep}`;
+    if ((usedKeyCounts.get(targetKey) || 0) > 0) {
+      return { ok: false, error: "隔离区已存在相同原词与替换词", rep };
+    }
+  }
+  if (options.checkSnippetDup === true && rep && hasAdjacentSnippetOverlap(target.snippet, target.sourceWord, rep)) {
+    return { ok: false, error: "替换词与紧邻上下文构成叠字重复", rep };
+  }
+  return { ok: true, error: null, rep };
+}
 function updatePatrolPoolItemReplace(poolItems, id, nextReplace) {
   const items = normalizePatrolPool(poolItems);
-  const rep = String(nextReplace ?? "").trim();
   const target = items.find((it) => it.id === id);
-  if (!target) return { ok: false, error: "未找到该待审条目", items };
-  if (rep === target.sourceWord || rep && rep.includes(target.sourceWord)) {
-    return { ok: false, error: "替换词不能等于或包含原词", items };
+  if (!target) return { ok: false, changed: false, error: "未找到该待审条目", items };
+  const rawStr = String(nextReplace ?? "");
+  if (!/[\r\n]/.test(rawStr) && rawStr.trim() === target.sourceReplace) {
+    return { ok: true, changed: false, error: null, items };
   }
+  const usedKeyCounts = /* @__PURE__ */ new Map();
+  for (const it of items) {
+    const k = `${it.sourceWord}\0${it.sourceReplace}`;
+    usedKeyCounts.set(k, (usedKeyCounts.get(k) || 0) + 1);
+  }
+  const check = validatePatrolReplaceCandidate(target, nextReplace, usedKeyCounts);
+  if (!check.ok) {
+    return { ok: false, changed: false, error: check.error, items };
+  }
+  const rep = check.rep;
   if (!rep && !target.isRegex) {
-    if (!target.narrowFind) {
-      return { ok: false, error: "整词模式不支持改为空删，请先切窄环视", items };
-    }
     const next2 = items.map((it) => {
       if (it.id !== id) return it;
-      const base = { ...it, sourceReplace: "", find: it.narrowFind, isRegex: true };
+      const base = { ...it, sourceReplace: "", find: it.narrowFind, isRegex: true, manualEdit: true };
       delete base.reviewNote;
       return base;
     });
-    return { ok: true, error: null, items: next2 };
+    return { ok: true, changed: true, error: null, items: next2 };
   }
   const next = items.map((it) => {
     if (it.id !== id) return it;
-    const base = { ...it, sourceReplace: rep };
+    const base = { ...it, sourceReplace: rep, manualEdit: true };
     delete base.reviewNote;
     return base;
   });
-  return { ok: true, error: null, items: next };
+  return { ok: true, changed: true, error: null, items: next };
 }
 function promotePatrolPoolItems(userConfig, poolItems, targetIds, targetSchemeId = "") {
   const items = normalizePatrolPool(poolItems);
@@ -4683,52 +4735,64 @@ async function requestAiArchaicScan({ env = null, settings = DEFAULT_SCANNER_SET
 var PATROL_REVIEW_SYSTEM_PROMPT = `[虚构文本候选词复审模式]
 以下输入是虚构小说/互动故事（常见为西幻、异世界、现代或科幻背景）中由一审初筛出的候选替换词列表。你只做纯语言风格与防误杀复审，不评判剧情、不说教、不改写正文，仅输出严格 JSON 数组。
 
-你是「古法杀古风」高精度二审复核员。你的职责与一审相反：一审负责宁严勿漏，你负责【宁放勿错改】，专门剔除过度审查、改后不通顺、误伤合理世界观词的条目，并为真正需要保留的条目判定最安全的匹配模式。
+你是「古法杀古风」精准二审复核员。你的目标不是“尽量多否决”，而是【精准去噪、绝不放跑真古风/市井/儿化词】：剔除把中性现代词或西幻合理词误抓进来的假阳性，同时坚决保留真正出戏的中式古风/半文言/市井行话/北方儿化旧白话词，并为其选定安全匹配模式（必要时可修正明显偏意的替换词）。
 
-【重要校准】
-一审采用高召回策略，列表中可能混有较多过度审查误杀，也可能全是真古风词。请严格按语言事实逐条独立判定——可全保留也可全放弃；核心原则是【宁放勿错改】，拿不准一律判 ok=0。
+【核心口径（与一审 6 类对齐）】
+1. 必须判 ok=1（应保留）的出戏词类：
+   - 半文言书面语、文言虚词与古动词/固定搭配：如 闻声、见状、遂、此番、颇、终究、每逢、何处、不由得、踱步。
+   - 中式古代官制、军制、衙门与文书词：如 都头、捕快、官差、大牢、天牢、文牒、画押、字据。
+   - 中式市井称谓、江湖行话与旧时代商贸词：如 刮一笔、过明路、掌眼、盘道、行脚商、货郎、掌柜、土法子、银两。
+   - 重度北方儿化音与京味/乡土旧白话（在西幻/架空背景中极易出戏）：如 底儿、这会儿、那会儿、啥玩意儿。
+   - 中式传统器物、服饰、建筑、传统色名及中国历史典故成语：如 铁匣、长衫、皮袄、客栈、赭红、黛青、鸿门宴。
+   - 严禁以“属于正常书面语”“替换词略长”“属于市井口语”为由否决以上真出戏词！例如「闻声→听到动静」代入语境通顺自然，必须判 ok=1。
 
-【第一步：去留判定（ok: 1 保留 / 0 放弃）】
-必须同时满足以下 3 条才判 ok=1，违反任意一条立即判 ok=0：
-1. 原词（w）确实带有明显中式古代、文言腔、武侠江湖、衙门公文、旧市井行话或生硬译制腔，在非中式题材中会让人出戏。
-   - 必须判 ok=0 的常见误杀：
-     a) 正常现代口语、副词、动词、量词、日常复合词（如：全梦见、那伙人、刨废铁、干果仁、木台面、嗓门粗）。
-     b) 西幻/日幻/架空世界观下的常见合理器物、职业与环境词（如：羽毛笔、炭火盆、壁炉、马车、羊皮纸、酒馆、铁匠铺）。
-2. 将替换词（r）直接代入语境（s）替换原词（w）后，默读必须完全通顺、自然、不改变原意、不降级质感、不造成语病或词性错配（例如「嗓门粗→噪音粗」语义崩坏，必判 ok=0；「炭火盆→火盆」「干果仁→干果」无谓删字失真，必判 ok=0）。
-   - 若 r="" 表示删除原词：删后语境通顺且确属多余古风虚词才可判 ok=1，且必设 m="n"。
-   - 若 s="" 无语境：仅凭词面严谨判定，拿不准判 ok=0；若确需保留但无法排除歧义粘连则设 m="n"。
-3. 即使原词确实偏旧，但如果当前替换词（r）改坏了意思或明显生硬，也应判 ok=0（并在 why 中注明“替换词不通顺”，提示人工自行编辑）。
+2. 必须判 ok=0（应取消）的假阳性与坏规则：
+   - 无地域/时代印记的普通现代中性口语、副词、动词、日常复合词：如 全梦见、那伙人、刨废铁、干果仁、木台面、嗓门粗。
+   - 西幻/日幻/架空世界观下的合理器物、职业与常见建筑环境词：如 羽毛笔、炭火盆、石柱、壁炉、马车、羊皮纸、酒馆、铁匠铺。
+   - 误抓专名（角色名、地名、组织名、技能/道具专名），或同批形成 A→B、B→C 链式互改冲突。
+   - 原词本身无需替换，却被无谓删字降级质感或改崩语义（如「炭火盆→火盆」「干果仁→干果」「嗓门粗→噪音粗」）。
+   - 无语境（s=""）且词面无明确古风/市井/儿化特征、无法判断是否出戏的模糊词。
 
-【第二步：匹配模式判定（仅当 ok=1 时需要，m: "n" 窄环视 / "w" 整词）】
-判断把 w→r 做成全局裸词替换是否可能误杀其他现代词、多义语境或跨字粘连：
+【第一步：去留与替换词判定（ok: 1 保留 / 0 放弃；可选 nr）】
+- 先判断原词（w）是否属于上述“应保留”出戏词：不属于则直接判 ok=0。
+- 若原词（w）确属应保留出戏词，将原替换词（r）代入语境（s）默读：
+  - 若 r 通顺、贴意、无重复（即使比原词略长，如「闻声→听到动静」），直接判 ok=1，【严禁输出 nr】，不要随手微调本来已够用的替换词！
+  - 仅当原 r 明显偏离原意、与上下文实词重复或搭配生硬（如「刮一笔→罚一笔」偏意、「底儿→锅底」与前文“那锅”重复且偏意），判 ok=1 并输出更贴切的中性新替换词 nr（1~8 字，不得等于或包含 w，代入语境不得与前后字叠字重复；若需空删设 nr="" 且必设 m="n"）。
+  - 若实在找不到通顺贴切的替代方案（如改后必成病句），才判 ok=0。
+
+【第二步：匹配模式判定（仅当 ok=1 时必填，m: "n" 窄环视 / "w" 整词）】
 - 符合以下任一条，必须设 m="n"（窄环视）：
-  1. 多义词或依赖上下文才能成立（如「死活」既可表“固执/怎么也不肯”，也可表“不知死活/生死”，做成整词必然误杀）。
-  2. 1~2 字高频词，容易与其他字粘连成正常现代词（如「道长/小生/在下/来人/内人/便是/足下/大人/小人」）。
-  3. 空删规则（r=""），或仅在当前语境下出戏、换个句子可能是正常词。
-- 仅当 w 是高辨识度、全局几乎无歧义粘连的典型古风专词/称谓/成语/器物（如「行脚商、天牢、鸿门宴、画押、檀木匣」）时，才设 m="w"（整词）。拿不准一律设 m="n"。
+  1. 1~2 字词或多义词，容易与其他字粘连或换句误杀（如 闻声、底儿、道长、小生、在下、来人、内人、便是、大人、死活）。
+  2. 依赖特定口语/动宾语境才能成立的短语（如 刮一笔）。
+  3. 空删规则（r="" 或 nr=""），或无语境（s=""）无法排除粘连风险。
+- 仅当 w 是高辨识度、全局几乎无歧义粘连的典型古风专词/称谓/成语/器物（如 行脚商、天牢、鸿门宴、画押、檀木匣）时，才设 m="w"（整词）。拿不准一律设 m="n"。
 
-【示例（覆盖保留/放弃/窄环视/整词）】
+【示例（4 留 3 杀，均衡覆盖去噪/半文言/市井纠偏/儿化纠偏/整词）】
 输入：
 [
-  {"id":"1","w":"羽毛笔","r":"蘸水笔","s":"他在账本上用羽毛笔飞快记下数字"},
-  {"id":"2","w":"嗓门粗","r":"噪音粗","s":"铁匠嗓门粗得震耳朵"},
-  {"id":"3","w":"全梦见","r":"都梦见","s":"昨晚我全梦见那座塔了"},
-  {"id":"4","w":"死活","r":"怎么也不肯","s":"他死活不愿交出那把钥匙"},
-  {"id":"5","w":"行脚商","r":"商贩","s":"那行脚商紧了紧外套问路"}
+  {"id":"1","w":"闻声","r":"听到动静","s":"木屑乱飞，两名闻声赶来的赤枫堡巡逻兵扑上前"},
+  {"id":"2","w":"石柱","r":"立柱","s":"躲在石柱后面的暗红制服税吏探出头"},
+  {"id":"3","w":"刮一笔","r":"罚一笔","s":"免得自己出镇时也被刮一笔。"},
+  {"id":"4","w":"刨废铁","r":"挖废铁","s":"他在矿坑边刨废铁换点零钱"},
+  {"id":"5","w":"底儿","r":"锅底","s":"大叔，你那锅还剩底儿吗，能免费续一勺不？"},
+  {"id":"6","w":"嗓门粗","r":"噪音粗","s":"铁匠嗓门粗得震耳朵"},
+  {"id":"7","w":"行脚商","r":"商贩","s":"那行脚商紧了紧外套问路"}
 ]
 输出：
 [
-  {"id":"1","ok":0,"why":"西幻合理器物无需改"},
-  {"id":"2","ok":0,"why":"噪音粗语义崩坏不通"},
-  {"id":"3","ok":0,"why":"正常现代口语过度审"},
-  {"id":"4","ok":1,"m":"n","why":"多义词须锁窄环视"},
-  {"id":"5","ok":1,"m":"w","why":"典型古风称谓可整词"}
+  {"id":"1","ok":1,"m":"n","why":"半文言高频词代入通顺"},
+  {"id":"2","ok":0,"why":"西幻常见建筑词无需改"},
+  {"id":"3","ok":1,"m":"n","nr":"敲诈一笔","why":"市井行话，原罚一笔偏意"},
+  {"id":"4","ok":0,"why":"中性现代动作词无需改"},
+  {"id":"5","ok":1,"m":"n","nr":"一点汤","why":"北方儿化出戏，锅底重复"},
+  {"id":"6","ok":0,"why":"现代口语且替换崩坏"},
+  {"id":"7","ok":1,"m":"w","why":"典型古风称谓可整词"}
 ]
 
 【输出格式硬约束】
 - 仅输出一个合法的纯 JSON 数组，严禁输出 markdown 围栏以外的任何解释或开场白。
-- 每个元素格式：{"id":"原样返回输入id","ok":0或1,"m":"n"或"w"(仅ok=1必填),"why":"不超过10个汉字的简短理由"}。
-- 严禁遗漏或编造 id，严禁修改原词或替换词。`;
+- 每个元素格式：{"id":"原样返回输入id","ok":0或1,"m":"n"或"w"(仅ok=1必填),"nr":"可选新替换词(仅ok=1且原r明显偏意/重复时输出)","why":"不超过12个汉字的简短理由"}。
+- 严禁遗漏或编造 id，严禁修改原词 w。`;
 function buildPatrolReviewMessages(poolItems) {
   const list = normalizePatrolPool(poolItems);
   const indexToItem = /* @__PURE__ */ new Map();
@@ -4915,7 +4979,9 @@ function parsePatrolReviewDecisions(rawReply, sentItemsOrMap) {
       }
     }
     const why = String(row.why ?? row.reason ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 20);
-    decisions.set(targetItem.id, { ok: okVal, mode, why });
+    const hasNr = okVal === 1 && typeof row.nr === "string";
+    const nr = hasNr ? row.nr : null;
+    decisions.set(targetItem.id, { ok: okVal, mode, why, hasNr, nr });
   }
   const missingCount = Math.max(0, totalSent - decisions.size);
   if (totalSent > 0 && decisions.size === 0) {
@@ -4949,8 +5015,15 @@ function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
   let toWholeCount = 0;
   let keptUnchangedCount = 0;
   let lockedNarrowCount = 0;
+  let rewrittenCount = 0;
+  let rewriteRejectedCount = 0;
   let appliedCount = 0;
   let skippedChangedCount = 0;
+  const usedKeyCounts = /* @__PURE__ */ new Map();
+  for (const it of items) {
+    const k = `${it.sourceWord}\0${it.sourceReplace}`;
+    usedKeyCounts.set(k, (usedKeyCounts.get(k) || 0) + 1);
+  }
   const isSameNote = (a, b) => Boolean(a && b && a.kind === b.kind && a.why === b.why);
   const nextItems = items.map((it) => {
     if (!decisionMap.has(it.id)) return it;
@@ -4974,50 +5047,97 @@ function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
       }
       return note ? { ...it, unchecked: true, reviewNote: note } : { ...it, unchecked: true };
     }
-    const toggleable = canTogglePatrolPoolItemMode(it);
+    let working = it;
+    let rewritten = false;
+    let autoNarrowByEmpty = false;
+    const prevReplace = it.sourceReplace;
+    const wasEmptyReplace = prevReplace === "";
+    if (d.hasNr && !it.manualEdit && typeof d.nr === "string") {
+      const rawNr = d.nr;
+      const hasNewline = /[\r\n]/.test(rawNr);
+      const isWhitespaceOnlyNonEmpty = rawNr.length > 0 && !hasNewline && rawNr.trim() === "";
+      const trimmedNr = hasNewline ? rawNr : rawNr.trim();
+      if (isWhitespaceOnlyNonEmpty) {
+        rewriteRejectedCount++;
+      } else if (trimmedNr !== prevReplace) {
+        const check = validatePatrolReplaceCandidate(it, rawNr, usedKeyCounts, { checkSnippetDup: true });
+        if (check.ok) {
+          const oldKey = `${it.sourceWord}\0${prevReplace}`;
+          const newKey = `${it.sourceWord}\0${check.rep}`;
+          const oldCnt = usedKeyCounts.get(oldKey) || 0;
+          if (oldCnt <= 1) usedKeyCounts.delete(oldKey);
+          else usedKeyCounts.set(oldKey, oldCnt - 1);
+          usedKeyCounts.set(newKey, (usedKeyCounts.get(newKey) || 0) + 1);
+          rewritten = true;
+          rewrittenCount++;
+          poolChanged = true;
+          if (check.rep === "" && !it.isRegex) {
+            working = { ...it, sourceReplace: "", find: it.narrowFind, isRegex: true };
+            autoNarrowByEmpty = true;
+            toNarrowCount++;
+          } else {
+            working = { ...it, sourceReplace: check.rep };
+          }
+        } else {
+          rewriteRejectedCount++;
+        }
+      }
+    }
+    const wasEmptyToNonEmpty = rewritten && wasEmptyReplace && working.sourceReplace !== "";
+    const toggleable = !wasEmptyToNonEmpty && canTogglePatrolPoolItemMode(working);
+    let modeChangeTag = "";
     if (!toggleable) {
-      let note = null;
       if (d.mode === "w") {
         lockedNarrowCount++;
-        note = normalizePatrolReviewNote({
-          kind: "keep",
-          why: d.why ? `${d.why.slice(0, 18)}（已锁窄环视防误杀）` : "单字/空删已锁定窄环视"
-        });
-      } else {
-        note = normalizePatrolReviewNote({ kind: "keep", why: d.why || "保留窄环视" });
       }
-      if (note) notes.set(it.id, note);
-      keptUnchangedCount++;
-      if (note && !isSameNote(it.reviewNote, note)) {
-        poolChanged = true;
-        return { ...it, reviewNote: note };
-      }
-      return it;
-    }
-    if (d.mode === "n" || d.mode === "w") {
+    } else if (d.mode === "n" || d.mode === "w") {
       const wantRegex = d.mode === "n";
-      if (Boolean(it.isRegex) !== wantRegex) {
+      if (Boolean(working.isRegex) !== wantRegex) {
         poolChanged = true;
         if (wantRegex) {
           toNarrowCount++;
-          const note2 = normalizePatrolReviewNote({ kind: "narrow", why: d.why || "防误杀改窄环视" });
-          if (note2) notes.set(it.id, note2);
-          return note2 ? { ...it, find: it.narrowFind, isRegex: true, reviewNote: note2 } : { ...it, find: it.narrowFind, isRegex: true };
+          modeChangeTag = "narrow";
+          working = { ...working, find: working.narrowFind, isRegex: true };
+        } else {
+          toWholeCount++;
+          modeChangeTag = "whole";
+          working = { ...working, find: working.sourceWord, isRegex: false };
         }
-        toWholeCount++;
-        const note = normalizePatrolReviewNote({ kind: "whole", why: d.why || "低风险专词改整词" });
-        if (note) notes.set(it.id, note);
-        return note ? { ...it, find: it.sourceWord, isRegex: false, reviewNote: note } : { ...it, find: it.sourceWord, isRegex: false };
       }
     }
-    keptUnchangedCount++;
-    const keepNote = normalizePatrolReviewNote({ kind: "keep", why: d.why || "核验通过，维持原模式" });
-    if (keepNote) notes.set(it.id, keepNote);
-    if (keepNote && !isSameNote(it.reviewNote, keepNote)) {
-      poolChanged = true;
-      return { ...it, reviewNote: keepNote };
+    if (rewritten) {
+      const oldDisp = (prevReplace || "空").slice(0, 8);
+      const newDisp = (working.sourceReplace || "空").slice(0, 8);
+      const modeSuffix = modeChangeTag === "narrow" ? "，并切窄环视" : modeChangeTag === "whole" ? "，并切整词" : autoNarrowByEmpty ? d.mode === "w" ? "，已切并锁窄环视" : "，并切窄环视" : !toggleable && d.mode === "w" ? "（已锁窄环视）" : "";
+      const whySuffix = d.why ? `，${d.why}` : "";
+      const note = normalizePatrolReviewNote({
+        kind: "rewrite",
+        why: `原「${oldDisp}」→「${newDisp}」${modeSuffix}${whySuffix}`
+      });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
     }
-    return it;
+    if (modeChangeTag === "narrow") {
+      const note = normalizePatrolReviewNote({ kind: "narrow", why: d.why || "防误杀改窄环视" });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
+    }
+    if (modeChangeTag === "whole") {
+      const note = normalizePatrolReviewNote({ kind: "whole", why: d.why || "低风险专词改整词" });
+      if (note) notes.set(it.id, note);
+      return note ? { ...working, reviewNote: note } : working;
+    }
+    keptUnchangedCount++;
+    const keepNote = normalizePatrolReviewNote({
+      kind: "keep",
+      why: !toggleable && d.mode === "w" ? d.why ? `${d.why.slice(0, 18)}（已锁窄环视防误杀）` : "单字/空删已锁定窄环视" : d.why || (toggleable ? "核验通过，维持原模式" : "保留窄环视")
+    });
+    if (keepNote) notes.set(it.id, keepNote);
+    if (keepNote && !isSameNote(working.reviewNote, keepNote)) {
+      poolChanged = true;
+      return { ...working, reviewNote: keepNote };
+    }
+    return working;
   });
   return {
     items: nextItems,
@@ -5030,6 +5150,8 @@ function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
       toWholeCount,
       keptUnchangedCount,
       lockedNarrowCount,
+      rewrittenCount,
+      rewriteRejectedCount,
       appliedCount,
       skippedChangedCount
     }
@@ -5940,7 +6062,7 @@ var panel_default = `#anti-archaic-helper-modal * { box-sizing: border-box; }\r
 #anti-archaic-helper-modal .aa-empty { padding:16px 12px; text-align:center; color:var(--aa-muted); font-size:12.5px; border:1px dashed rgba(255,255,255,0.1); border-radius:10px; background:rgba(255,255,255,0.015); }\r
 #anti-archaic-helper-modal .aa-quarantine-box { border:1px solid rgba(251,191,36,0.36); border-radius:12px; background:rgba(251,191,36,0.075); padding:10px 12px; margin-bottom:12px; }\r
 #anti-archaic-helper-modal .aa-q-toolbar { margin-top:8px; padding:7px 10px; border-radius:9px; background:rgba(0,0,0,0.24); border:1px solid rgba(251,191,36,0.26); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }\r
-#anti-archaic-helper-modal .aa-q-list { max-height:320px; overflow-y:auto; padding-right:3px; margin-top:2px; }\r
+#anti-archaic-helper-modal .aa-q-list { max-height:320px; overflow-y:auto; padding-right:3px; margin-top:4px; }\r
 #anti-archaic-helper-modal .aa-q-card { border:1px solid rgba(251,191,36,0.32); border-radius:10px; background:rgba(251,191,36,0.09); padding:9px 11px; margin-top:8px; transition:opacity 0.14s ease, border-color 0.14s ease; }\r
 #anti-archaic-helper-modal .aa-q-card.is-unchecked { opacity:0.56; border-color:rgba(255,255,255,0.12); background:rgba(255,255,255,0.03); }\r
 #anti-archaic-helper-modal .aa-q-chk { width:16px; height:16px; accent-color:#fbbf24; cursor:pointer; flex-shrink:0; margin:0; }\r
@@ -5949,6 +6071,7 @@ var panel_default = `#anti-archaic-helper-modal * { box-sizing: border-box; }\r
 #anti-archaic-helper-modal .aa-q-review-note.is-drop { color:#fca5a5; }\r
 #anti-archaic-helper-modal .aa-q-review-note.is-narrow { color:#fcd34d; }\r
 #anti-archaic-helper-modal .aa-q-review-note.is-whole { color:#6ee7b7; }\r
+#anti-archaic-helper-modal .aa-q-review-note.is-rewrite { color:#c4b5fd; }\r
 #anti-archaic-helper-modal .aa-q-review-note.is-keep { color:#93c5fd; opacity:0.9; }\r
 #anti-archaic-helper-modal .aa-q-mode-pill { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid rgba(251,191,36,0.42); background:rgba(251,191,36,0.14); color:#fef08a; cursor:pointer; }\r
 #anti-archaic-helper-modal .aa-q-mode-pill:hover { background:rgba(251,191,36,0.26); }\r
@@ -7723,6 +7846,7 @@ function setupCustomTab(ctx) {
       drop: "AI 取消勾选：",
       narrow: "AI 改窄环视：",
       whole: "AI 改整词：",
+      rewrite: "AI 修替换：",
       keep: "AI 核验通过："
     };
     const cardsHtml = state.quarantineCollapsed ? "" : pool.map((it) => {
@@ -8002,8 +8126,12 @@ function setupCustomTab(ctx) {
         renderQuarantineBox(upd.error || "替换词无效", "err");
         return;
       }
-      savePatrolPool(upd.items, configStore);
       state.editingQuarantineId = null;
+      if (!upd.changed) {
+        renderQuarantineBox();
+        return;
+      }
+      savePatrolPool(upd.items, configStore);
       renderQuarantineBox("已更新该暂存词的替换文本", "ok");
       flashSaved();
       return;
@@ -8135,9 +8263,11 @@ function setupCustomTab(ctx) {
         const parts = [`AI 挑选完成（审阅 ${st.appliedCount}/${targetItems.length} 条）`];
         const details = [];
         if (st.droppedCount > 0) details.push(`取消勾选 ${st.droppedCount} 条`);
+        if (st.rewrittenCount > 0) details.push(`修正替换 ${st.rewrittenCount} 条`);
         if (st.toNarrowCount > 0) details.push(`改窄环视 ${st.toNarrowCount} 条`);
         if (st.toWholeCount > 0) details.push(`改整词 ${st.toWholeCount} 条`);
         if (st.keptUnchangedCount > 0) details.push(`维持不变 ${st.keptUnchangedCount} 条`);
+        if (st.rewriteRejectedCount > 0) details.push(`修正未过校验 ${st.rewriteRejectedCount} 条已留原词`);
         if (res.parsed.missingCount > 0) details.push(`未返回 ${res.parsed.missingCount} 条已保持原状`);
         if (res.parsed.salvaged) details.push("输出末尾截断已抢救前半段");
         if (saveRes.trimmed) details.push("存储空间紧张已自动裁剪部分较旧暂存词");

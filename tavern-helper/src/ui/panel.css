@@ -179,7 +179,7 @@
 #anti-archaic-helper-modal .aa-empty { padding:16px 12px; text-align:center; color:var(--aa-muted); font-size:12.5px; border:1px dashed rgba(255,255,255,0.1); border-radius:10px; background:rgba(255,255,255,0.015); }
 #anti-archaic-helper-modal .aa-quarantine-box { border:1px solid rgba(251,191,36,0.36); border-radius:12px; background:rgba(251,191,36,0.075); padding:10px 12px; margin-bottom:12px; }
 #anti-archaic-helper-modal .aa-q-toolbar { margin-top:8px; padding:7px 10px; border-radius:9px; background:rgba(0,0,0,0.24); border:1px solid rgba(251,191,36,0.26); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-#anti-archaic-helper-modal .aa-q-list { max-height:320px; overflow-y:auto; padding-right:3px; margin-top:2px; }
+#anti-archaic-helper-modal .aa-q-list { max-height:320px; overflow-y:auto; padding-right:3px; margin-top:4px; }
 #anti-archaic-helper-modal .aa-q-card { border:1px solid rgba(251,191,36,0.32); border-radius:10px; background:rgba(251,191,36,0.09); padding:9px 11px; margin-top:8px; transition:opacity 0.14s ease, border-color 0.14s ease; }
 #anti-archaic-helper-modal .aa-q-card.is-unchecked { opacity:0.56; border-color:rgba(255,255,255,0.12); background:rgba(255,255,255,0.03); }
 #anti-archaic-helper-modal .aa-q-chk { width:16px; height:16px; accent-color:#fbbf24; cursor:pointer; flex-shrink:0; margin:0; }
@@ -188,6 +188,7 @@
 #anti-archaic-helper-modal .aa-q-review-note.is-drop { color:#fca5a5; }
 #anti-archaic-helper-modal .aa-q-review-note.is-narrow { color:#fcd34d; }
 #anti-archaic-helper-modal .aa-q-review-note.is-whole { color:#6ee7b7; }
+#anti-archaic-helper-modal .aa-q-review-note.is-rewrite { color:#c4b5fd; }
 #anti-archaic-helper-modal .aa-q-review-note.is-keep { color:#93c5fd; opacity:0.9; }
 #anti-archaic-helper-modal .aa-q-mode-pill { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid rgba(251,191,36,0.42); background:rgba(251,191,36,0.14); color:#fef08a; cursor:pointer; }
 #anti-archaic-helper-modal .aa-q-mode-pill:hover { background:rgba(251,191,36,0.26); }

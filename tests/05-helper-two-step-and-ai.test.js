@@ -1583,6 +1583,192 @@ function registerTests(test) {
       resolveReset('[{"id":"1","ok":0,"why":"重置后的过期回调"}]');
       await runReset;
       assert.strictEqual(toasts.length, toastsBeforeResetResolve, 'reset-all 后的过期回调绝不得再弹 Toast 或污染状态');
+
+      // 场景 10：新版对齐一审 6 类口径 Prompt 契约 + 受控方案 A（可选 nr 修正替换词 + 5 重硬护栏 + manualEdit 锁 + XSS 转义）
+      const sentSysPrompt = reviewCalls[0].ordered_prompts[0].content;
+      assert.strictEqual(sentSysPrompt.includes('宁放勿错改'), false, '新版二审提示词不得再包含吓唬模型全灭的「宁放勿错改」');
+      assert.strictEqual(sentSysPrompt.includes('拿不准一律判 ok=0'), false, '新版二审提示词不得再包含「拿不准一律判 ok=0」');
+      assert.strictEqual(sentSysPrompt.includes('职责与一审相反'), false, '新版二审提示词不得再写「职责与一审相反」');
+      assert.strictEqual(sentSysPrompt.includes('闻声'), true, '新版二审提示词应点名保留半文言高频词「闻声」');
+      assert.strictEqual(sentSysPrompt.includes('一点汤'), true, '新版二审提示词示范「底儿」应改「一点汤」避免叠字');
+      assert.strictEqual(sentSysPrompt.includes('误抓专名'), true, '新版二审提示词应覆盖专名与链式冲突拦截');
+
+      const rewritePool = [
+        {
+          id: 'q_scrape',
+          sourceWord: '刮一笔',
+          sourceReplace: '罚一笔',
+          find: '/(?<=被)刮一笔/g',
+          isRegex: true,
+          narrowFind: '/(?<=被)刮一笔/g',
+          snippet: '免得自己出镇时也被刮一笔。',
+          n: 1
+        },
+        {
+          id: 'q_scrape_dup',
+          sourceWord: '刮一笔',
+          sourceReplace: '勒索一笔',
+          find: '/(?<=被)刮一笔/g',
+          isRegex: true,
+          narrowFind: '/(?<=被)刮一笔/g',
+          snippet: '出镇又被刮一笔。',
+          n: 1
+        },
+        {
+          id: 'q_bottom',
+          sourceWord: '底儿',
+          sourceReplace: '锅底',
+          find: '/(?<=剩)底儿(?=吗)/g',
+          isRegex: true,
+          narrowFind: '/(?<=剩)底儿(?=吗)/g',
+          snippet: '大叔，你那锅还剩底儿吗，能免费续一勺不？',
+          n: 1
+        },
+        {
+          id: 'q_manual_lock',
+          sourceWord: '闻声',
+          sourceReplace: '听到动静',
+          find: '/(?<=名)闻声(?=赶)/g',
+          isRegex: true,
+          narrowFind: '/(?<=名)闻声(?=赶)/g',
+          snippet: '两名闻声赶来的赤枫堡巡逻兵扑上前',
+          n: 1
+        },
+        {
+          id: 'q_empty_target',
+          sourceWord: '便是',
+          sourceReplace: '就是',
+          find: '便是',
+          isRegex: false,
+          narrowFind: '/(?<=这)便是(?=真)/g',
+          snippet: '这便是真相',
+          n: 1
+        }
+      ];
+      // 验证 updatePatrolPoolItemReplace：未改字保存不打 manualEdit；真正改字保存打 manualEdit；撞键与换行被拒
+      const noopUpd = mod.updatePatrolPoolItemReplace(rewritePool, 'q_manual_lock', '听到动静');
+      assert.strictEqual(noopUpd.ok, true);
+      assert.strictEqual(noopUpd.changed, false, '未改字直接保存应返回 changed=false');
+      assert.strictEqual(noopUpd.items.find(it => it.id === 'q_manual_lock').manualEdit, undefined, '未改字直接保存不得误打 manualEdit');
+      const dupUpd = mod.updatePatrolPoolItemReplace(rewritePool, 'q_scrape', '勒索一笔');
+      assert.strictEqual(dupUpd.ok, false, '手改替换词与池内已有 (原词,替换词) 撞键必须拦截');
+      assert.strictEqual(dupUpd.changed, false);
+      const nlUpd = mod.updatePatrolPoolItemReplace(rewritePool, 'q_manual_lock', '听到\n动静');
+      assert.strictEqual(nlUpd.ok, false, '替换词含换行必须拦截');
+      const realManualUpd = mod.updatePatrolPoolItemReplace(rewritePool, 'q_manual_lock', '听见动静');
+      assert.strictEqual(realManualUpd.ok, true);
+      assert.strictEqual(realManualUpd.changed, true);
+      assert.strictEqual(realManualUpd.items.find(it => it.id === 'q_manual_lock').manualEdit, true, '真正手改后应写入 manualEdit 保护锁');
+
+      // 验证 manualEdit 跨 mergeCandidatesIntoPatrolPool 与 togglePatrolPoolItemMode 保留
+      const mergedManual = mod.mergeCandidatesIntoPatrolPool(
+        realManualUpd.items,
+        [{ sourceWord: '闻声', replace: '听见动静', find: '/(?<=名)闻声(?=赶)/g', isRegex: true }],
+        '两名闻声赶来的赤枫堡巡逻兵'
+      );
+      assert.strictEqual(mergedManual.items.find(it => it.id === 'q_manual_lock').manualEdit, true, '同词再合并应保留 manualEdit');
+      const toggledManual = mod.togglePatrolPoolItemMode(mergedManual.items, 'q_manual_lock');
+      assert.strictEqual(toggledManual.items.find(it => it.id === 'q_manual_lock').manualEdit, true, '手动切换模式应保留 manualEdit');
+
+      mod.savePatrolPool(realManualUpd.items, uiStorage);
+      rt.openPanel('custom');
+      nextReplyFn = async () =>
+        JSON.stringify([
+          // 1) 合法 nr + XSS 字符转义校验（且带前后空格，验证自动 trim 且不与池内 勒索一笔 撞键）
+          { id: '1', ok: 1, m: 'n', nr: '  敲诈<b>一笔</b>  ', why: '市井行话，原罚一笔偏意' },
+          // 2) 尝试改写为池内已有的「敲诈<b>一笔</b>」撞键 -> 必须被 usedKeyCounts 拦截防静默吞条
+          { id: '2', ok: 1, m: 'n', nr: '敲诈<b>一笔</b>', why: '触发同批撞键应拒改' },
+          // 3) 紧邻叠字拦截：「还剩」+「剩汤」构成紧邻叠字 -> 必须拒改保留「锅底」
+          { id: '3', ok: 1, m: 'n', nr: '剩汤', why: '应被紧邻叠字拦截' },
+          // 4) manualEdit 手改保护锁：AI 企图改写用户手改的「听见动静」-> 必须跳过覆盖
+          { id: '4', ok: 1, m: 'n', nr: '察觉动静', why: '手改锁保护不得覆写' },
+          // 5) 整词改为空删 nr:"" 且 AI 标 m:"w" -> 必须自动切窄环视、计入 toNarrowCount 并标注已切并锁窄环视
+          { id: '5', ok: 1, m: 'w', nr: '', why: '冗余虚词改空删' }
+        ]);
+      await clickAction('quarantine-ai-review');
+
+      const afterRewritePool = mod.loadPatrolPool(uiStorage);
+      assert.strictEqual(afterRewritePool.length, 5, '同批撞键拒改后隔离池条数绝不得被静默吞掉');
+      const mapRw = new Map(afterRewritePool.map(it => [it.id, it]));
+      assert.strictEqual(mapRw.get('q_scrape').sourceReplace, '敲诈<b>一笔</b>', '合法 nr 应 trim 后原地更新替换词');
+      assert.strictEqual(mapRw.get('q_scrape').reviewNote.kind, 'rewrite');
+      assert.strictEqual(mapRw.get('q_scrape_dup').sourceReplace, '勒索一笔', '撞键 nr 必须回退保留原替换词');
+      assert.strictEqual(mapRw.get('q_bottom').sourceReplace, '锅底', '紧邻叠字「还剩+剩汤」必须被拒改保留原替换词');
+      assert.strictEqual(mapRw.get('q_manual_lock').sourceReplace, '听见动静', 'manualEdit 手改保护锁必须拦截 AI 覆盖替换词');
+      assert.strictEqual(mapRw.get('q_empty_target').sourceReplace, '', '有 narrowFind 的整词允许 AI 改为空删');
+      assert.strictEqual(mapRw.get('q_empty_target').isRegex, true, '改为空删后必须强制切为窄环视且忽略 m=w');
+      assert.strictEqual(mapRw.get('q_empty_target').find, '/(?<=这)便是(?=真)/g');
+      assert.ok(
+        mapRw.get('q_empty_target').reviewNote.why.includes('已切并锁窄环视'),
+        '整词改空删且 AI 标 m=w 时备注应明确标注已切并锁窄环视'
+      );
+
+      const rwHtml = qBox.innerHTML;
+      assert.strictEqual(rwHtml.includes('is-rewrite'), true, '改写条目应渲染淡紫色 is-rewrite 标签');
+      assert.strictEqual(rwHtml.includes('AI 修替换：'), true);
+      assert.strictEqual(rwHtml.includes('修正替换 2 条'), true);
+      assert.strictEqual(rwHtml.includes('改窄环视 1 条'), true, '整词改空删自动切窄环视必须计入改窄环视汇总');
+      assert.strictEqual(rwHtml.includes('修正未过校验 2 条已留原词'), true);
+      assert.strictEqual(rwHtml.includes('<b>一笔</b>'), false, 'nr 含 HTML 标签在渲染时必须严格转义防 XSS');
+      assert.strictEqual(rwHtml.includes('&lt;b&gt;一笔&lt;/b&gt;'), true);
+
+      // 场景 10b：非字符串 nr (false/[]/{}/123)、纯空格 nr、原空删改非空保守锁窄环视、AI 路径超长/含原词/含换行/无 narrowFind 拒改（F1/F2/F4）
+      const edgePool = [
+        { id: 'e_bool', sourceWord: '此番', sourceReplace: '这次', find: '/(?<=而)此番/g', isRegex: true, narrowFind: '/(?<=而)此番/g', snippet: '而此番行动', n: 1 },
+        { id: 'e_arr', sourceWord: '方才', sourceReplace: '刚才', find: '/(?<=他)方才/g', isRegex: true, narrowFind: '/(?<=他)方才/g', snippet: '他方才开口', n: 1 },
+        { id: 'e_obj', sourceWord: '颇为', sourceReplace: '十分', find: '/(?<=事)颇为/g', isRegex: true, narrowFind: '/(?<=事)颇为/g', snippet: '事颇为棘手', n: 1 },
+        { id: 'e_num', sourceWord: '见状', sourceReplace: '见此', find: '/(?<=她)见状/g', isRegex: true, narrowFind: '/(?<=她)见状/g', snippet: '她见状起身', n: 1 },
+        { id: 'e_ws', sourceWord: '作罢', sourceReplace: '算了', find: '/(?<=只)作罢/g', isRegex: true, narrowFind: '/(?<=只)作罢/g', snippet: '只好作罢', n: 1 },
+        { id: 'e_from_empty', sourceWord: '遂即', sourceReplace: '', find: '/(?<=他)遂即/g', isRegex: true, narrowFind: '/(?<=他)遂即/g', snippet: '他遂即动身', n: 1 },
+        { id: 'e_bad_len', sourceWord: '径直', sourceReplace: '直接', find: '/(?<=他)径直/g', isRegex: true, narrowFind: '/(?<=他)径直/g', snippet: '他径直走过', n: 1 },
+        { id: 'e_bad_self', sourceWord: '寻思', sourceReplace: '琢磨', find: '/(?<=暗)寻思/g', isRegex: true, narrowFind: '/(?<=暗)寻思/g', snippet: '暗自寻思着', n: 1 },
+        { id: 'e_bad_nl', sourceWord: '每逢', sourceReplace: '每当', find: '/(?<=且)每逢/g', isRegex: true, narrowFind: '/(?<=且)每逢/g', snippet: '且每逢雨夜', n: 1 },
+        { id: 'e_no_narrow', sourceWord: '行脚商', sourceReplace: '商贩', find: '行脚商', isRegex: false, narrowFind: '', snippet: '那行脚商来了', n: 1 }
+      ];
+      mod.savePatrolPool(edgePool, uiStorage);
+      nextReplyFn = async () =>
+        JSON.stringify([
+          { id: '1', ok: 1, m: 'n', nr: false, why: '布尔占位不得改词' },
+          { id: '2', ok: 1, m: 'n', nr: [], why: '空数组不得变空删' },
+          { id: '3', ok: 1, m: 'n', nr: {}, why: '对象不得变[object Object]' },
+          { id: '4', ok: 1, m: 'n', nr: 123, why: '数字不得污染替换词' },
+          { id: '5', ok: 1, m: 'n', nr: '   ', why: '纯空格串不得触发空删' },
+          { id: '6', ok: 1, m: 'w', nr: '立刻', why: '原空删改非空保守锁窄' },
+          { id: '7', ok: 1, m: 'n', nr: '这是一段超过十六个字的超长错误替换文本', why: '超16字拒改' },
+          { id: '8', ok: 1, m: 'n', nr: '仔细寻思一下', why: '含原词拒改' },
+          { id: '9', ok: 1, m: 'n', nr: '每次\n遇到', why: '含换行拒改' },
+          { id: '10', ok: 1, m: 'n', nr: '', why: '无narrowFind整词禁改空删' }
+        ]);
+      await clickAction('quarantine-ai-review');
+
+      const afterEdge = new Map(mod.loadPatrolPool(uiStorage).map(it => [it.id, it]));
+      assert.strictEqual(afterEdge.get('e_bool').sourceReplace, '这次', 'nr:false 不得污染替换词');
+      assert.strictEqual(afterEdge.get('e_arr').sourceReplace, '刚才', 'nr:[] 不得误触发空删');
+      assert.strictEqual(afterEdge.get('e_obj').sourceReplace, '十分', 'nr:{} 不得变成 [object Object]');
+      assert.strictEqual(afterEdge.get('e_num').sourceReplace, '见此', 'nr:123 不得污染替换词');
+      assert.strictEqual(afterEdge.get('e_ws').sourceReplace, '算了', '纯空格串 nr 不得触发空删');
+      assert.strictEqual(afterEdge.get('e_from_empty').sourceReplace, '立刻', '原空删条目允许 AI 改为非空替换词');
+      assert.strictEqual(afterEdge.get('e_from_empty').isRegex, true, '原空删改非空同一步必须保守锁窄环视，不得立即切整词');
+      assert.ok(afterEdge.get('e_from_empty').reviewNote.why.includes('已锁窄环视'), '原空删改非空且 AI 标 m=w 应注明已锁窄环视');
+      assert.strictEqual(afterEdge.get('e_bad_len').sourceReplace, '直接', '超过 16 字 nr 必须拒改');
+      assert.strictEqual(afterEdge.get('e_bad_self').sourceReplace, '琢磨', '包含原词的 nr 必须拒改');
+      assert.strictEqual(afterEdge.get('e_bad_nl').sourceReplace, '每当', '含换行的 nr 必须拒改');
+      assert.strictEqual(afterEdge.get('e_no_narrow').sourceReplace, '商贩', '无 narrowFind 的整词禁改空删');
+      assert.strictEqual(qBox.innerHTML.includes('修正替换 1 条'), true);
+      assert.strictEqual(qBox.innerHTML.includes('修正未过校验 5 条已留原词'), true);
+
+      // 二次确认：将「底儿」改为无叠字的「一点汤」应顺利通过
+      mod.savePatrolPool(afterRewritePool, uiStorage);
+      nextReplyFn = async () => JSON.stringify([{ id: '3', ok: 1, m: 'n', nr: '一点汤', why: '北方儿化出戏，锅底重复' }]);
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(
+        mod.loadPatrolPool(uiStorage).find(it => it.id === 'q_bottom').sourceReplace,
+        '一点汤',
+        '无叠字的「一点汤」应通过校验并原地修正'
+      );
+      const promotedManual = mod.promotePatrolPoolItems(rt.getConfig(), mod.loadPatrolPool(uiStorage), ['q_manual_lock']);
+      assert.strictEqual(promotedManual.added.length, 1);
+      assert.strictEqual('manualEdit' in promotedManual.added[0], false, '转正后的正式规则绝不得携带 manualEdit 字段');
     } finally {
       if (rt) rt.destroy();
       if (prevDoc === undefined) delete globalThis.document;

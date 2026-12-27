@@ -465,6 +465,7 @@ export function setupCustomTab(ctx) {
       drop: 'AI 取消勾选：',
       narrow: 'AI 改窄环视：',
       whole: 'AI 改整词：',
+      rewrite: 'AI 修替换：',
       keep: 'AI 核验通过：'
     };
     const cardsHtml = state.quarantineCollapsed
@@ -779,8 +780,12 @@ export function setupCustomTab(ctx) {
     renderQuarantineBox(upd.error || '替换词无效', 'err');
     return;
   }
-  savePatrolPool(upd.items, configStore);
   state.editingQuarantineId = null;
+  if (!upd.changed) {
+    renderQuarantineBox();
+    return;
+  }
+  savePatrolPool(upd.items, configStore);
   renderQuarantineBox('已更新该暂存词的替换文本', 'ok');
   flashSaved();
   return;
@@ -932,9 +937,11 @@ export function setupCustomTab(ctx) {
     const parts = [`AI 挑选完成（审阅 ${st.appliedCount}/${targetItems.length} 条）`];
     const details = [];
     if (st.droppedCount > 0) details.push(`取消勾选 ${st.droppedCount} 条`);
+    if (st.rewrittenCount > 0) details.push(`修正替换 ${st.rewrittenCount} 条`);
     if (st.toNarrowCount > 0) details.push(`改窄环视 ${st.toNarrowCount} 条`);
     if (st.toWholeCount > 0) details.push(`改整词 ${st.toWholeCount} 条`);
     if (st.keptUnchangedCount > 0) details.push(`维持不变 ${st.keptUnchangedCount} 条`);
+    if (st.rewriteRejectedCount > 0) details.push(`修正未过校验 ${st.rewriteRejectedCount} 条已留原词`);
     if (res.parsed.missingCount > 0) details.push(`未返回 ${res.parsed.missingCount} 条已保持原状`);
     if (res.parsed.salvaged) details.push('输出末尾截断已抢救前半段');
     if (saveRes.trimmed) details.push('存储空间紧张已自动裁剪部分较旧暂存词');
