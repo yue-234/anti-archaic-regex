@@ -13,7 +13,13 @@
 
 ## [Unreleased]
 
-### 待审隔离区新增「AI 挑选」二次严审能力
+---
+
+## [v1.3.7] - 2026-12-27
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；待审隔离区新增「AI 挑选」单次全量二次严审、一句话挑选理由与取消勾选态随隔离池暂存、截断抢救与竞态守卫，并将全部 AI 请求超时上限统一放宽至 600 秒以兼容高延迟渠道与慢思考模型。
+
+### 待审隔离区新增「AI 挑选」二次严审与超时适配
 - **待审隔离区新增「AI 挑选」高精度复审按钮**（[tavern-helper/src/ai-scanner.js](tavern-helper/src/ai-scanner.js)、[tavern-helper/src/ui/tab-custom.js](tavern-helper/src/ui/tab-custom.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/panel.css](tavern-helper/src/ui/panel.css)、[tavern-helper/src/ui/tab-ai.js](tavern-helper/src/ui/tab-ai.js)）：
   - 在待审隔离区工具栏「一键确定已勾选」左侧新增「AI 挑选」按钮（运行中切换为「取消挑选」），直接复用现有 AI 接口设置与三通道请求能力，对当前已勾选词条采用极简短序号（`1..N`）**单次全量发送**（上限 60 条仅消耗 1 次 API 调用，兼顾按次计费用户并保留完整语境视图）。
   - 内置与一审互补的「宁放勿错改」高精度复审提示词与字符级状态机截断抢救解析器：自动识别过度审查、西幻/架空合理器物（如羽毛笔、炭火盆）及改后语义崩坏/不通顺词条并**取消勾选**；对成立词条复核全局误杀风险（如多义词 `死活→怎么也不肯` 与易粘连 2 字词切回**窄环视**，无歧义典型古风专词切为**整词**），并严格遵守单字/空删规则的窄环视硬锁、绝不自动删词、绝不自动转正、绝不重勾用户已手动取消的项。
