@@ -872,7 +872,7 @@ export function setupCustomTab(ctx) {
 
   renderQuarantineBox(`正在调用 ${viaHint} 一次性复审 ${targetItems.length} 条已勾选词条，请稍候…`, 'info');
 
-  const reviewTimeoutMs = Math.max(AI_SCAN_TIMEOUT_MS, 90000);
+  const reviewTimeoutMs = AI_SCAN_TIMEOUT_MS;
   let timedOut = false;
   let timeoutHandle = null;
 

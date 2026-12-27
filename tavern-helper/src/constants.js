@@ -69,9 +69,9 @@ export const AI_SCAN_MAX_CHARS = 8000;
 
 export const AI_SCAN_MAX_CANDIDATES = 50;
 
-export const AI_SCAN_TIMEOUT_MS = 60000;
+export const AI_SCAN_TIMEOUT_MS = 600000;
 
-export const AI_MODELS_TIMEOUT_MS = 10000;
+export const AI_MODELS_TIMEOUT_MS = 600000;
 
 export const BG_PATROL_DEBOUNCE_MS = 2500;
 

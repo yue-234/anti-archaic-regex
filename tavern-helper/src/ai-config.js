@@ -556,7 +556,7 @@ export async function fetchOpenAiModels({ apiUrl, apiKey = '', fetchImpl = null,
     }
   } catch (e) {
     if (timedOut) {
-      throw new Error('拉取模型列表超时（超过 10 秒），请检查接口地址或直接手填模型名。');
+      throw new Error(`拉取模型列表超时（超过 ${Math.round(AI_MODELS_TIMEOUT_MS / 1000)} 秒），请检查接口地址或直接手填模型名。`);
     }
     if (e && e.name === 'AbortError') throw e;
     throw new Error(sanitizeHttpErrorBody(e && e.message ? e.message : String(e), apiKey));
