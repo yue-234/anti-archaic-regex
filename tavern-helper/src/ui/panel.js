@@ -57,7 +57,11 @@ export function openTavernPanel(rt, initialTab = 'general') {
     editingCustomId: null,
     quarantineCollapsed: false,
     editingQuarantineId: null,
-    quarantineUncheckedIds: new Set(),
+    quarantineReviewRunning: false,
+    quarantineReviewGen: 0,
+    quarantineReviewAbort: null,
+    quarantineStatusMsg: '',
+    quarantineStatusTone: '',
     scannerSettings: loadScannerSettings(configStore),
     promptItems: loadScannerPromptItems(configStore),
     expandedPromptIds: new Set(),
@@ -409,6 +413,16 @@ export function openTavernPanel(rt, initialTab = 'general') {
     rt.activeScanInvalidateOnSwipe = null;
     state.scanGeneration++;
     state.scanSourceSeq++;
+    state.quarantineReviewGen++;
+    state.quarantineReviewRunning = false;
+    if (state.quarantineReviewAbort) {
+      try {
+        state.quarantineReviewAbort.abort();
+      } catch {
+        // ignore
+      }
+      state.quarantineReviewAbort = null;
+    }
     if (state.scanAbortController) {
       try {
         state.scanAbortController.abort();

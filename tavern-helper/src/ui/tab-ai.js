@@ -251,6 +251,10 @@ export function setupAiTab(ctx) {
 
   const runAiScan = async ({ fromLatest = false } = {}) => {
     if (state.scanRunning) return;
+    if (state.quarantineReviewRunning) {
+      setScanStatus('warn', '待审隔离区「AI 挑选」正在进行中，请稍候或先取消挑选后再扫描。');
+      return;
+    }
     disarmTwoStep('ai-scan-clear-settings');
     state.scannerSettings = views.readScannerDraft();
     saveScannerSettings(state.scannerSettings, configStore);

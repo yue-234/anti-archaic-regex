@@ -184,6 +184,11 @@
 #anti-archaic-helper-modal .aa-q-card.is-unchecked { opacity:0.56; border-color:rgba(255,255,255,0.12); background:rgba(255,255,255,0.03); }
 #anti-archaic-helper-modal .aa-q-chk { width:16px; height:16px; accent-color:#fbbf24; cursor:pointer; flex-shrink:0; margin:0; }
 #anti-archaic-helper-modal .aa-q-snippet { margin-top:4px; padding-left:24px; font-size:11.5px; color:#fde68a; opacity:0.86; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#anti-archaic-helper-modal .aa-q-review-note { margin-top:3px; padding-left:24px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#anti-archaic-helper-modal .aa-q-review-note.is-drop { color:#fca5a5; }
+#anti-archaic-helper-modal .aa-q-review-note.is-narrow { color:#fcd34d; }
+#anti-archaic-helper-modal .aa-q-review-note.is-whole { color:#6ee7b7; }
+#anti-archaic-helper-modal .aa-q-review-note.is-keep { color:#93c5fd; opacity:0.9; }
 #anti-archaic-helper-modal .aa-q-mode-pill { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid rgba(251,191,36,0.42); background:rgba(251,191,36,0.14); color:#fef08a; cursor:pointer; }
 #anti-archaic-helper-modal .aa-q-mode-pill:hover { background:rgba(251,191,36,0.26); }
 #anti-archaic-helper-modal .aa-q-mode-pill.is-whole { border-color:rgba(52,211,153,0.45); background:rgba(52,211,153,0.16); color:#6ee7b7; }

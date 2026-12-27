@@ -1477,10 +1477,21 @@ export function setupSettingsTab(ctx) {
   armTwoStep('reset-all', btn, '恢复出厂默认设置', '再次点击确认重置', () => {
     bgPatrolState.chatEpoch++;
     clearBgPatrol({ abortOnly: true });
+    state.quarantineReviewGen++;
+    state.quarantineReviewRunning = false;
+    if (state.quarantineReviewAbort) {
+      try {
+        state.quarantineReviewAbort.abort();
+      } catch {
+        // ignore
+      }
+      state.quarantineReviewAbort = null;
+    }
     const res = mutateConfig(() => DEFAULT_CONFIG);
     clearPatrolPool(configStore);
     state.editingQuarantineId = null;
-    state.quarantineUncheckedIds.clear();
+    state.quarantineStatusMsg = '';
+    state.quarantineStatusTone = '';
     state.activeCustomSchemeId = '';
     state.customBatchMode = false;
     state.customSelectedIds.clear();

@@ -1,6 +1,7 @@
 // 自定义页：多方案管理、批量移动、[AI]分组折叠、规则表单与微黄隔离区
 import {
   RULE_COUNT,
+  AI_SCAN_TIMEOUT_MS,
   PATROL_POOL_MAX_ITEMS,
   escHtml
 } from '../constants.js';
@@ -24,21 +25,27 @@ import {
   groupCustomRulesForDisplay
 } from '../mistake-analyzer.js';
 import {
+  loadScannerSettings
+} from '../ai-config.js';
+import {
   loadPatrolPool,
   savePatrolPool,
   clearPatrolPool,
   canTogglePatrolPoolItemMode,
   togglePatrolPoolItemMode,
   updatePatrolPoolItemReplace,
-  promotePatrolPoolItems
+  promotePatrolPoolItems,
+  applyPatrolReviewDecisions,
+  requestPatrolPoolAiReview
 } from '../ai-scanner.js';
 import {
   triggerDownloadJson
 } from '../env.js';
 
 export function setupCustomTab(ctx) {
-  const { rt, doc, overlay, state, views, armTwoStep, flashSaved, syncMasterToggleBtn, renderHeaderAndTabs, renderAll } = ctx;
+  const { rt, doc, overlay, state, views, armTwoStep, disarmTwoStep, flashSaved, syncMasterToggleBtn, renderHeaderAndTabs, renderAll } = ctx;
   const {
+    env,
     g,
     configStore,
     notify,
@@ -400,19 +407,31 @@ export function setupCustomTab(ctx) {
 
   const updateQuarantineSelectionUi = poolInput => {
     const pool = Array.isArray(poolInput) ? poolInput : loadPatrolPool(configStore);
-    const checkedCount = pool.filter(it => !state.quarantineUncheckedIds.has(it.id)).length;
+    const checkedCount = pool.filter(it => !it.unchecked).length;
+    const reviewRunning = Boolean(state.quarantineReviewRunning);
     const countEl = overlay.querySelector('#aa-q-checked-count');
     if (countEl) countEl.textContent = `已勾选 ${checkedCount} / ${pool.length} 条`;
+    const aiBtn = overlay.querySelector('#aa-btn-q-ai-review');
+    if (aiBtn) {
+      aiBtn.disabled = checkedCount === 0 || reviewRunning;
+    }
     const applyBtn = overlay.querySelector('#aa-btn-q-promote-selected');
     if (applyBtn) {
-      applyBtn.disabled = checkedCount === 0;
+      applyBtn.disabled = checkedCount === 0 || reviewRunning;
       applyBtn.textContent = `一键确定已勾选 (${checkedCount})`;
     }
   };
 
-  const renderQuarantineBox = (statusMsg = '', statusTone = '') => {
+  const renderQuarantineBox = (statusMsg, statusTone = '') => {
     const box = overlay.querySelector('#aa-quarantine-box');
     if (!box) return;
+    if (statusMsg !== undefined) {
+      state.quarantineStatusMsg = String(statusMsg || '');
+      state.quarantineStatusTone = statusTone || '';
+    }
+    const effectiveStatusMsg = state.quarantineStatusMsg || '';
+    const effectiveStatusTone = state.quarantineStatusTone || '';
+    const reviewRunning = Boolean(state.quarantineReviewRunning);
     const prevListEl = box.querySelector ? box.querySelector('.aa-q-list') : null;
     const prevScrollTop = prevListEl && typeof prevListEl.scrollTop === 'number' ? prevListEl.scrollTop : 0;
     const prevEditInput = box.querySelector ? box.querySelector('.aa-q-edit-input') : null;
@@ -422,12 +441,10 @@ export function setupCustomTab(ctx) {
 
     const pool = loadPatrolPool(configStore);
     const validIds = new Set(pool.map(it => it.id));
-    for (const oldId of Array.from(state.quarantineUncheckedIds)) {
-      if (!validIds.has(oldId)) state.quarantineUncheckedIds.delete(oldId);
-    }
     if (pool.length === 0) {
       state.editingQuarantineId = null;
-      state.quarantineUncheckedIds.clear();
+      state.quarantineStatusMsg = '';
+      state.quarantineStatusTone = '';
       box.style.display = 'none';
       box.innerHTML = '';
       return;
@@ -435,13 +452,26 @@ export function setupCustomTab(ctx) {
     if (state.editingQuarantineId && !validIds.has(state.editingQuarantineId)) {
       state.editingQuarantineId = null;
     }
-    const checkedCount = pool.filter(it => !state.quarantineUncheckedIds.has(it.id)).length;
-    const statusColor = statusTone === 'err' ? '#fca5a5' : statusTone === 'ok' ? '#6ee7b7' : '#fde68a';
+    const checkedCount = pool.filter(it => !it.unchecked).length;
+    const statusColor =
+      effectiveStatusTone === 'err'
+        ? '#fca5a5'
+        : effectiveStatusTone === 'ok'
+          ? '#6ee7b7'
+          : effectiveStatusTone === 'info'
+            ? '#bfdbfe'
+            : '#fde68a';
+    const notePrefixMap = {
+      drop: 'AI 取消勾选：',
+      narrow: 'AI 改窄环视：',
+      whole: 'AI 改整词：',
+      keep: 'AI 核验通过：'
+    };
     const cardsHtml = state.quarantineCollapsed
       ? ''
       : pool
           .map(it => {
-            const checked = !state.quarantineUncheckedIds.has(it.id);
+            const checked = !it.unchecked;
             const toggleable = canTogglePatrolPoolItemMode(it);
             const modeLabel = it.isRegex ? '窄环视' : '整词';
             const modeTitle = toggleable
@@ -450,7 +480,7 @@ export function setupCustomTab(ctx) {
                 : '当前为整词匹配（高复用），点击可切回最窄环视'
               : '单字或空删规则锁定最窄环视，防止误杀';
             const repDisp = it.sourceReplace === '' ? '（删除）' : it.sourceReplace;
-            const isEditing = state.editingQuarantineId === it.id;
+            const isEditing = !reviewRunning && state.editingQuarantineId === it.id;
             const editVal = isEditing && prevEditQid === it.id && prevEditDraft !== null ? prevEditDraft : it.sourceReplace;
             const rightHtml = isEditing
               ? `<div class="aa-row" style="gap:5px;flex-wrap:nowrap;">
@@ -459,18 +489,21 @@ export function setupCustomTab(ctx) {
                    <button type="button" class="aa-btn sm" data-aa-action="quarantine-edit-cancel">取消</button>
                  </div>`
               : `<div class="aa-row" style="gap:5px;flex-shrink:0;">
-                   <button type="button" class="aa-btn sm primary" data-aa-action="quarantine-promote" data-aa-qid="${escHtml(it.id)}">确定使用</button>
-                   <button type="button" class="aa-btn sm" data-aa-action="quarantine-edit-start" data-aa-qid="${escHtml(it.id)}">编辑</button>
-                   <button type="button" class="aa-btn sm danger" data-aa-action="quarantine-delete" data-aa-qid="${escHtml(it.id)}" title="免确认一键删除该暂存词">删除</button>
+                   <button type="button" class="aa-btn sm primary" data-aa-action="quarantine-promote" data-aa-qid="${escHtml(it.id)}" ${reviewRunning ? 'disabled' : ''}>确定使用</button>
+                   <button type="button" class="aa-btn sm" data-aa-action="quarantine-edit-start" data-aa-qid="${escHtml(it.id)}" ${reviewRunning ? 'disabled' : ''}>编辑</button>
+                   <button type="button" class="aa-btn sm danger" data-aa-action="quarantine-delete" data-aa-qid="${escHtml(it.id)}" ${reviewRunning ? 'disabled' : ''} title="免确认一键删除该暂存词">删除</button>
                  </div>`;
+            const reviewNote = it.reviewNote || null;
+            const noteText = reviewNote ? `${notePrefixMap[reviewNote.kind] || 'AI 复审：'}${reviewNote.why || ''}` : '';
+            const noteKind = reviewNote && notePrefixMap[reviewNote.kind] ? reviewNote.kind : 'keep';
             return `
               <div class="aa-q-card ${checked ? '' : 'is-unchecked'}" data-aa-qid="${escHtml(it.id)}">
                 <div class="aa-row" style="justify-content:space-between;gap:8px;align-items:center;">
                   <div class="aa-row" style="gap:7px;flex:1;min-width:160px;align-items:center;">
-                    <input type="checkbox" class="aa-q-chk" data-aa-qid="${escHtml(it.id)}" ${checked ? 'checked' : ''} title="勾选以纳入「一键确定已勾选」" />
+                    <input type="checkbox" class="aa-q-chk" data-aa-qid="${escHtml(it.id)}" ${checked ? 'checked' : ''} ${reviewRunning ? 'disabled' : ''} title="勾选以纳入「一键确定已勾选」" />
                     <b style="font-size:13px;color:#fef3c7;">${escHtml(it.sourceWord)} → ${escHtml(repDisp)}</b>
                     <span class="aa-badge warn">暂未启用</span>
-                    <button type="button" class="aa-q-mode-pill ${it.isRegex ? '' : 'is-whole'}" data-aa-action="quarantine-toggle-mode" data-aa-qid="${escHtml(it.id)}" ${toggleable ? '' : 'disabled'} title="${escHtml(modeTitle)}">${modeLabel}${toggleable ? ' ⇄' : ''}</button>
+                    <button type="button" class="aa-q-mode-pill ${it.isRegex ? '' : 'is-whole'}" data-aa-action="quarantine-toggle-mode" data-aa-qid="${escHtml(it.id)}" ${toggleable && !reviewRunning ? '' : 'disabled'} title="${escHtml(modeTitle)}">${modeLabel}${toggleable ? ' ⇄' : ''}</button>
                     ${!it.isRegex && String(it.sourceWord || '').length === 2 ? '<span class="aa-badge warn" title="2 字整词将全局替换，转正前请确认不易与其他字粘连误杀，拿不准可点左侧切回窄环视">2字整词</span>' : ''}
                     ${it.n > 1 ? `<span class="aa-badge">×${it.n}</span>` : ''}
                     <code style="font-size:11px;color:#cbd5e1;opacity:0.85;">${escHtml(it.find)}</code>
@@ -478,10 +511,15 @@ export function setupCustomTab(ctx) {
                   ${rightHtml}
                 </div>
                 ${it.snippet ? `<div class="aa-q-snippet">语境：${escHtml(it.snippet)}</div>` : ''}
+                ${reviewNote ? `<div class="aa-q-review-note is-${noteKind}" title="${escHtml(noteText)}">${escHtml(noteText)}</div>` : ''}
               </div>
             `;
           })
           .join('');
+
+    const statusBarHtml = effectiveStatusMsg
+      ? `<div id="aa-q-status" class="aa-muted" style="margin-top:6px;font-size:11.5px;color:${statusColor};">${escHtml(effectiveStatusMsg)}</div>`
+      : '';
 
     box.style.display = 'block';
     box.innerHTML = `
@@ -490,21 +528,28 @@ export function setupCustomTab(ctx) {
           <span class="aa-sec-title" style="color:#fde68a;">待审隔离区（${pool.length}/${PATROL_POOL_MAX_ITEMS} 条 · 暂未生效）</span>
           <button type="button" class="aa-btn sm" data-aa-action="quarantine-toggle-collapse">${state.quarantineCollapsed ? '展开' : '收起'}</button>
         </div>
-        <button type="button" class="aa-btn sm danger" data-aa-action="quarantine-clear-all">清空隔离区</button>
+        <button type="button" class="aa-btn sm danger" data-aa-action="quarantine-clear-all" ${reviewRunning ? 'disabled' : ''}>清空隔离区</button>
       </div>
       ${
         state.quarantineCollapsed
-          ? ''
+          ? statusBarHtml
           : `
         <div class="aa-q-toolbar">
           <div class="aa-row" style="gap:6px;align-items:center;">
-            <button type="button" class="aa-btn sm" data-aa-action="quarantine-select-all">全选</button>
-            <button type="button" class="aa-btn sm" data-aa-action="quarantine-select-none">全不选</button>
+            <button type="button" class="aa-btn sm" data-aa-action="quarantine-select-all" ${reviewRunning ? 'disabled' : ''}>全选</button>
+            <button type="button" class="aa-btn sm" data-aa-action="quarantine-select-none" ${reviewRunning ? 'disabled' : ''}>全不选</button>
             <span id="aa-q-checked-count" class="aa-muted" style="font-size:12px;color:#fde68a;">已勾选 ${checkedCount} / ${pool.length} 条</span>
           </div>
-          <button type="button" class="aa-btn sm primary" id="aa-btn-q-promote-selected" data-aa-action="quarantine-promote-selected" ${checkedCount === 0 ? 'disabled' : ''}>一键确定已勾选 (${checkedCount})</button>
+          <div class="aa-row" style="gap:6px;align-items:center;">
+            ${
+              reviewRunning
+                ? '<button type="button" class="aa-btn sm danger" id="aa-btn-q-ai-review-cancel" data-aa-action="quarantine-ai-review-cancel">取消挑选</button>'
+                : `<button type="button" class="aa-btn sm" id="aa-btn-q-ai-review" data-aa-action="quarantine-ai-review" ${checkedCount === 0 ? 'disabled' : ''} title="用 AI 对已勾选词条做二次严审：取消过度审查或不通顺项，并重判窄环视/整词">AI 挑选</button>`
+            }
+            <button type="button" class="aa-btn sm primary" id="aa-btn-q-promote-selected" data-aa-action="quarantine-promote-selected" ${checkedCount === 0 || reviewRunning ? 'disabled' : ''}>一键确定已勾选 (${checkedCount})</button>
+          </div>
         </div>
-        ${statusMsg ? `<div id="aa-q-status" class="aa-muted" style="margin-top:6px;font-size:11.5px;color:${statusColor};">${escHtml(statusMsg)}</div>` : ''}
+        ${statusBarHtml}
         <div class="aa-q-list">${cardsHtml}</div>
       `
       }
@@ -613,18 +658,32 @@ export function setupCustomTab(ctx) {
   });
 
   overlay.querySelector('#aa-quarantine-box')?.addEventListener('change', ev => {
+    if (state.quarantineReviewRunning) return;
     const t = ev.target;
     if (!t || !t.classList || !t.classList.contains('aa-q-chk')) return;
     const qid = t.getAttribute('data-aa-qid');
     if (!qid) return;
-    if (t.checked) state.quarantineUncheckedIds.delete(qid);
-    else state.quarantineUncheckedIds.add(qid);
+    const cur = loadPatrolPool(configStore);
+    const next = cur.map(it => {
+      if (it.id !== qid) return it;
+      const base = { ...it };
+      delete base.reviewNote;
+      if (t.checked) delete base.unchecked;
+      else base.unchecked = true;
+      return base;
+    });
+    const saved = savePatrolPool(next, configStore);
     const card = t.closest ? t.closest('.aa-q-card') : null;
-    if (card) card.classList.toggle('is-unchecked', !t.checked);
-    updateQuarantineSelectionUi();
+    if (card) {
+      card.classList.toggle('is-unchecked', !t.checked);
+      const noteEl = card.querySelector ? card.querySelector('.aa-q-review-note') : null;
+      if (noteEl && noteEl.remove) noteEl.remove();
+    }
+    updateQuarantineSelectionUi(saved.items);
   });
 
   overlay.querySelector('#aa-quarantine-box')?.addEventListener('keydown', ev => {
+    if (state.quarantineReviewRunning) return;
     const t = ev.target;
     if (ev.key === 'Enter' && t && t.classList && t.classList.contains('aa-q-edit-input')) {
       ev.preventDefault();
@@ -637,20 +696,23 @@ export function setupCustomTab(ctx) {
   });
 
   const handle_quarantine_select_all = async (action, btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const cur = loadPatrolPool(configStore);
-  if (action === 'quarantine-select-all') {
-    state.quarantineUncheckedIds.clear();
-  } else {
-    for (const it of cur) state.quarantineUncheckedIds.add(it.id);
-  }
+  const selectAll = action === 'quarantine-select-all';
+  const next = cur.map(it => {
+    const base = { ...it };
+    if (selectAll) delete base.unchecked;
+    else base.unchecked = true;
+    return base;
+  });
+  const saved = savePatrolPool(next, configStore);
   overlay.querySelectorAll('#aa-quarantine-box .aa-q-chk').forEach(chk => {
-    const qid = chk.getAttribute('data-aa-qid');
-    const checked = Boolean(qid && !state.quarantineUncheckedIds.has(qid));
+    const checked = selectAll;
     chk.checked = checked;
     const card = chk.closest ? chk.closest('.aa-q-card') : null;
     if (card) card.classList.toggle('is-unchecked', !checked);
   });
-  updateQuarantineSelectionUi(cur);
+  updateQuarantineSelectionUi(saved.items);
   return;
   };
 
@@ -678,6 +740,7 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-toggle-mode': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const qid = btn.getAttribute('data-aa-qid');
   if (!qid) return;
   const cur = loadPatrolPool(configStore);
@@ -690,6 +753,7 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-edit-start': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   state.editingQuarantineId = btn.getAttribute('data-aa-qid') || null;
   renderQuarantineBox();
   const inp = overlay.querySelector('.aa-q-edit-input');
@@ -697,11 +761,13 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-edit-cancel': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   state.editingQuarantineId = null;
   renderQuarantineBox();
   return;
     },
     'quarantine-edit-save': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const qid = btn.getAttribute('data-aa-qid');
   const inp = Array.from(overlay.querySelectorAll('.aa-q-edit-input')).find(
     el => el.getAttribute('data-aa-qid') === qid
@@ -720,12 +786,12 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-delete': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const qid = btn.getAttribute('data-aa-qid');
   if (!qid) return;
   const cur = loadPatrolPool(configStore);
   const next = cur.filter(it => it.id !== qid);
   savePatrolPool(next, configStore);
-  state.quarantineUncheckedIds.delete(qid);
   if (state.editingQuarantineId === qid) state.editingQuarantineId = null;
   renderHeaderAndTabs();
   renderQuarantineBox();
@@ -733,10 +799,12 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-clear-all': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   armTwoStep('quarantine-clear-all', btn, '清空隔离区', '再次点击清空', () => {
     clearPatrolPool(configStore);
     state.editingQuarantineId = null;
-    state.quarantineUncheckedIds.clear();
+    state.quarantineStatusMsg = '';
+    state.quarantineStatusTone = '';
     renderHeaderAndTabs();
     renderQuarantineBox();
     flashSaved();
@@ -745,9 +813,170 @@ export function setupCustomTab(ctx) {
     },
     'quarantine-select-all': (btn, ev) => handle_quarantine_select_all('quarantine-select-all', btn, ev),
     'quarantine-select-none': (btn, ev) => handle_quarantine_select_all('quarantine-select-none', btn, ev),
+    'quarantine-ai-review-cancel': async (btn, ev) => {
+  if (!state.quarantineReviewRunning) return;
+  state.quarantineReviewGen++;
+  state.quarantineReviewRunning = false;
+  if (state.quarantineReviewAbort) {
+    try {
+      state.quarantineReviewAbort.abort();
+    } catch {
+      // ignore
+    }
+    state.quarantineReviewAbort = null;
+  }
+  renderQuarantineBox('已取消 AI 挑选，隔离区词条保持原状', 'warn');
+  return;
+    },
+    'quarantine-ai-review': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
+  if (state.scanRunning) {
+    renderQuarantineBox('AI 扫描正在进行中，请稍候或先取消扫描后再使用 AI 挑选', 'warn');
+    return;
+  }
+  const initialPool = loadPatrolPool(configStore);
+  const targetItems = initialPool.filter(it => !it.unchecked);
+  if (targetItems.length === 0) {
+    renderQuarantineBox('当前没有已勾选的隔离区词条可供 AI 挑选', 'warn');
+    return;
+  }
+
+  disarmTwoStep('quarantine-clear-all');
+  state.editingQuarantineId = null;
+  state.scannerSettings =
+    typeof views.readScannerDraft === 'function' ? views.readScannerDraft() : loadScannerSettings(configStore);
+
+  const myGen = ++state.quarantineReviewGen;
+  if (state.quarantineReviewAbort) {
+    try {
+      state.quarantineReviewAbort.abort();
+    } catch {
+      // ignore
+    }
+  }
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  state.quarantineReviewAbort = controller;
+  state.quarantineReviewRunning = true;
+
+  const initialPoolIds = new Set(initialPool.map(it => it.id));
+  const snapshotMap = new Map(
+    targetItems.map(it => [it.id, { sourceWord: it.sourceWord, sourceReplace: it.sourceReplace }])
+  );
+
+  const viaHint =
+    state.scannerSettings.mode === 'tavern'
+      ? '酒馆当前 API'
+      : state.scannerSettings.useTavernProxy && env && typeof env.generateRaw === 'function'
+        ? `外部接口（酒馆转发 · ${state.scannerSettings.model || '未填模型'}）`
+        : `外部接口（浏览器直连 · ${state.scannerSettings.model || '未填模型'}）`;
+
+  renderQuarantineBox(`正在调用 ${viaHint} 一次性复审 ${targetItems.length} 条已勾选词条，请稍候…`, 'info');
+
+  const reviewTimeoutMs = Math.max(AI_SCAN_TIMEOUT_MS, 90000);
+  let timedOut = false;
+  let timeoutHandle = null;
+
+  try {
+    const reqPromise = requestPatrolPoolAiReview({
+      env,
+      settings: state.scannerSettings,
+      items: targetItems,
+      signal: controller ? controller.signal : null
+    });
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        if (controller) {
+          try {
+            controller.abort();
+          } catch {
+            // ignore
+          }
+        }
+        const err = new Error(`AI 挑选超时（超过 ${Math.round(reviewTimeoutMs / 1000)} 秒），已自动中止，隔离区保持原状。`);
+        err.name = 'TimeoutError';
+        reject(err);
+      }, reviewTimeoutMs);
+    });
+    reqPromise.catch(() => {});
+    const res = await Promise.race([reqPromise, timeoutPromise]);
+    if (myGen !== state.quarantineReviewGen || rt.destroyed || !overlay.isConnected) return;
+
+    state.quarantineReviewRunning = false;
+    state.quarantineReviewAbort = null;
+
+    if (!res.ok || !res.parsed) {
+      const failMsg = res.error || 'AI 挑选返回异常，隔离区词条保持原状';
+      renderQuarantineBox(failMsg, 'err');
+      notify('warning', failMsg);
+      return;
+    }
+
+    const latestPool = loadPatrolPool(configStore);
+    const newArrivedCount = latestPool.filter(it => !initialPoolIds.has(it.id)).length;
+    const applied = applyPatrolReviewDecisions(latestPool, res.parsed.decisions, { snapshotMap });
+
+    let saveRes = { items: applied.items, saved: true, trimmed: false, error: null };
+    if (applied.poolChanged) {
+      saveRes = savePatrolPool(applied.items, configStore);
+      if (!saveRes.saved) {
+        const errMsg = `AI 挑选已完成，但写入本地存储失败（${saveRes.error || '存储空间不足'}），隔离区保持原状`;
+        renderHeaderAndTabs();
+        renderQuarantineBox(errMsg, 'err');
+        notify('error', errMsg);
+        return;
+      }
+    }
+
+    const st = applied.stats;
+    const parts = [`AI 挑选完成（审阅 ${st.appliedCount}/${targetItems.length} 条）`];
+    const details = [];
+    if (st.droppedCount > 0) details.push(`取消勾选 ${st.droppedCount} 条`);
+    if (st.toNarrowCount > 0) details.push(`改窄环视 ${st.toNarrowCount} 条`);
+    if (st.toWholeCount > 0) details.push(`改整词 ${st.toWholeCount} 条`);
+    if (st.keptUnchangedCount > 0) details.push(`维持不变 ${st.keptUnchangedCount} 条`);
+    if (res.parsed.missingCount > 0) details.push(`未返回 ${res.parsed.missingCount} 条已保持原状`);
+    if (res.parsed.salvaged) details.push('输出末尾截断已抢救前半段');
+    if (saveRes.trimmed) details.push('存储空间紧张已自动裁剪部分较旧暂存词');
+    if (newArrivedCount > 0) details.push(`期间后台新入队 ${newArrivedCount} 条未审`);
+    const summaryMsg = `${parts[0]}：${details.join('，') || '无变更'}`;
+
+    renderHeaderAndTabs();
+    renderQuarantineBox(summaryMsg, 'ok');
+    if (applied.poolChanged || st.droppedCount > 0) {
+      flashSaved();
+    }
+    notify('success', summaryMsg);
+  } catch (e) {
+    if (myGen !== state.quarantineReviewGen || rt.destroyed || !overlay.isConnected) return;
+    state.quarantineReviewRunning = false;
+    state.quarantineReviewAbort = null;
+    if (timedOut || (e && e.name === 'TimeoutError')) {
+      const timeoutMsg = e && e.message ? e.message : 'AI 挑选超时，隔离区保持原状';
+      renderQuarantineBox(timeoutMsg, 'err');
+      notify('warning', timeoutMsg);
+    } else if (e && e.name === 'AbortError') {
+      renderQuarantineBox('已取消 AI 挑选，隔离区词条保持原状', 'warn');
+    } else {
+      const errMsg = `AI 挑选失败：${e && e.message ? e.message : String(e)}`;
+      renderQuarantineBox(errMsg, 'err');
+      notify('error', errMsg);
+    }
+  } finally {
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    if (state.quarantineReviewAbort === controller) {
+      state.quarantineReviewAbort = null;
+    }
+  }
+  return;
+    },
     'quarantine-promote-selected': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const curPool = loadPatrolPool(configStore);
-  const chosenIds = curPool.filter(it => !state.quarantineUncheckedIds.has(it.id)).map(it => it.id);
+  const chosenIds = curPool.filter(it => !it.unchecked).map(it => it.id);
   if (chosenIds.length === 0) return;
   const targetScheme = resolveActiveScheme();
   let promoteRes = null;
@@ -797,6 +1026,7 @@ export function setupCustomTab(ctx) {
   return;
     },
     'quarantine-promote': async (btn, ev) => {
+  if (state.quarantineReviewRunning) return;
   const qid = btn.getAttribute('data-aa-qid');
   if (!qid) return;
   const curPool = loadPatrolPool(configStore);
@@ -820,7 +1050,6 @@ export function setupCustomTab(ctx) {
   if (promoteRes) {
     savePatrolPool(promoteRes.pool, configStore);
   }
-  state.quarantineUncheckedIds.delete(qid);
   if (state.editingQuarantineId === qid) state.editingQuarantineId = null;
   renderHeaderAndTabs();
   renderQuarantineBox();

@@ -1137,6 +1137,458 @@ function registerTests(test) {
       else globalThis.document = prevDoc;
     }
   });
+
+  test('待审隔离区「AI 挑选」单次全量二审、截断抢救、硬锁防误杀、竞态保护与取消守卫', async () => {
+    const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+    const mod = await import(pathToFileURL(distPath).href);
+
+    const byId = new Map();
+    const mounted = new Map();
+    let overlayNode = null;
+    const makeEl = (tag = 'div', { id = '', classes = [], attrs = {}, parent = null } = {}) => {
+      const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
+      if (id) attrMap.set('id', id);
+      const listeners = new Map();
+      const classSet = new Set(classes);
+      let htmlStr = '';
+      const el = {
+        tagName: tag.toUpperCase(),
+        id,
+        value: '',
+        checked: true,
+        disabled: false,
+        textContent: '',
+        style: { display: '', color: '', borderColor: '', background: '', cssText: '', setProperty() {} },
+        classList: {
+          add: (...xs) => xs.forEach(x => classSet.add(x)),
+          remove: (...xs) => xs.forEach(x => classSet.delete(x)),
+          contains: x => classSet.has(x),
+          toggle: (x, f) => (f === undefined ? (classSet.has(x) ? classSet.delete(x) : classSet.add(x)) : f ? classSet.add(x) : classSet.delete(x))
+        },
+        parentNode: parent,
+        isConnected: true,
+        setAttribute: (k, v) => attrMap.set(k, String(v)),
+        getAttribute: k => (attrMap.has(k) ? attrMap.get(k) : null),
+        addEventListener: (t, fn) => {
+          if (!listeners.has(t)) listeners.set(t, []);
+          listeners.get(t).push(fn);
+        },
+        removeEventListener: () => {},
+        dispatch: async (t, ev = {}) => {
+          for (const fn of listeners.get(t) || []) {
+            await fn({ preventDefault() {}, stopPropagation() {}, ...ev });
+          }
+        },
+        closest: sel => {
+          if (sel === '[data-aa-action]' && attrMap.has('data-aa-action')) return el;
+          if (sel === '[data-aa-tab]' && attrMap.has('data-aa-tab')) return el;
+          return null;
+        },
+        querySelector: sel => {
+          if (sel.startsWith('#')) return getById(sel);
+          return null;
+        },
+        querySelectorAll: () => [],
+        appendChild: child => {
+          if (child && child.id) mounted.set(child.id, child);
+          return child;
+        },
+        remove: () => {
+          el.isConnected = false;
+          if (el.id) mounted.delete(el.id);
+        },
+        contains: () => false,
+        focus: () => {},
+        select: () => {},
+        click: () => {}
+      };
+      Object.defineProperty(el, 'innerHTML', {
+        get: () => htmlStr,
+        set: v => {
+          htmlStr = String(v ?? '');
+        }
+      });
+      if (id) byId.set(`#${id}`, el);
+      return el;
+    };
+    const getById = sel => {
+      if (!byId.has(sel)) {
+        const id = sel.replace(/^#/, '');
+        makeEl('div', { id });
+      }
+      return byId.get(sel);
+    };
+
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      activeElement: null,
+      head: makeEl('head'),
+      body: makeEl('body'),
+      documentElement: {
+        appendChild: node => {
+          overlayNode = node;
+          if (node && node.id) mounted.set(node.id, node);
+          return node;
+        }
+      },
+      getElementById: id => mounted.get(id) || null,
+      createElement: tag => makeEl(tag)
+    };
+
+    const kv = new Map([
+      [
+        'anti_archaic_helper_update_cache_v4',
+        JSON.stringify({ checkedAt: Date.now(), result: { status: 'up-to-date', hasUpdate: false, currentVersion: mod.SCRIPT_VERSION } })
+      ]
+    ]);
+    let failPatrolWrite = false;
+    const uiStorage = {
+      getItem: k => (kv.has(k) ? kv.get(k) : null),
+      setItem: (k, v) => {
+        if (failPatrolWrite && k.includes('patrol')) {
+          throw new Error('QuotaExceededError');
+        }
+        kv.set(k, String(v));
+      },
+      removeItem: k => kv.delete(k)
+    };
+    const initialItems = [
+      {
+        id: 'q_feather',
+        sourceWord: '羽毛笔',
+        sourceReplace: '蘸水笔',
+        find: '羽毛笔',
+        isRegex: false,
+        narrowFind: '/(?<=起)羽毛笔(?=敲)/g',
+        snippet: '拿起羽毛笔敲了敲墨水瓶',
+        n: 1
+      },
+      {
+        id: 'q_voice',
+        sourceWord: '嗓门粗',
+        sourceReplace: '噪音粗',
+        find: '/嗓门粗(?=得震)/g',
+        isRegex: true,
+        narrowFind: '/嗓门粗(?=得震)/g',
+        snippet: '嗓门粗得震耳朵',
+        n: 1
+      },
+      {
+        id: 'q_deadalive',
+        sourceWord: '死活',
+        sourceReplace: '怎么也不肯',
+        find: '死活',
+        isRegex: false,
+        narrowFind: '/(?<=他)死活(?=不愿)/g',
+        snippet: '他死活不愿交出钥匙',
+        n: 1
+      },
+      {
+        id: 'q_peddler',
+        sourceWord: '行脚商',
+        sourceReplace: '商贩',
+        find: '/(?<=那)行脚商(?=紧)/g',
+        isRegex: true,
+        narrowFind: '/(?<=那)行脚商(?=紧)/g',
+        snippet: '那行脚商紧了紧外套',
+        n: 1
+      },
+      {
+        id: 'q_single',
+        sourceWord: '乃',
+        sourceReplace: '',
+        find: '/(?<=此)乃(?=真)/g',
+        isRegex: true,
+        narrowFind: '/(?<=此)乃(?=真)/g',
+        snippet: '此乃真迹',
+        n: 1
+      },
+      {
+        id: 'q_manual_off',
+        sourceWord: '干果仁',
+        sourceReplace: '干果',
+        find: '干果仁',
+        isRegex: false,
+        narrowFind: '/(?<=袋)干果仁/g',
+        snippet: '半袋干果仁',
+        n: 1
+      }
+    ];
+    mod.savePatrolPool(initialItems, uiStorage);
+    mod.saveScannerSettings({ mode: 'tavern' }, uiStorage);
+
+    const reviewCalls = [];
+    const stoppedIds = [];
+    const toasts = [];
+    let nextReplyFn = null;
+    let rt = null;
+    try {
+      rt = mod.initTavernHelper({
+        hasTavernHelper: true,
+        localStorage: uiStorage,
+        tavern_events: { MESSAGE_RECEIVED: 'msg_recv', MESSAGE_SWIPED: 'msg_swiped', CHAT_CHANGED: 'chat_changed' },
+        toastr: {
+          success: m => toasts.push(['success', m]),
+          warning: m => toasts.push(['warning', m]),
+          error: m => toasts.push(['error', m]),
+          info: m => toasts.push(['info', m])
+        },
+        eventOn: () => ({ stop() {} }),
+        eventRemoveListener: () => {},
+        getLastMessageId: () => 1,
+        getChatMessages: () => [],
+        setChatMessages: async () => {},
+        generateRaw: async payload => {
+          reviewCalls.push(payload);
+          return await nextReplyFn(payload);
+        },
+        stopGenerationById: id => {
+          stoppedIds.push(id);
+        }
+      });
+
+      rt.openPanel('custom');
+      const clickAction = (action, btnEl = null) =>
+        overlayNode.dispatch('click', { target: btnEl || makeEl('button', { attrs: { 'data-aa-action': action } }) });
+
+      const qBox = getById('#aa-quarantine-box');
+      assert.ok(qBox.innerHTML.includes('id="aa-btn-q-ai-review"'), '隔离区工具栏应渲染「AI 挑选」按钮');
+
+      // 先手动取消勾选 q_manual_off，确保 AI 挑选不会发送它、也不会把它重新勾回
+      const offChk = makeEl('input', { classes: ['aa-q-chk'], attrs: { 'data-aa-qid': 'q_manual_off' } });
+      offChk.checked = false;
+      await qBox.dispatch('change', { target: offChk });
+
+      // 场景 1：单次全量调用 + 运行期间锁高危操作 + 后台巡检并发新入队不覆写 + 硬锁窄环视 + XSS 转义 + 折叠保留状态
+      let resolveFirst = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveFirst = resolve;
+        });
+
+      const run1 = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+
+      assert.strictEqual(reviewCalls.length, 1, '无论多少条都应只调用 1 次 API（省按次收费）');
+      const sentUserPrompt = reviewCalls[0].ordered_prompts[1].content;
+      assert.strictEqual(sentUserPrompt.includes('羽毛笔'), true);
+      assert.strictEqual(sentUserPrompt.includes('干果仁'), false, '用户手动取消勾选的项不得送入 AI 挑选');
+      assert.strictEqual(sentUserPrompt.includes('(?<='), false, '发给 AI 的 payload 不得包含正则体干扰判断');
+      assert.strictEqual(qBox.innerHTML.includes('data-aa-action="quarantine-ai-review-cancel"'), true, '运行中应切换为「取消挑选」');
+
+      // 运行中尝试点击全不选 / 删除 / 清空隔离区，必须被竞态守卫拦截；同时拦截 AI 扫描页并发调用
+      await clickAction('quarantine-select-none');
+      assert.strictEqual(
+        mod.loadPatrolPool(uiStorage).filter(it => !it.unchecked).length,
+        5,
+        'AI 挑选运行中「全不选」必须被竞态守卫拦截，已勾选数不得变动'
+      );
+      await clickAction('quarantine-delete', makeEl('button', { attrs: { 'data-aa-action': 'quarantine-delete', 'data-aa-qid': 'q_feather' } }));
+      assert.strictEqual(mod.loadPatrolPool(uiStorage).length, 6, 'AI 挑选运行中不得允许删除隔离区词条');
+      await clickAction('ai-scan-latest');
+      assert.strictEqual(reviewCalls.length, 1, 'AI 挑选运行中点「AI 扫描」应被双向互斥拦截，不得发起第 2 次请求');
+      assert.ok(getById('#aa-scan-status').textContent.includes('AI 挑选'), 'AI 扫描状态栏应提示隔离区 AI 挑选正在进行中');
+
+      // 模拟运行期间后台巡检并发新增 1 条词条入池
+      const concurrentPool = mod.loadPatrolPool(uiStorage);
+      concurrentPool.unshift({
+        id: 'q_new_patrol',
+        sourceWord: '作甚',
+        sourceReplace: '干什么',
+        find: '/作甚(?=呢)/g',
+        isRegex: true,
+        narrowFind: '/作甚(?=呢)/g',
+        snippet: '你作甚呢',
+        n: 1
+      });
+      mod.savePatrolPool(concurrentPool, uiStorage);
+
+      // 返回带 <think>、围栏、编造 ID、重复 ID 和 XSS 文本的结果
+      resolveFirst(
+        '<think>分析过程</think>\n```json\n' +
+          JSON.stringify([
+            { id: '1', ok: 0, why: '西幻合理器物<img onerror=alert(1)>' },
+            { id: '2', ok: 0, why: '噪音粗语义崩坏不通' },
+            { id: '3', ok: 1, m: 'n', why: '防误杀不知死活' },
+            { id: '4', ok: 1, m: 'w', why: '典型古风专词可整词' },
+            { id: '5', ok: 1, m: 'w', why: '这是一段刚好二十个字符用来测试截断边界' },
+            { id: '5', ok: 0, why: '重复ID应被忽略' },
+            { id: '999', ok: 0, why: '编造ID应被丢弃' }
+          ]) +
+          '\n```'
+      );
+      await run1;
+
+      const afterPool1 = mod.loadPatrolPool(uiStorage);
+      assert.strictEqual(afterPool1.length, 7, 'AI 挑选绝不删词，且必须保留期间后台巡检新入队的词条');
+      assert.strictEqual(afterPool1.some(it => it.id === 'q_new_patrol'), true, '后台巡检并发新入队词条不得被旧快照覆写丢失');
+
+      const byRealId = new Map(afterPool1.map(it => [it.id, it]));
+      assert.strictEqual(byRealId.get('q_deadalive').isRegex, true, '「死活」应由整词切换为窄环视');
+      assert.strictEqual(byRealId.get('q_deadalive').find, '/(?<=他)死活(?=不愿)/g');
+      assert.strictEqual(byRealId.get('q_peddler').isRegex, false, '「行脚商」应由窄环视切换为整词');
+      assert.strictEqual(byRealId.get('q_peddler').find, '行脚商');
+      assert.strictEqual(byRealId.get('q_single').isRegex, true, '单字/空删规则必须死守窄环视硬锁，忽略 AI 的整词建议');
+      assert.ok(
+        byRealId.get('q_single').reviewNote && byRealId.get('q_single').reviewNote.why.endsWith('（已锁窄环视防误杀）'),
+        '硬锁说明拼接后闭合括号必须完整不得被截断'
+      );
+      assert.strictEqual(rt.getConfig().customRules.length, 0, 'AI 挑选绝不得自动转正任何规则');
+
+      const html1 = qBox.innerHTML;
+      assert.strictEqual(html1.includes('AI 挑选完成'), true);
+      assert.strictEqual(html1.includes('取消勾选 2 条'), true);
+      assert.strictEqual(html1.includes('改窄环视 1 条'), true);
+      assert.strictEqual(html1.includes('改整词 1 条'), true);
+      assert.strictEqual(html1.includes('期间后台新入队 1 条未审'), true);
+      assert.strictEqual(html1.includes('已勾选 4 / 7 条'), true, '手取消的干果仁 + 新放弃的 2 条 = 3 条未勾，其余 4 条仍勾选');
+      assert.strictEqual(html1.includes('<img onerror='), false, 'AI 挑选理由渲染必须严格转义防 XSS');
+      assert.strictEqual(html1.includes('&lt;img onerror='), true);
+
+      // 折叠再展开后，汇总状态文案不得被无参重绘冲掉
+      await clickAction('quarantine-toggle-collapse');
+      assert.strictEqual(qBox.innerHTML.includes('AI 挑选完成'), true, '折叠态仍应保留汇总状态提示');
+      await clickAction('quarantine-toggle-collapse');
+      assert.strictEqual(qBox.innerHTML.includes('AI 挑选完成'), true, '展开后仍应保留汇总状态提示');
+
+      // 关面板重开后，AI 挑选理由与取消勾选态必须随隔离池词条持久化保留，且后台巡检同词再合并不得复活已取消项
+      const mergedAgain = mod.mergeCandidatesIntoPatrolPool(
+        mod.loadPatrolPool(uiStorage),
+        [{ sourceWord: '羽毛笔', replace: '蘸水笔', find: '羽毛笔', isRegex: false }],
+        '他又拿起了羽毛笔。'
+      );
+      const mergedFeather = mergedAgain.items.find(it => it.id === 'q_feather');
+      assert.strictEqual(mergedFeather.unchecked, true, '后台巡检再次合并同词时应保留既有取消勾选态');
+      assert.ok(mergedFeather.reviewNote && mergedFeather.reviewNote.kind === 'drop', '后台巡检再次合并同词时应保留既有 AI 挑选理由');
+      await clickAction('close');
+      rt.openPanel('custom');
+      const reopenedHtml = qBox.innerHTML;
+      assert.strictEqual(reopenedHtml.includes('已勾选 4 / 7 条'), true, '关面板重开后取消勾选态必须持久保留');
+      assert.strictEqual(reopenedHtml.includes('AI 改窄环视：防误杀不知死活'), true, '关面板重开后 AI 挑选理由必须持久保留');
+      assert.strictEqual(reopenedHtml.includes('AI 取消勾选：噪音粗语义崩坏不通'), true, '关面板重开后取消勾选理由必须持久保留');
+      const promotedPreview = mod.promotePatrolPoolItems(rt.getConfig(), mod.loadPatrolPool(uiStorage), ['q_peddler']);
+      assert.strictEqual(promotedPreview.added.length, 1);
+      assert.strictEqual('reviewNote' in promotedPreview.added[0], false, '转正后的正式规则绝不得携带隔离区暂存理由字段');
+      assert.strictEqual('unchecked' in promotedPreview.added[0], false, '转正后的正式规则绝不得携带隔离区勾选字段');
+
+      // 场景 2：前缀含非 JSON [标签] 与合法数字数组 [1] 时应跳过前缀准确解析后方对象数组（H1 + 二审验雷）
+      nextReplyFn = async () =>
+        '[虚构文本候选词复审模式]\n参考 [1] 的语境，复审结果如下：\n[{"id":"1","ok":1,"m":"n","why":"跳过前缀方括号成功"}]';
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(qBox.innerHTML.includes('跳过前缀方括号成功'), true, '应跳过前导 [标签] 与合法 [1] 数组解析出真正的对象数组');
+
+      // 场景 3：末尾截断 JSON（含 why 内嵌 } 与转义引号）应能抢救前半段，未返回项保持原状
+      nextReplyFn = async () =>
+        '[{"id":"1","ok":0,"why":"测试含}与\\"引号仍可抢救"},{"id":"2","ok":1,"m":"w","why":"仍未写完就截断';
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(qBox.innerHTML.includes('输出末尾截断已抢救前半段'), true, '字符级状态机应成功抢救截断 JSON 前半段');
+      assert.strictEqual(qBox.innerHTML.includes('取消勾选 1 条'), true);
+
+      // 场景 4：空数组 [] 与全量非法字段数组必须 Fail-Closed，不得误报成功 Toast（M1）
+      for (const badPayload of ['[]', '[{"word":"羽毛笔","ok":9}]']) {
+        const beforeToasts = toasts.length;
+        const beforeChecked = qBox.innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1);
+        nextReplyFn = async () => badPayload;
+        await clickAction('quarantine-ai-review');
+        assert.strictEqual(qBox.innerHTML.includes('已保持隔离区原状'), true, `非法返回 ${badPayload} 必须 Fail-Closed`);
+        assert.deepStrictEqual(qBox.innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1), beforeChecked);
+        const addedToasts = toasts.slice(beforeToasts);
+        assert.strictEqual(addedToasts.some(([lvl]) => lvl === 'success'), false, 'Fail-Closed 绝不得弹出 success Toast');
+      }
+
+      // 场景 5：纯文本拒答 Fail-Closed，绝不误改勾选与模式
+      const beforeFailHtml = qBox.innerHTML;
+      const beforeFailCheckedMatch = beforeFailHtml.match(/已勾选 (\d+) \/ (\d+) 条/);
+      nextReplyFn = async () => '抱歉，我无法处理这段内容。';
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(qBox.innerHTML.includes('已保持隔离区原状'), true);
+      const afterFailCheckedMatch = qBox.innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/);
+      assert.deepStrictEqual(afterFailCheckedMatch.slice(1), beforeFailCheckedMatch.slice(1), 'Fail-Closed 时勾选数不得变动');
+
+      // 场景 6：保存隔离池写盘失败（QuotaExceededError）时不得假成功或弹 success Toast（M2）
+      const beforeWriteErrToasts = toasts.length;
+      failPatrolWrite = true;
+      try {
+        nextReplyFn = async () => '[{"id":"1","ok":0,"why":"触发写盘失败"}]';
+        await clickAction('quarantine-ai-review');
+      } finally {
+        failPatrolWrite = false;
+      }
+      assert.strictEqual(qBox.innerHTML.includes('写入本地存储失败'), true, '写盘失败时必须呈现明确错误提示');
+      assert.strictEqual(
+        toasts.slice(beforeWriteErrToasts).some(([lvl]) => lvl === 'success'),
+        false,
+        '写盘失败绝不得弹 success Toast'
+      );
+
+      // 手动切换模式后应自动清除该条过期 reviewNote
+      await clickAction(
+        'quarantine-toggle-mode',
+        makeEl('button', { attrs: { 'data-aa-action': 'quarantine-toggle-mode', 'data-aa-qid': 'q_peddler' } })
+      );
+      const peddlerAfterToggle = mod.loadPatrolPool(uiStorage).find(it => it.id === 'q_peddler');
+      assert.strictEqual(peddlerAfterToggle.reviewNote, undefined, '手动切换模式后应清除过期 AI 理由');
+
+      // 场景 7：运行中点「取消挑选」必须触发 stopGenerationById 且丢弃过期回调
+      let resolveCancelled = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveCancelled = resolve;
+        });
+      const runCancel = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      await clickAction('quarantine-ai-review-cancel');
+      assert.strictEqual(stoppedIds.length, 1, '取消挑选时应调用 stopGenerationById 中止宿主请求');
+      assert.strictEqual(qBox.innerHTML.includes('已取消 AI 挑选'), true);
+      const checkedAfterCancel = qBox.innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1);
+      resolveCancelled('[{"id":"1","ok":0,"why":"过期回调"},{"id":"2","ok":0,"why":"过期回调"},{"id":"3","ok":0,"why":"过期回调"}]');
+      await runCancel;
+      assert.deepStrictEqual(
+        qBox.innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1),
+        checkedAfterCancel,
+        '已取消的过期回调绝不能污染勾选状态'
+      );
+
+      // 场景 8：运行中关闭面板（close）触发 stopGenerationById 且过期回调不写盘
+      let resolveClosed = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveClosed = resolve;
+        });
+      const runClose = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      await clickAction('close');
+      assert.strictEqual(stoppedIds.length, 2, '关面板时应通过 panelCleanup 中止进行中的 AI 挑选');
+      const poolBeforeCloseResolve = JSON.stringify(mod.loadPatrolPool(uiStorage));
+      resolveClosed('[{"id":"1","ok":0,"why":"关面板后的过期回调"}]');
+      await runClose;
+      assert.strictEqual(JSON.stringify(mod.loadPatrolPool(uiStorage)), poolBeforeCloseResolve, '关面板后的过期回调绝不得写盘');
+
+      // 场景 9：运行中触发设置页「恢复出厂默认设置（reset-all）」必须中止 AI 挑选、解除锁态并丢弃过期回调（M3）
+      rt.openPanel('custom');
+      let resolveReset = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveReset = resolve;
+        });
+      const runReset = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      const resetBtn = makeEl('button', { attrs: { 'data-aa-action': 'reset-all' } });
+      resetBtn.textContent = '恢复出厂默认设置';
+      await clickAction('reset-all', resetBtn);
+      await clickAction('reset-all', resetBtn);
+      assert.strictEqual(stoppedIds.length, 3, 'reset-all 二次确认后必须调用 stopGenerationById 中止进行中的 AI 挑选');
+      assert.strictEqual(mod.loadPatrolPool(uiStorage).length, 0, 'reset-all 后隔离池应已清空');
+      const toastsBeforeResetResolve = toasts.length;
+      resolveReset('[{"id":"1","ok":0,"why":"重置后的过期回调"}]');
+      await runReset;
+      assert.strictEqual(toasts.length, toastsBeforeResetResolve, 'reset-all 后的过期回调绝不得再弹 Toast 或污染状态');
+    } finally {
+      if (rt) rt.destroy();
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+    }
+  });
 }
 
 module.exports = registerTests;
