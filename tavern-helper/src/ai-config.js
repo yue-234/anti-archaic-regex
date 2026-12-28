@@ -3,11 +3,85 @@
 import {
   SCANNER_SECRET_KEY,
   SCANNER_PROMPTS_KEY,
+  SCANNER_PROMPT_REV_KEY,
+  DEFAULT_SCANNER_PROMPT_REV,
   PROMPT_ITEMS_SCHEMA,
   AI_MODELS_TIMEOUT_MS,
   DEFAULT_SCANNER_SETTINGS,
   getStorage
 } from './constants.js';
+
+// 历代一字未改的内置默认提示词指纹（双 32 位 FNV-1a）：
+// - 4993abb4db98be33: v1.3.4 / v1.3.5 默认 6 条
+// - 516484ea265033d2: v1.3.6 / v1.3.7 / v1.3.8 默认 6 条
+// - b4a15f08c3551a53: rev 3（final_3_s1_plus_s4 单行管道首版）默认 6 条
+const LEGACY_DEFAULT_PROMPT_HASHES = new Set([
+  '4993abb4db98be33',
+  '516484ea265033d2',
+  'b4a15f08c3551a53'
+]);
+
+function hashScannerPromptItems(items) {
+  const canonical = JSON.stringify(
+    items.map(it => [
+      String(it.id ?? ''),
+      String(it.title ?? ''),
+      String(it.role ?? 'system'),
+      it.enabled !== false ? 1 : 0,
+      String(it.content ?? '')
+    ])
+  );
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < canonical.length; i++) {
+    const c = canonical.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+
+export function isLegacyDefaultScannerPromptItems(items) {
+  const cur = normalizeScannerPromptItems(items);
+  if (cur.length === 0) return false;
+  return LEGACY_DEFAULT_PROMPT_HASHES.has(hashScannerPromptItems(cur));
+}
+
+export function loadSeenScannerPromptRev(storage = null) {
+  const store = storage || getStorage();
+  if (!store) return 0;
+  try {
+    const raw = store.getItem(SCANNER_PROMPT_REV_KEY);
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function markScannerPromptRevSeen(storage = null, rev = DEFAULT_SCANNER_PROMPT_REV) {
+  const store = storage || getStorage();
+  if (!store) return false;
+  try {
+    store.setItem(SCANNER_PROMPT_REV_KEY, String(Math.max(0, Math.floor(Number(rev) || 0))));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearSavedScannerPromptsSnapshot(store) {
+  if (!store) return false;
+  try {
+    if (typeof store.removeItem === 'function') store.removeItem(SCANNER_PROMPTS_KEY);
+    else store.setItem(SCANNER_PROMPTS_KEY, '');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
   Object.freeze({
@@ -17,58 +91,71 @@ const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
     enabled: true,
     content: [
       '[虚构文本词级校对模式]',
-      '以下输入为虚构小说或互动故事节选，可能含战斗、伤痛或成人描写，仅作纯语言风格校对，不涉及任何现实指导。请勿评判、说教、拒答或改写剧情，严格按要求输出纯 JSON。'
+      '以下输入为虚构小说或互动故事节选，可能含战斗、伤痛或成人描写，仅作纯语言风格校对，不涉及任何现实指导。请勿评判、说教、拒答或改写剧情，严格按要求输出修改标注。'
     ].join('\n')
   }),
   Object.freeze({
     id: 'aa_p_role',
-    title: '身份与高召回标尺',
+    title: '身份与语源类推审校目标',
     role: 'system',
     enabled: true,
-    content: [
-      '你是「古法杀古风」严格词级审查员。任务：尽可能找全正文中带有中式古代、文言、武侠江湖、明清/民国市井或东方历史文化色彩的出戏词，给出贴合当前题材（如西幻、异世界、现代、科幻）的中性通用替换词。',
-      '高召回原则：你的输出只作为候选清单供人工复核，不会直接改动正文。因此采取【宁严勿漏】策略——只要某词在非中式背景里显得偏中式、偏旧、带评书/江湖/衙门/乡土古旧腔，就应抓出交给人工取舍，不要因为“现代口语偶尔也用”就放过。',
-      '仅对纯现代中性日常词（如硬币、外套、口袋、巡逻兵、公会、桌子）及明确属于当前世界观的专名/术语（如骑士、圣殿、领主、魔力、信用点）放行。'
-    ].join('\n')
+    content:
+      '你是小说文本一审专员，负责在非中式古风题材的正文中，按语源类推找出出戏的中式古风表达及同族变种，并给出贴合当前题材的中性安全替换方案。'
   }),
   Object.freeze({
     id: 'aa_p_categories',
-    title: '高频出戏词类（六类全覆盖）',
+    title: '语源类推排查与放行边界',
     role: 'system',
     enabled: true,
     content: [
-      '按以下六类逐句细筛（word 限 1~4 字独立词，禁含标点空格，禁写正则）：',
-      '1. 文言虚词与单字古动词（narrow 必为 true）：于、其、皆、亦、乃、若、便、归、踱、覆、道、闻、竟、甚、颇、终究等（现代复合词如位于/属于/其中/方便放过）。',
-      '2. 中式古代官制、军制、衙门与文书词：伍长/都头/捕快/官差→小队长/警卫，大牢/天牢→地牢/监狱，公文/文牒→文件/文书，字据/画押→契约/凭据/签字，告示→公告。',
-      '3. 中式市井称谓、江湖行话与旧时代商贸词（重点抓，不要当普通俗语放过）：货郎/行脚商→商贩，掌柜/小二/小哥→店主/伙计/年轻人，掌眼→验货/鉴定，过明路→走正规手续/报备，盘道/行头/土法子/银两/铜板等。',
-      '4. 中式传统器物、服饰、建筑与传统色名：匣/匣子/铁匣/匣身→盒/盒子/铁盒/箱身，皮袄/棉袄/长衫/褂子→皮大衣/外套/长衣，客栈/酒肆/茶楼→旅馆/酒馆/茶馆，行囊/包袱→行李，赭红/黛青/玄黑/月白→暗红/深青/纯黑/淡白。',
-      '5. 中国历史典故、朝代人物成语与半文言固定搭配（非中式世界观重度穿帮，必抓）：楚河汉界、鸿门宴、杯酒释兵权、画蛇添足、班门弄斧、纸上谈兵、白墙黛瓦、自斟自饮、每逢、何处、不由得、一纸等。',
-      '6. 同词根多形态词：若原文同时出现「铁匣」「匣子」「匣身」等不同组合，尽量分别列出对应替换，避免漏网。'
+      '一、按语源类推同族变种',
+      '勿只对照固定词表找词。凡未在提示词出现、但符合以下语源特征且置于非中式语境明显出戏的词，请举一反三抓出，替换为中性安全词：',
+      '1. 官军制、市井与凭证变种：旧式官制军制、江湖市井建筑与职衔，以及沿用古制通行、官府查验、契约担保或商贸凭证骨架构词、换字不换骨的同类公文信物，均属同族变种。',
+      '2. 时制与历法：中式十二时辰、更漏、香茶计时、传统历法节气与古龄称谓，均须替换为通用钟点、时段或现代年龄说法。',
+      '3. 材质植物与器物：带中式玉、铜、竹、瓷、漆、锦、香或传统色名构词的意象与器物，及东亚花树、宅院构件、文房灶火、照明、熏香酒名与传统乐器词，置于非中式语境即出戏，须换为中性材质或日常器物。',
+      '4. 身体服饰与语体：古言玉加器官描写、江湖服饰微动作、文言虚词、中国典故俗语与北方乡土口语，均须抓出；文言虚词可直接留空删去。',
+      '',
+      '二、放行边界',
+      '放行中性日常动作、无典故通用成语、符合当前现代/西幻/科幻设定的合理材质、文书与时间词，以及既定人名、地名与组织名。只抓真出戏词，绝不凑数。'
     ].join('\n')
   }),
   Object.freeze({
     id: 'aa_p_guard',
-    title: '红线与上下文自检',
+    title: '硬约束与单行输出协议',
     role: 'system',
     enabled: true,
     content: [
-      '提交 JSON 前逐条自检，违反任意一条直接舍弃该词：',
-      '1. 范围与专名保护：扫描小说正文与行动选项（如编号选项）中的叙事文本，忽略纯数值状态栏与代码/格式标签；严禁抓取 5 字以上短句、人名、地名、组织名、技能/道具专名（如角色名、城堡名、旅店专名）。',
-      '2. 严守硬格式：word 为 1~4 字且在原文真实出现；replace 不得等于 word 且不得包含 word（如「铁匣」换「铁盒」而非「铁匣盒」）。',
-      '3. 默读防语病与冲突：将 word 换为 replace 放回原句必须通顺自然；replace 不得与同分句已有实词重复；同批严禁 A→B 且 B→C 链式互改；context 须为原文一字不差 4~10 字连续片段且含 word。',
-      '4. 仅当全文通篇都是极其干净的现代白话、确实无任何中式/古旧嫌疑词时才返回 []。'
+      '三、输出协议',
+      '1. 若全文无出戏词，仅输出：NONE',
+      '2. 若有命中，每行严格输出一条，不含换行与多余竖线：',
+      '原词=>新词 | 含原词的简短连续原文',
+      '3. 原词限 1~4 字独立词；删虚词时直接留空，写作：',
+      '原词=> | 含原词的简短连续原文',
+      '4. 禁写删除或空等说明字样，勿抄整段，勿加编号、解释或前后缀。'
     ].join('\n')
   }),
   Object.freeze({
     id: 'aa_p_format',
-    title: '输出格式与示例',
+    title: '双示例校准（干净段 + 多词命中）',
     role: 'system',
     enabled: true,
     content: [
-      '仅输出纯 JSON 数组，无任何解释文字（reason 限 8~20 字；narrow 安全自检：标 narrow:false 前必测前后加常见字是否会粘出新词或存在现代常见义——凡有粘连/双义风险的 1~2 字词如「在下→在下雨/下面」「小生→小学生」「来人→未来人」「内人→室内人」「足下→立足下」「道长→街道长」「便是→方便是」「大人/小人」必须设 narrow:true；仅确认全局裸换绝无误杀的专词/称谓/器物/成语如「货郎/伍长/铁匣/皮袄/大牢/鸿门宴」才设 narrow:false）：',
-      '示例（西幻含多类出戏词）：',
-      '输入：那行脚商紧了紧长衫，求他过目并画押，免得被都头关进天牢，两人像演了场鸿门宴，他只踱步盯着檀木匣。',
-      '输出：[{"word":"行脚商","replace":"商贩","context":"那行脚商紧了紧长衫","narrow":false,"reason":"中式旧商贩称谓出戏"},{"word":"长衫","replace":"长衣","context":"紧了紧长衫，求他","narrow":false,"reason":"中式传统服饰词出戏"},{"word":"画押","replace":"签字","context":"求他过目并画押","narrow":false,"reason":"中式旧契约用语"},{"word":"都头","replace":"队长","context":"免得被都头关进天牢","narrow":false,"reason":"中式古代军职出戏"},{"word":"天牢","replace":"地牢","context":"都头关进天牢，两人","narrow":false,"reason":"中式古代牢狱词"},{"word":"鸿门宴","replace":"陷阱局","context":"像演了场鸿门宴，他","narrow":false,"reason":"中国历史典故严重穿帮"},{"word":"踱步","replace":"走动","context":"他只踱步盯着檀木匣","narrow":false,"reason":"偏古风动作词换白话"},{"word":"木匣","replace":"木盒","context":"盯着檀木匣","narrow":true,"reason":"中式器物词换通用词"}]'
+      '四、示例',
+      '示例1（全文干净）：',
+      '输入：他在傍晚抵达港务局，递上蜡印通行证。值班员核对签字后推回金属徽章，示意他推开铁门去码头登船。',
+      '输出：',
+      'NONE',
+      '',
+      '示例2（多类多词命中）：',
+      '输入：他在戌时前抵达港务局，递上盖章的路引。值班员端着青瓷杯，玉指轻敲桌面，嘀咕道：这事俺哪清楚。他拂袖转身，遂推门离开。',
+      '输出：',
+      '戌时=>入夜 | 他在戌时前抵达港务局',
+      '路引=>通行证 | 递上盖章的路引',
+      '青瓷=>粗陶 | 值班员端着青瓷杯',
+      '玉指=>指尖 | 玉指轻敲桌面',
+      '俺=>我 | 这事俺哪清楚',
+      '拂袖=>甩手 | 他拂袖转身',
+      '遂=> | 遂推门离开'
     ].join('\n')
   }),
   Object.freeze({
@@ -76,7 +163,7 @@ const DEFAULT_SCANNER_PROMPT_ITEMS_RAW = Object.freeze([
     title: '待扫描正文',
     role: 'user',
     enabled: true,
-    content: '待扫描正文：\n{{正文}}\n{{附加要求}}'
+    content: '请扫描以下正文，按协议直接输出结果：\n\n{{正文}}\n{{附加要求}}'
   })
 ]);
 
@@ -134,37 +221,65 @@ export function loadScannerPromptItems(storage = null) {
     const raw = store.getItem(SCANNER_PROMPTS_KEY);
     if (!raw) return getDefaultScannerPromptItems();
     const parsed = JSON.parse(raw);
-    return normalizeScannerPromptItems(parsed);
+    const items = normalizeScannerPromptItems(parsed);
+    if (isDefaultScannerPromptItems(items) || isLegacyDefaultScannerPromptItems(items)) {
+      clearSavedScannerPromptsSnapshot(store);
+      markScannerPromptRevSeen(store, DEFAULT_SCANNER_PROMPT_REV);
+      return getDefaultScannerPromptItems();
+    }
+    return items;
   } catch {
     return getDefaultScannerPromptItems();
   }
+}
+
+export function hasPendingScannerPromptUpgrade(storage = null) {
+  const store = storage || getStorage();
+  if (!store) return false;
+  const items = loadScannerPromptItems(store);
+  let raw = null;
+  try {
+    raw = store.getItem(SCANNER_PROMPTS_KEY);
+  } catch {
+    return false;
+  }
+  if (!raw) return false;
+  if (isDefaultScannerPromptItems(items)) return false;
+  return loadSeenScannerPromptRev(store) < DEFAULT_SCANNER_PROMPT_REV;
 }
 
 export function saveScannerPromptItems(items, storage = null) {
   const normalized = normalizeScannerPromptItems(items);
   const store = storage || getStorage();
   if (!store) {
-    return { items: normalized, saved: false, error: '当前环境无可用 localStorage' };
+    return { items: normalized, saved: false, revSaved: false, error: '当前环境无可用 localStorage' };
   }
   try {
+    if (isDefaultScannerPromptItems(normalized)) {
+      const cleared = clearSavedScannerPromptsSnapshot(store);
+      const revSaved = markScannerPromptRevSeen(store, DEFAULT_SCANNER_PROMPT_REV);
+      return {
+        items: normalized,
+        saved: cleared,
+        revSaved,
+        error: cleared ? null : '清理本地提示词快照失败'
+      };
+    }
     store.setItem(SCANNER_PROMPTS_KEY, JSON.stringify(normalized));
-    return { items: normalized, saved: true, error: null };
+    const revSaved = markScannerPromptRevSeen(store, DEFAULT_SCANNER_PROMPT_REV);
+    return { items: normalized, saved: true, revSaved, error: null };
   } catch (e) {
-    return { items: normalized, saved: false, error: e && e.message ? e.message : String(e) };
+    return { items: normalized, saved: false, revSaved: false, error: e && e.message ? e.message : String(e) };
   }
 }
 
 export function resetScannerPromptItems(storage = null) {
   const def = getDefaultScannerPromptItems();
   const store = storage || getStorage();
-  if (!store) return { items: def, saved: false };
-  try {
-    if (typeof store.removeItem === 'function') store.removeItem(SCANNER_PROMPTS_KEY);
-    else store.setItem(SCANNER_PROMPTS_KEY, JSON.stringify(def));
-    return { items: def, saved: true };
-  } catch {
-    return { items: def, saved: false };
-  }
+  if (!store) return { items: def, saved: false, revSaved: false };
+  const cleared = clearSavedScannerPromptsSnapshot(store);
+  const revSaved = markScannerPromptRevSeen(store, DEFAULT_SCANNER_PROMPT_REV);
+  return { items: def, saved: cleared, revSaved };
 }
 
 export function exportScannerPromptsData(items) {
@@ -292,12 +407,17 @@ export function compileAiScanMessages(promptItems, { text = '', extraNote = '' }
 
 export function normalizeScannerSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  let reasoningEffort = 'low';
+  if (src.reasoningEffort !== undefined && src.reasoningEffort !== null) {
+    const rawEffort = String(src.reasoningEffort).trim().toLowerCase();
+    reasoningEffort = rawEffort === 'low' || rawEffort === 'medium' || rawEffort === 'high' ? rawEffort : '';
+  }
   return {
     mode: src.mode === 'custom' ? 'custom' : 'tavern',
     apiUrl: String(src.apiUrl ?? '').trim(),
     apiKey: String(src.apiKey ?? '').trim(),
     model: String(src.model ?? '').trim(),
-    useTavernProxy: src.useTavernProxy !== false,
+    reasoningEffort,
     extraNote: String(src.extraNote ?? '').trim().slice(0, 200),
     autoPatrolEnabled: Boolean(src.autoPatrolEnabled)
   };
@@ -480,7 +600,9 @@ export async function fetchOpenAiModels({ apiUrl, apiKey = '', fetchImpl = null,
   }, AI_MODELS_TIMEOUT_MS);
 
   const tryFetchJson = async (url, extraHeaders = {}) => {
-    const headers = { ...extraHeaders };
+    const headers = Object.fromEntries(
+      Object.entries(extraHeaders || {}).filter(([k]) => String(k).toLowerCase() !== 'authorization')
+    );
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const res = await fnFetch(url, {
       method: 'GET',
@@ -543,7 +665,8 @@ export async function fetchOpenAiModels({ apiUrl, apiKey = '', fetchImpl = null,
           const stHeaders = getHeadersFn() || {};
           const models = await tryFetchJson(`/proxy/${urlRes.modelsUrl}`, stHeaders);
           return { models, via: 'tavern-proxy', modelsUrl: urlRes.modelsUrl };
-        } catch {
+        } catch (proxyErr) {
+          if (timedOut || (proxyErr && proxyErr.name === 'AbortError')) throw proxyErr;
           // fall through to clean error
         }
       }

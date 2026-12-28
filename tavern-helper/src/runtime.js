@@ -6,6 +6,7 @@ import {
   STORAGE_KEY,
   SCANNER_SECRET_KEY,
   SCANNER_PROMPTS_KEY,
+  SCANNER_PROMPT_REV_KEY,
   PATROL_POOL_KEY,
   SESSION_STATE_KEY,
   AI_SCAN_TIMEOUT_MS,
@@ -51,7 +52,9 @@ import {
   loadPatrolPool,
   savePatrolPool,
   mergeCandidatesIntoPatrolPool,
-  requestAiArchaicScan
+  applyPatrolReviewDecisions,
+  requestAiArchaicScan,
+  requestPatrolPoolAiReview
 } from './ai-scanner.js';
 import {
   parseSemver,
@@ -109,12 +112,63 @@ export function initTavernHelper(customEnv = null) {
   let activePanelSyncScanner = null;
   let activePanelSyncPatrol = null;
   let activeScanInvalidateOnSwipe = null;
+  let dismissedScannerPromptRev = 0;
 
   const bgPatrolState = {
     chatEpoch: 0,
     timerId: null,
     inFlight: false,
     abortCtrl: null
+  };
+
+  const quarantineReviewState = {
+    running: false,
+    gen: 0,
+    abortCtrl: null,
+    statusMsg: '',
+    statusTone: '',
+    targetCount: 0
+  };
+
+  const notifyPanelQuarantineSync = (opts = null) => {
+    if (typeof activePanelSyncPatrol === 'function') {
+      try {
+        activePanelSyncPatrol(opts);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const setQuarantineStatus = (msg = '', tone = '') => {
+    quarantineReviewState.statusMsg = String(msg || '');
+    quarantineReviewState.statusTone = tone || '';
+  };
+
+  const cancelQuarantineReview = ({
+    silent = false,
+    statusMsg = '已取消 AI 挑选，隔离区词条保持原状',
+    statusTone = 'warn'
+  } = {}) => {
+    const wasRunning = Boolean(quarantineReviewState.running);
+    quarantineReviewState.gen++;
+    quarantineReviewState.running = false;
+    quarantineReviewState.targetCount = 0;
+    if (quarantineReviewState.abortCtrl) {
+      try {
+        quarantineReviewState.abortCtrl.abort();
+      } catch {
+        // ignore
+      }
+      quarantineReviewState.abortCtrl = null;
+    }
+    if (silent) {
+      setQuarantineStatus('', '');
+    } else if (wasRunning) {
+      setQuarantineStatus(statusMsg, statusTone);
+      notifyPanelQuarantineSync();
+    }
+    return wasRunning;
   };
 
   const clearBgPatrol = ({ abortOnly = false } = {}) => {
@@ -1470,6 +1524,173 @@ export function initTavernHelper(customEnv = null) {
     if (old) old.remove();
   }
 
+  const startQuarantineReview = async ({ settingsOverride = null } = {}) => {
+    if (destroyed) return { ok: false, reason: 'destroyed' };
+    if (quarantineReviewState.running) return { ok: false, reason: 'already-running' };
+
+    const initialPool = loadPatrolPool(configStore);
+    const targetItems = initialPool.filter(it => !it.unchecked);
+    if (targetItems.length === 0) {
+      setQuarantineStatus('当前没有已勾选的隔离区词条可供 AI 挑选', 'warn');
+      notifyPanelQuarantineSync();
+      return { ok: false, reason: 'empty' };
+    }
+
+    const settings = settingsOverride || loadScannerSettings(configStore);
+    const myGen = ++quarantineReviewState.gen;
+    if (quarantineReviewState.abortCtrl) {
+      try {
+        quarantineReviewState.abortCtrl.abort();
+      } catch {
+        // ignore
+      }
+    }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    quarantineReviewState.abortCtrl = controller;
+    quarantineReviewState.running = true;
+    quarantineReviewState.targetCount = targetItems.length;
+
+    const initialPoolIds = new Set(initialPool.map(it => it.id));
+    const snapshotMap = new Map(
+      targetItems.map(it => [it.id, { sourceWord: it.sourceWord, sourceReplace: it.sourceReplace }])
+    );
+
+    const effortHint =
+      settings.reasoningEffort === 'low'
+        ? ' · 低思考'
+        : settings.reasoningEffort === 'medium'
+          ? ' · 中思考'
+          : settings.reasoningEffort === 'high'
+            ? ' · 高思考'
+            : '';
+    const viaHint =
+      settings.mode === 'tavern'
+        ? '酒馆当前 API'
+        : `外部接口（${settings.model || '未填模型'}${effortHint}）`;
+
+    setQuarantineStatus(
+      `正在调用 ${viaHint} 一次性复审 ${targetItems.length} 条已勾选词条（可关闭窗口，后台自动完成）…`,
+      'info'
+    );
+    notifyPanelQuarantineSync();
+
+    const reviewTimeoutMs = AI_SCAN_TIMEOUT_MS;
+    let timedOut = false;
+    let timeoutHandle = null;
+
+    try {
+      const reqPromise = requestPatrolPoolAiReview({
+        env,
+        settings,
+        items: targetItems,
+        fetchImpl: customEnv && typeof customEnv.fetch === 'function' ? customEnv.fetch : null,
+        signal: controller ? controller.signal : null
+      });
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          timedOut = true;
+          if (controller) {
+            try {
+              controller.abort();
+            } catch {
+              // ignore
+            }
+          }
+          const err = new Error(`AI 挑选超时（超过 ${Math.round(reviewTimeoutMs / 1000)} 秒），已自动中止，隔离区保持原状。`);
+          err.name = 'TimeoutError';
+          reject(err);
+        }, reviewTimeoutMs);
+      });
+      reqPromise.catch(() => {});
+      const res = await Promise.race([reqPromise, timeoutPromise]);
+      if (myGen !== quarantineReviewState.gen || destroyed) return { ok: false, reason: 'stale' };
+
+      quarantineReviewState.running = false;
+      quarantineReviewState.abortCtrl = null;
+      quarantineReviewState.targetCount = 0;
+
+      if (!res.ok || !res.parsed) {
+        const failMsg = res.error || 'AI 挑选返回异常，隔离区词条保持原状';
+        setQuarantineStatus(failMsg, 'err');
+        notifyPanelQuarantineSync();
+        notify('warning', failMsg);
+        return { ok: false, reason: 'parse-error', error: failMsg };
+      }
+
+      syncConfigFromStorage();
+      const latestPool = loadPatrolPool(configStore);
+      const newArrivedCount = latestPool.filter(it => !initialPoolIds.has(it.id)).length;
+      const applied = applyPatrolReviewDecisions(latestPool, res.parsed.decisions, {
+        snapshotMap,
+        userConfig: config
+      });
+
+      let saveRes = { items: applied.items, saved: true, trimmed: false, error: null };
+      if (applied.poolChanged) {
+        saveRes = savePatrolPool(applied.items, configStore);
+        if (!saveRes.saved) {
+          const errMsg = `AI 挑选已完成，但写入本地存储失败（${saveRes.error || '存储空间不足'}），隔离区保持原状`;
+          setQuarantineStatus(errMsg, 'err');
+          notifyPanelQuarantineSync();
+          notify('error', errMsg);
+          return { ok: false, reason: 'save-error', error: errMsg };
+        }
+      }
+
+      const st = applied.stats;
+      const parts = [`AI 挑选完成（审阅 ${st.appliedCount}/${targetItems.length} 条）`];
+      const details = [];
+      if (st.droppedCount > 0) details.push(`取消勾选 ${st.droppedCount} 条`);
+      if (st.rewrittenCount > 0) details.push(`修正替换 ${st.rewrittenCount} 条`);
+      if (st.toNarrowCount > 0) details.push(`改窄环视 ${st.toNarrowCount} 条`);
+      if (st.toWholeCount > 0) details.push(`改整词 ${st.toWholeCount} 条`);
+      if (st.keptUnchangedCount > 0) details.push(`维持不变 ${st.keptUnchangedCount} 条`);
+      if (st.rewriteRejectedCount > 0) details.push(`修正未过校验 ${st.rewriteRejectedCount} 条已留原词`);
+      if (st.skippedChangedCount > 0) details.push(`并发变动跳过 ${st.skippedChangedCount} 条`);
+      if (res.parsed.missingCount > 0) details.push(`未返回 ${res.parsed.missingCount} 条已保持原状`);
+      if (res.parsed.salvaged) details.push('输出末尾截断已抢救前半段');
+      if (saveRes.trimmed) details.push('存储空间紧张已自动裁剪部分较旧暂存词');
+      if (newArrivedCount > 0) details.push(`期间后台新入队 ${newArrivedCount} 条未审`);
+      const summaryMsg = `${parts[0]}：${details.join('，') || '无变更'}`;
+
+      const onlySkippedOrEmpty = st.appliedCount === 0 && (st.skippedChangedCount > 0 || latestPool.length === 0);
+      setQuarantineStatus(summaryMsg, onlySkippedOrEmpty ? 'warn' : 'ok');
+      notifyPanelQuarantineSync({ flash: applied.poolChanged || st.droppedCount > 0 });
+      notify(onlySkippedOrEmpty ? 'warning' : 'success', summaryMsg);
+      return { ok: true, summaryMsg, stats: st };
+    } catch (e) {
+      if (myGen !== quarantineReviewState.gen || destroyed) return { ok: false, reason: 'stale' };
+      quarantineReviewState.running = false;
+      quarantineReviewState.abortCtrl = null;
+      quarantineReviewState.targetCount = 0;
+      if (timedOut || (e && e.name === 'TimeoutError')) {
+        const timeoutMsg = e && e.message ? e.message : 'AI 挑选超时，隔离区保持原状';
+        setQuarantineStatus(timeoutMsg, 'err');
+        notifyPanelQuarantineSync();
+        notify('warning', timeoutMsg);
+        return { ok: false, reason: 'timeout', error: timeoutMsg };
+      }
+      if (e && e.name === 'AbortError') {
+        setQuarantineStatus('已取消 AI 挑选，隔离区词条保持原状', 'warn');
+        notifyPanelQuarantineSync();
+        return { ok: false, reason: 'aborted' };
+      }
+      const errMsg = `AI 挑选失败：${e && e.message ? e.message : String(e)}`;
+      setQuarantineStatus(errMsg, 'err');
+      notifyPanelQuarantineSync();
+      notify('error', errMsg);
+      return { ok: false, reason: 'error', error: errMsg };
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (quarantineReviewState.abortCtrl === controller) {
+        quarantineReviewState.abortCtrl = null;
+      }
+    }
+  };
+
   const panelRuntimeBridge = {
     customEnv,
     env,
@@ -1477,6 +1698,7 @@ export function initTavernHelper(customEnv = null) {
     hostGlobal,
     configStore,
     bgPatrolState,
+    quarantineReviewState,
     historyList,
     get api() { return apiRef; },
     get config() { return config; },
@@ -1492,9 +1714,14 @@ export function initTavernHelper(customEnv = null) {
     set activePanelSyncPatrol(v) { activePanelSyncPatrol = v; },
     get activeScanInvalidateOnSwipe() { return activeScanInvalidateOnSwipe; },
     set activeScanInvalidateOnSwipe(v) { activeScanInvalidateOnSwipe = v; },
+    get dismissedScannerPromptRev() { return dismissedScannerPromptRev; },
+    set dismissedScannerPromptRev(v) { dismissedScannerPromptRev = v; },
     get panelCleanup() { return panelCleanup; },
     set panelCleanup(v) { panelCleanup = v; },
     clearBgPatrol,
+    setQuarantineStatus,
+    startQuarantineReview,
+    cancelQuarantineReview,
     persistSessionState,
     notify,
     syncConfigFromStorage,
@@ -1590,12 +1817,19 @@ export function initTavernHelper(customEnv = null) {
       inFlight: bgPatrolState.inFlight,
       poolCount: loadPatrolPool(configStore).length
     }),
+    getQuarantineReviewState: () => ({
+      running: quarantineReviewState.running,
+      targetCount: quarantineReviewState.targetCount,
+      statusMsg: quarantineReviewState.statusMsg,
+      statusTone: quarantineReviewState.statusTone
+    }),
     destroy() {
       if (destroyed) return;
       persistSessionState();
       destroyed = true;
       bgPatrolState.chatEpoch++;
       clearBgPatrol({ abortOnly: true });
+      cancelQuarantineReview({ silent: true });
       closePanel();
       while (cleanups.length > 0) {
         const fn = cleanups.pop();
@@ -1631,11 +1865,25 @@ export function initTavernHelper(customEnv = null) {
         if (!ev || ev.key === null || ev.key === STORAGE_KEY) {
           syncConfigFromStorage();
         }
-        if (!ev || ev.key === null || ev.key === SCANNER_SECRET_KEY || ev.key === SCANNER_PROMPTS_KEY) {
+        if (
+          !ev ||
+          ev.key === null ||
+          ev.key === SCANNER_SECRET_KEY ||
+          ev.key === SCANNER_PROMPTS_KEY ||
+          ev.key === SCANNER_PROMPT_REV_KEY
+        ) {
           if (typeof activePanelSyncScanner === 'function') activePanelSyncScanner();
         }
         if (!ev || ev.key === null || ev.key === PATROL_POOL_KEY) {
-          if (typeof activePanelSyncPatrol === 'function') activePanelSyncPatrol();
+          if (quarantineReviewState.running && loadPatrolPool(configStore).length === 0) {
+            cancelQuarantineReview({
+              statusMsg: '检测到隔离区已被其他页面清空，已自动中止 AI 挑选',
+              statusTone: 'warn'
+            });
+            notify('warning', '检测到隔离区已被其他页面清空，已自动中止 AI 挑选');
+          } else if (typeof activePanelSyncPatrol === 'function') {
+            activePanelSyncPatrol();
+          }
         }
       };
       for (const w of storageWins) {

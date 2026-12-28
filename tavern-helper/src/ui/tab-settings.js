@@ -15,6 +15,7 @@ import {
 } from '../import-export.js';
 import {
   isDefaultScannerPromptItems,
+  isLegacyDefaultScannerPromptItems,
   saveScannerPromptItems,
   resetScannerPromptItems,
   exportScannerPromptsData,
@@ -210,6 +211,9 @@ export function setupSettingsTab(ctx) {
       sumEl.textContent = `${isDef ? '默认' : '已自定义'} · 启用 ${enabledCount}/${state.promptItems.length} 条`;
       sumEl.className = `aa-badge ${enabledCount === 0 ? 'off' : isDef ? 'ok' : 'warn'}`;
     }
+    if (typeof ctx.renderPromptUpgradeBanner === 'function') {
+      ctx.renderPromptUpgradeBanner();
+    }
     if (!listBox) return;
     if (state.promptItems.length === 0) {
       listBox.innerHTML = '<div class="aa-empty">当前没有提示词条目 · 请点击下方「新建条目」或「恢复默认」</div>';
@@ -300,8 +304,7 @@ export function setupSettingsTab(ctx) {
     const urlEl = overlay.querySelector('#aa-scan-api-url');
     const keyEl = overlay.querySelector('#aa-scan-api-key');
     const modelEl = overlay.querySelector('#aa-scan-model');
-    const proxyEl = overlay.querySelector('#aa-scan-use-proxy');
-    const proxyLabel = overlay.querySelector('#aa-scan-proxy-label');
+    const effortEl = overlay.querySelector('#aa-scan-reasoning-effort');
     const noteEl = overlay.querySelector('#aa-scan-extra-note');
     const patrolEl = overlay.querySelector('#aa-auto-patrol');
 
@@ -319,16 +322,7 @@ export function setupSettingsTab(ctx) {
     if (urlEl) urlEl.value = state.scannerSettings.apiUrl;
     if (keyEl) keyEl.value = state.scannerSettings.apiKey;
     if (modelEl) modelEl.value = state.scannerSettings.model;
-    if (proxyEl) proxyEl.checked = state.scannerSettings.useTavernProxy !== false;
-    if (proxyLabel) {
-      const hasGenRaw = typeof env.generateRaw === 'function';
-      const hasGetModels = typeof env.getModelList === 'function';
-      proxyLabel.textContent = hasGenRaw
-        ? hasGetModels
-          ? '经由酒馆助手转发聊天请求（推荐，免跨域；获取模型优先经酒馆助手免跨域拉取）'
-          : '经由酒馆助手转发聊天请求（推荐，免跨域；当前宿主未检测到 getModelList，获取模型将走直连或 /proxy/）'
-        : '经由酒馆助手转发聊天请求（当前宿主未检测到 generateRaw，将走浏览器直连）';
-    }
+    if (effortEl) effortEl.value = state.scannerSettings.reasoningEffort || '';
     if (noteEl) noteEl.value = state.scannerSettings.extraNote;
     if (patrolEl) patrolEl.checked = Boolean(state.scannerSettings.autoPatrolEnabled);
   };
@@ -339,9 +333,7 @@ export function setupSettingsTab(ctx) {
       apiUrl: overlay.querySelector('#aa-scan-api-url')?.value ?? state.scannerSettings.apiUrl,
       apiKey: overlay.querySelector('#aa-scan-api-key')?.value ?? state.scannerSettings.apiKey,
       model: overlay.querySelector('#aa-scan-model')?.value ?? state.scannerSettings.model,
-      useTavernProxy: overlay.querySelector('#aa-scan-use-proxy')
-        ? Boolean(overlay.querySelector('#aa-scan-use-proxy').checked)
-        : state.scannerSettings.useTavernProxy,
+      reasoningEffort: overlay.querySelector('#aa-scan-reasoning-effort')?.value ?? state.scannerSettings.reasoningEffort,
       extraNote: overlay.querySelector('#aa-scan-extra-note')?.value ?? state.scannerSettings.extraNote,
       autoPatrolEnabled: state.scannerSettings.autoPatrolEnabled
     });
@@ -906,12 +898,29 @@ export function setupSettingsTab(ctx) {
         setPromptMsg('err', res.error);
         return;
       }
+      if (isLegacyDefaultScannerPromptItems(res.items)) {
+        const resetRes = resetScannerPromptItems(configStore);
+        state.promptItems = resetRes.items;
+        state.expandedPromptIds.clear();
+        renderPromptItems();
+        if (resetRes.saved) {
+          setPromptMsg('ok', '检测到导入的是旧版内置默认提示词，已自动升级为新版默认并保持自动跟随。');
+          flashSaved();
+        } else {
+          setPromptMsg('err', '检测到旧版内置默认提示词，但写入本地存储失败，已仅在当前页面载入新版默认。');
+        }
+        return;
+      }
       state.promptItems = res.items;
       state.expandedPromptIds.clear();
-      saveScannerPromptItems(state.promptItems, configStore);
+      const saveRes = saveScannerPromptItems(state.promptItems, configStore);
       renderPromptItems();
-      setPromptMsg('ok', `已成功导入 ${state.promptItems.length} 条提示词条目（仅存本机浏览器）。`);
-      flashSaved();
+      if (saveRes.saved) {
+        setPromptMsg('ok', `已成功导入 ${state.promptItems.length} 条提示词条目（仅存本机浏览器）。`);
+        flashSaved();
+      } else {
+        setPromptMsg('err', `已载入 ${state.promptItems.length} 条提示词，但写入本地存储失败（${saveRes.error || '存储受限'}）。`);
+      }
     };
     reader.readAsText(file, 'utf-8');
     ev.target.value = '';
@@ -922,6 +931,13 @@ export function setupSettingsTab(ctx) {
     state.scannerSettings = readScannerDraft();
     saveScannerSettings(state.scannerSettings, configStore);
     syncScannerInputs();
+  });
+
+  overlay.querySelector('#aa-scan-reasoning-effort')?.addEventListener('change', () => {
+    state.scannerSettings = readScannerDraft();
+    saveScannerSettings(state.scannerSettings, configStore);
+    syncScannerInputs();
+    flashSaved();
   });
 
   overlay.querySelector('#aa-import-text').addEventListener('input', () => {
@@ -1148,8 +1164,12 @@ export function setupSettingsTab(ctx) {
     state.promptItems = res.items;
     state.expandedPromptIds.clear();
     renderPromptItems();
-    setPromptMsg('ok', '已恢复为内置 6 条默认提示词（含轻量破甲与三类词级口径）。');
-    flashSaved();
+    if (res.saved) {
+      setPromptMsg('ok', '已恢复为内置 6 条默认提示词（后续将自动跟随版本升级）。');
+      flashSaved();
+    } else {
+      setPromptMsg('err', '本地存储写入失败，已仅在当前页面恢复内置默认提示词。');
+    }
   });
   return;
     },
@@ -1477,21 +1497,10 @@ export function setupSettingsTab(ctx) {
   armTwoStep('reset-all', btn, '恢复出厂默认设置', '再次点击确认重置', () => {
     bgPatrolState.chatEpoch++;
     clearBgPatrol({ abortOnly: true });
-    state.quarantineReviewGen++;
-    state.quarantineReviewRunning = false;
-    if (state.quarantineReviewAbort) {
-      try {
-        state.quarantineReviewAbort.abort();
-      } catch {
-        // ignore
-      }
-      state.quarantineReviewAbort = null;
-    }
+    rt.cancelQuarantineReview({ silent: true });
     const res = mutateConfig(() => DEFAULT_CONFIG);
     clearPatrolPool(configStore);
     state.editingQuarantineId = null;
-    state.quarantineStatusMsg = '';
-    state.quarantineStatusTone = '';
     state.activeCustomSchemeId = '';
     state.customBatchMode = false;
     state.customSelectedIds.clear();

@@ -53,6 +53,13 @@ export const SCANNER_SECRET_KEY = 'anti_archaic_scanner_secret_v1';
 
 export const SCANNER_PROMPTS_KEY = 'anti_archaic_prompt_items_v1';
 
+export const SCANNER_PROMPT_REV_KEY = 'anti_archaic_prompt_rev_v1';
+
+export const DEFAULT_SCANNER_PROMPT_REV = 4;
+
+export const DEFAULT_SCANNER_PROMPT_UPDATE_NOTE =
+  '升级一审为语源类推变种猎手版：全面覆盖中式滑坡词（花树/铜瓷玉锦/色名/宅院/熏香）、公文凭证变种与传统时辰历法词，大幅提升长文与跨题材检出精度';
+
 export const PATROL_POOL_KEY = 'anti_archaic_patrol_pool_v1';
 
 export const PATROL_POOL_MAX_ITEMS = 60;
@@ -82,7 +89,7 @@ export const DEFAULT_SCANNER_SETTINGS = Object.freeze({
   apiUrl: '',
   apiKey: '',
   model: '',
-  useTavernProxy: true,
+  reasoningEffort: 'low',
   extraNote: '',
   autoPatrolEnabled: false
 });

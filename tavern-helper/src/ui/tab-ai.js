@@ -251,8 +251,8 @@ export function setupAiTab(ctx) {
 
   const runAiScan = async ({ fromLatest = false } = {}) => {
     if (state.scanRunning) return;
-    if (state.quarantineReviewRunning) {
-      setScanStatus('warn', '待审隔离区「AI 挑选」正在进行中，请稍候或先取消挑选后再扫描。');
+    if (rt.quarantineReviewState && rt.quarantineReviewState.running) {
+      setScanStatus('warn', '待审隔离区「AI 挑选」正在后台进行中，请稍候或先到「自定义」页取消挑选后再扫描。');
       return;
     }
     disarmTwoStep('ai-scan-clear-settings');
@@ -305,12 +305,18 @@ export function setupAiTab(ctx) {
         return;
       }
 
+      const effortHint =
+        state.scannerSettings.reasoningEffort === 'low'
+          ? ' · 低思考'
+          : state.scannerSettings.reasoningEffort === 'medium'
+            ? ' · 中思考'
+            : state.scannerSettings.reasoningEffort === 'high'
+              ? ' · 高思考'
+              : '';
       const viaHint =
         state.scannerSettings.mode === 'tavern'
           ? '酒馆当前 API'
-          : state.scannerSettings.useTavernProxy && typeof env.generateRaw === 'function'
-            ? `外部接口（酒馆转发 · ${state.scannerSettings.model || '未填模型'}）`
-            : `外部接口（浏览器直连 · ${state.scannerSettings.model || '未填模型'}）`;
+          : `外部接口（${state.scannerSettings.model || '未填模型'}${effortHint}）`;
       const preCleanNote = prepared.preCleanedCount > 0 ? `（已预清洗已有规则命中 ${prepared.preCleanedCount} 处）` : '';
       setScanStatus('info', `正在调用 ${viaHint} 扫描 ${prepared.cleanedLength} 字正文${preCleanNote}${prepared.truncated ? '（超长已自动截断）' : ''}，请稍候…`);
 

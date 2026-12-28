@@ -59,6 +59,8 @@ ${scopedCss}
       </div>
     </div>
 
+    <div id="aa-prompt-upgrade-banner" class="aa-prompt-upgrade-banner" style="display:none;"></div>
+
     <div class="aa-body">
       <div class="aa-sec aa-sec-split" data-aa-sec="general">
         <div class="aa-gen-top">
@@ -444,18 +446,26 @@ ${scopedCss}
                 </div>
               </div>
             </div>
-            <div class="aa-row" style="justify-content:space-between;margin-top:8px;">
-              <label class="aa-row" style="gap:6px;cursor:pointer;font-size:12px;color:#cbd5e1;">
-                <input type="checkbox" id="aa-scan-use-proxy" checked />
-                <span id="aa-scan-proxy-label">经由酒馆助手转发聊天请求（推荐，免跨域；获取模型优先经酒馆助手免跨域拉取）</span>
-              </label>
-              <div class="aa-row" style="gap:6px;">
-                <button type="button" class="aa-btn sm primary" data-aa-action="ai-scan-save-settings">保存接口配置</button>
-                <button type="button" class="aa-btn sm danger" data-aa-action="ai-scan-clear-settings" id="aa-scan-clear-btn">清空本机 Key</button>
+            <div class="aa-api-form-row">
+              <span class="aa-muted">思考强度</span>
+              <div>
+                <select id="aa-scan-reasoning-effort" class="aa-select" style="width:100%;">
+                  <option value="low">低思考（low · 默认推荐）</option>
+                  <option value="medium">中思考（medium）</option>
+                  <option value="high">高思考（high）</option>
+                  <option value="">不传（由接口默认决定）</option>
+                </select>
+                <div class="aa-muted" style="margin-top:4px;font-size:11.5px;line-height:1.45;">
+                  默认开启低思考（low），已兼顾长文抓词质量与耗时/额度，<b>一般不推荐修改</b>；若所用模型不支持此参数报 HTTP 400，会自动去掉该参数无感重试一次。
+                </div>
               </div>
             </div>
+            <div class="aa-row" style="justify-content:flex-end;margin-top:8px;gap:6px;">
+              <button type="button" class="aa-btn sm primary" data-aa-action="ai-scan-save-settings">保存接口配置</button>
+              <button type="button" class="aa-btn sm danger" data-aa-action="ai-scan-clear-settings" id="aa-scan-clear-btn">清空本机 Key</button>
+            </div>
             <div class="aa-muted" style="margin-top:8px;font-size:11.5px;line-height:1.5;">
-              兼容 OpenAI 格式。地址、密钥与模型只保存在本设备浏览器独立存储中，绝不随规则配置导出；「清空本机 Key」不会删除下方提示词条目。
+              兼容 OpenAI 格式。如果连接失败，请检查地址或询问你的 AI 该 API 是否开启跨域（CORS），也可切换上方「酒馆当前 API」使用。地址、密钥与模型只保存在本设备浏览器独立存储中，绝不随规则配置导出；「清空本机 Key」不会删除下方提示词条目。
             </div>
           </div>
           <div id="aa-settings-api-status" class="aa-muted" style="margin-top:6px;font-size:12px;"></div>

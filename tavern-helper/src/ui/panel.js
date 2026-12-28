@@ -2,7 +2,10 @@
 import {
   RULE_COUNT,
   PANEL_ID,
-  BUILTIN_MAP
+  BUILTIN_MAP,
+  DEFAULT_SCANNER_PROMPT_REV,
+  DEFAULT_SCANNER_PROMPT_UPDATE_NOTE,
+  escHtml
 } from '../constants.js';
 import {
   createTwoStepController,
@@ -10,7 +13,10 @@ import {
 } from '../config.js';
 import {
   loadScannerPromptItems,
-  loadScannerSettings
+  loadScannerSettings,
+  resetScannerPromptItems,
+  markScannerPromptRevSeen,
+  hasPendingScannerPromptUpgrade
 } from '../ai-config.js';
 import {
   loadPatrolPool
@@ -57,11 +63,6 @@ export function openTavernPanel(rt, initialTab = 'general') {
     editingCustomId: null,
     quarantineCollapsed: false,
     editingQuarantineId: null,
-    quarantineReviewRunning: false,
-    quarantineReviewGen: 0,
-    quarantineReviewAbort: null,
-    quarantineStatusMsg: '',
-    quarantineStatusTone: '',
     scannerSettings: loadScannerSettings(configStore),
     promptItems: loadScannerPromptItems(configStore),
     expandedPromptIds: new Set(),
@@ -167,6 +168,27 @@ export function openTavernPanel(rt, initialTab = 'general') {
     btn.classList.toggle('primary', !enabled);
   };
 
+  const renderPromptUpgradeBanner = () => {
+    const banner = overlay.querySelector('#aa-prompt-upgrade-banner');
+    if (!banner) return;
+    if (
+      (rt.dismissedScannerPromptRev || 0) >= DEFAULT_SCANNER_PROMPT_REV ||
+      !hasPendingScannerPromptUpgrade(configStore)
+    ) {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+      return;
+    }
+    banner.style.display = 'block';
+    banner.innerHTML = `<div class="aa-row" style="justify-content:space-between;gap:10px;align-items:center;">
+      <span><b>内置 AI 扫描提示词已更新</b>（${escHtml(DEFAULT_SCANNER_PROMPT_UPDATE_NOTE)}），检测到你曾自定义过提示词，是否替换为新版默认？</span>
+      <div class="aa-row" style="gap:6px;flex-wrap:wrap;">
+        <button type="button" class="aa-btn sm primary" data-aa-action="prompt-upgrade-apply">替换为新版默认</button>
+        <button type="button" class="aa-btn sm" data-aa-action="prompt-upgrade-keep">保留我的自定义</button>
+      </div>
+    </div>`;
+  };
+
   const renderHeaderAndTabs = () => {
     const disabledCount = rt.config.disabledRules.filter(name => BUILTIN_MAP.has(name)).length;
     const overrideCount = Object.keys(rt.config.ruleOverrides).filter(name => BUILTIN_MAP.has(name)).length;
@@ -197,6 +219,9 @@ export function openTavernPanel(rt, initialTab = 'general') {
     if (patrolCntEl) {
       patrolCntEl.style.display = patrolCnt > 0 ? 'inline-flex' : 'none';
       patrolCntEl.textContent = patrolCnt > 0 ? `+${patrolCnt}` : '';
+      patrolCntEl.title = rt.quarantineReviewState && rt.quarantineReviewState.running
+        ? 'AI 挑选正在后台进行中'
+        : '';
     }
 
     const settingsBtn = overlay.querySelector('#aa-btn-settings');
@@ -231,6 +256,7 @@ export function openTavernPanel(rt, initialTab = 'general') {
     overlay.querySelectorAll('.aa-sec').forEach(sec => {
       sec.classList.toggle('active', sec.getAttribute('data-aa-sec') === state.activeTab);
     });
+    renderPromptUpgradeBanner();
   };
 
   const renderAll = ({ skipBuiltin = false } = {}) => {
@@ -257,6 +283,7 @@ export function openTavernPanel(rt, initialTab = 'general') {
     showActionFeedback,
     syncMasterToggleBtn,
     renderHeaderAndTabs,
+    renderPromptUpgradeBanner,
     renderAll
   };
 
@@ -270,23 +297,24 @@ export function openTavernPanel(rt, initialTab = 'general') {
   ];
 
   rt.activePanelSyncScanner = () => {
-    state.scannerSettings = loadScannerSettings(configStore);
-    state.promptItems = loadScannerPromptItems(configStore);
     const activeEl = doc.activeElement;
     const isEditingScanner = Boolean(
       activeEl &&
       overlay.contains(activeEl) &&
-      (['aa-scan-api-url', 'aa-scan-api-key', 'aa-scan-model', 'aa-scan-extra-note'].includes(activeEl.id) ||
+      (['aa-scan-api-url', 'aa-scan-api-key', 'aa-scan-model', 'aa-scan-reasoning-effort', 'aa-scan-extra-note'].includes(activeEl.id) ||
         (activeEl.classList &&
           (activeEl.classList.contains('aa-prompt-title-input') || activeEl.classList.contains('aa-prompt-content-input'))))
     );
     if (!isEditingScanner) {
+      state.scannerSettings = loadScannerSettings(configStore);
+      state.promptItems = loadScannerPromptItems(configStore);
       views.syncScannerInputs();
       views.renderPromptItems();
     }
+    renderPromptUpgradeBanner();
   };
 
-  rt.activePanelSyncPatrol = () => {
+  rt.activePanelSyncPatrol = (opts = null) => {
     if (!overlay.isConnected) return;
     renderHeaderAndTabs();
     const activeEl = doc.activeElement;
@@ -294,6 +322,9 @@ export function openTavernPanel(rt, initialTab = 'general') {
       return;
     }
     views.renderQuarantineBox();
+    if (opts && opts.flash) {
+      flashSaved();
+    }
   };
 
   views.syncGeneralInputs();
@@ -339,9 +370,17 @@ export function openTavernPanel(rt, initialTab = 'general') {
 
   views.runUpdateCheck(false);
 
+  const closePanelByUser = () => {
+    const keepBgReview = Boolean(rt.quarantineReviewState && rt.quarantineReviewState.running);
+    closePanel();
+    if (keepBgReview && typeof rt.notify === 'function') {
+      rt.notify('info', 'AI 挑选已转入后台继续运行，完成后会自动保存并通知');
+    }
+  };
+
   overlay.addEventListener('click', async ev => {
     if (ev.target === overlay) {
-      closePanel();
+      closePanelByUser();
       return;
     }
 
@@ -373,8 +412,40 @@ export function openTavernPanel(rt, initialTab = 'general') {
       return;
     }
 
+    if (action === 'prompt-upgrade-apply') {
+      const res = resetScannerPromptItems(configStore);
+      state.promptItems = res.items;
+      state.expandedPromptIds.clear();
+      if (!res.saved) {
+        rt.dismissedScannerPromptRev = DEFAULT_SCANNER_PROMPT_REV;
+      }
+      views.renderPromptItems();
+      renderPromptUpgradeBanner();
+      if (res.saved) {
+        flashSaved();
+        rt.notify('success', '已切换为新版内置 AI 扫描提示词（后续将自动跟随版本升级）');
+      } else {
+        rt.notify('warning', '本地存储写入失败，已仅在本次会话切换为新版内置提示词');
+      }
+      return;
+    }
+
+    if (action === 'prompt-upgrade-keep') {
+      const ok = markScannerPromptRevSeen(configStore);
+      if (!ok) {
+        rt.dismissedScannerPromptRev = DEFAULT_SCANNER_PROMPT_REV;
+      }
+      renderPromptUpgradeBanner();
+      if (ok) {
+        rt.notify('info', '已保留当前自定义提示词（后续可在 🔧 设置页随时恢复默认）');
+      } else {
+        rt.notify('warning', '本地存储写入失败，已仅在本次会话隐藏提示');
+      }
+      return;
+    }
+
     if (action === 'close') {
-      closePanel();
+      closePanelByUser();
       return;
     }
 
@@ -395,7 +466,7 @@ export function openTavernPanel(rt, initialTab = 'general') {
   const onVpChange = () => syncViewportBounds();
   const onKeyDown = ev => {
     if (ev.key === 'Escape') {
-      closePanel();
+      closePanelByUser();
     }
   };
   if (uiWin) {
@@ -413,16 +484,6 @@ export function openTavernPanel(rt, initialTab = 'general') {
     rt.activeScanInvalidateOnSwipe = null;
     state.scanGeneration++;
     state.scanSourceSeq++;
-    state.quarantineReviewGen++;
-    state.quarantineReviewRunning = false;
-    if (state.quarantineReviewAbort) {
-      try {
-        state.quarantineReviewAbort.abort();
-      } catch {
-        // ignore
-      }
-      state.quarantineReviewAbort = null;
-    }
     if (state.scanAbortController) {
       try {
         state.scanAbortController.abort();

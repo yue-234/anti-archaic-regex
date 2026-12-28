@@ -242,6 +242,182 @@ function detectSuspectedRefusal(text) {
   );
 }
 
+function isEmptyScanReply(text) {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return false;
+  const strippedEmpty = trimmed.replace(/^[\s`"'「」『』()（）[\]【】.。!！]+|[\s`"'「」『』()（）[\]【】.。!！]+$/g, '');
+  return /^(?:NONE|无|无出戏词|无需修改|没有出戏词|空)$/i.test(strippedEmpty);
+}
+
+function dedupeParsedScanItems(items) {
+  const byPair = new Map();
+  const order = [];
+  for (const it of items) {
+    const key = `${it.word}\0${it.replace}`;
+    if (!byPair.has(key)) {
+      byPair.set(key, it);
+      order.push(key);
+    } else {
+      const prev = byPair.get(key);
+      if ((prev._exactMatchIndex ?? -1) < 0 && (it._exactMatchIndex ?? -1) >= 0) {
+        byPair.set(key, it);
+      }
+    }
+  }
+  return order.map(k => byPair.get(k));
+}
+
+function findContextExactIndex(sourceText, context, word) {
+  if (!sourceText || !context || !word) return -1;
+  const tryMatch = ctx => {
+    if (!ctx) return -1;
+    const ctxIdx = sourceText.indexOf(ctx);
+    if (ctxIdx < 0) return -1;
+    const wordOffset = ctx.indexOf(word);
+    return wordOffset >= 0 ? ctxIdx + wordOffset : -1;
+  };
+  let idx = tryMatch(context);
+  if (idx >= 0) return idx;
+  const trimmedCtx = context.replace(/^[….\s「『“"'`]+|[….\s」』”"'`]+$/g, '');
+  if (trimmedCtx && trimmedCtx !== context) {
+    idx = tryMatch(trimmedCtx);
+  }
+  return idx;
+}
+
+function parsePipeLineScanReply(cleanedReply, sourceText) {
+  const trimmed = String(cleanedReply ?? '').trim();
+  if (!trimmed) return { matched: false, items: [] };
+  if (isEmptyScanReply(trimmed)) return { matched: true, items: [] };
+
+  const lines = trimmed.split(/\r?\n/);
+  const items = [];
+  let pipeHitCount = 0;
+  let plainHitCount = 0;
+
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    line = line.replace(/^(?:[-*•·]|\d+[.、)）])\s+/, '').trim();
+    if (!line) continue;
+
+    const pipeIdx = line.search(/[|｜]/);
+    const hasPipe = pipeIdx >= 0;
+    let left = hasPipe ? line.slice(0, pipeIdx).trim() : line;
+    const context = hasPipe ? line.slice(pipeIdx + 1).trim() : '';
+
+    // 兼容 {原词=>新词} | 原文片段，但不抢占纯 {原词=>新词} 挑句行内标注
+    if (!hasPipe && /[{}]/.test(left)) continue;
+    if (hasPipe) {
+      left = left.replace(/^\{|\}$/g, '').trim();
+    }
+
+    const m = left.match(/^([^=>→|｜\r\n]+?)\s*(?:=>|->|→)\s*([^|｜\r\n]*)$/);
+    if (!m) continue;
+    const word = String(m[1] ?? '').trim();
+    const replace = String(m[2] ?? '').trim();
+    if (!word) continue;
+    // 无竖线行严防自然语言说明被误识别为单行协议
+    if (!hasPipe && (word.length > 6 || /[，。！？；：,.!?;:]/.test(word) || replace.length > 12)) {
+      continue;
+    }
+
+    if (hasPipe) pipeHitCount++;
+    else plainHitCount++;
+
+    const exactMatchIndex = findContextExactIndex(sourceText, context, word);
+    items.push({
+      word,
+      replace,
+      context,
+      narrow: word.length <= 2 || !replace,
+      reason: '单行管道校对',
+      _exactMatchIndex: exactMatchIndex
+    });
+  }
+
+  if (pipeHitCount === 0 && (plainHitCount === 0 || detectSuspectedRefusal(trimmed))) {
+    return { matched: false, items: [] };
+  }
+  return { matched: true, items: dedupeParsedScanItems(items) };
+}
+
+function parseInlineAnnotatedScanReply(cleanedReply, sourceText) {
+  const trimmed = String(cleanedReply ?? '').trim();
+  if (!trimmed) return { matched: false, items: [] };
+  if (isEmptyScanReply(trimmed)) {
+    return { matched: true, items: [] };
+  }
+
+  const tagRe = /\{([^{}\r\n=>→]+?)\s*(?:=>|->|→)\s*([^{}\r\n]*?)\}/g;
+  const lines = trimmed.split(/\r?\n/);
+  const items = [];
+  let foundAnyTag = false;
+
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    line = line.replace(/^(?:[-*•·]|\d+[.、)）])\s+/, '').trim();
+    tagRe.lastIndex = 0;
+    if (!tagRe.test(line)) continue;
+    foundAnyTag = true;
+    tagRe.lastIndex = 0;
+
+    let reconstructed = '';
+    let lastIdx = 0;
+    const spans = [];
+    let m;
+    while ((m = tagRe.exec(line)) !== null) {
+      reconstructed += line.slice(lastIdx, m.index);
+      const word = String(m[1] ?? '').trim();
+      const replace = String(m[2] ?? '').trim();
+      const offset = reconstructed.length;
+      reconstructed += word;
+      spans.push({ word, replace, offset });
+      lastIdx = tagRe.lastIndex;
+    }
+    reconstructed += line.slice(lastIdx);
+
+    // 优先用整行还原句在原文中精确定位；若首尾有包裹引号或标点差异，再退回单处局部上下文锚定
+    let lineMatchIdx = reconstructed ? sourceText.indexOf(reconstructed) : -1;
+    let effectiveReconstructed = reconstructed;
+    let offsetDelta = 0;
+    if (lineMatchIdx < 0 && reconstructed.length >= 4) {
+      const inner = reconstructed.replace(/^[「『“"'`]+|[」』”"'`]+$/g, '');
+      if (inner && inner !== reconstructed) {
+        const innerIdx = sourceText.indexOf(inner);
+        if (innerIdx >= 0) {
+          lineMatchIdx = innerIdx;
+          offsetDelta = reconstructed.indexOf(inner);
+          effectiveReconstructed = inner;
+        }
+      }
+    }
+
+    for (const sp of spans) {
+      const { word, replace } = sp;
+      const localOffset = sp.offset - offsetDelta;
+      const ctxStart = Math.max(0, localOffset - 3);
+      const ctxEnd = Math.min(effectiveReconstructed.length, localOffset + word.length + 3);
+      const context = effectiveReconstructed.slice(ctxStart, ctxEnd);
+      const exactMatchIndex =
+        lineMatchIdx >= 0 && localOffset >= 0 && localOffset + word.length <= effectiveReconstructed.length
+          ? lineMatchIdx + localOffset
+          : -1;
+      items.push({
+        word,
+        replace,
+        context,
+        narrow: word.length <= 2 || !replace,
+        reason: '行内标注校对',
+        _exactMatchIndex: exactMatchIndex
+      });
+    }
+  }
+
+  return { matched: foundAnyTag, items: dedupeParsedScanItems(items) };
+}
+
 export function parseAndValidateAiScanCandidates(
   rawReply,
   rawSourceText,
@@ -259,40 +435,32 @@ export function parseAndValidateAiScanCandidates(
     };
   }
 
-  let parsed;
-  try {
-    parsed = JSON.parse(cleanedReply);
-  } catch {
+  const sourceText = String(rawSourceText ?? '');
+  let parsed = null;
+  let jsonParseErr = null;
+  let rawList = null;
+
+  const looksLikeJson = cleanedReply.startsWith('[') || cleanedReply.startsWith('{');
+  if (looksLikeJson) {
+    try {
+      parsed = JSON.parse(cleanedReply);
+    } catch (e1) {
+      jsonParseErr = e1;
+    }
+  }
+  if (parsed === null) {
     const firstArr = cleanedReply.indexOf('[');
     const lastArr = cleanedReply.lastIndexOf(']');
     if (firstArr >= 0 && lastArr > firstArr) {
       try {
         parsed = JSON.parse(cleanedReply.slice(firstArr, lastArr + 1));
+        jsonParseErr = null;
       } catch (e2) {
-        const refusal = detectSuspectedRefusal(cleanedReply);
-        return {
-          ok: false,
-          suspectedRefusal: refusal,
-          error: `JSON 解析失败：${e2.message}${refusal ? '（疑似触发模型审查拒答，可在右上角 🔧 设置页调整「内置轻量破甲」条目）' : ''}`,
-          candidates: [],
-          skipped: []
-        };
+        if (!jsonParseErr) jsonParseErr = e2;
       }
-    } else {
-      const refusal = detectSuspectedRefusal(cleanedReply);
-      return {
-        ok: false,
-        suspectedRefusal: refusal,
-        error: refusal
-          ? '疑似触发模型审查拒答，未返回 JSON 数组（可在右上角 🔧 设置页调整「内置轻量破甲」条目）'
-          : '未在返回内容中找到合法 JSON 数组（[...]）',
-        candidates: [],
-        skipped: []
-      };
     }
   }
 
-  let rawList = null;
   if (Array.isArray(parsed)) {
     rawList = parsed;
   } else if (parsed && typeof parsed === 'object') {
@@ -303,12 +471,34 @@ export function parseAndValidateAiScanCandidates(
       }
     }
   }
+
   if (!Array.isArray(rawList)) {
-    return { ok: false, error: '返回 JSON 根节点不是数组', candidates: [], skipped: [] };
+    const pipeParsed = parsePipeLineScanReply(cleanedReply, sourceText);
+    const inlineParsed = pipeParsed.matched ? null : parseInlineAnnotatedScanReply(cleanedReply, sourceText);
+    if (pipeParsed.matched) {
+      rawList = pipeParsed.items;
+    } else if (inlineParsed && inlineParsed.matched) {
+      rawList = inlineParsed.items;
+    } else if (parsed !== null) {
+      return { ok: false, error: '返回 JSON 根节点不是数组', candidates: [], skipped: [] };
+    } else {
+      const refusal = detectSuspectedRefusal(cleanedReply);
+      const errDetail = jsonParseErr
+        ? `解析失败：${jsonParseErr.message}`
+        : '未在返回内容中找到合法的「原词=>新词 | 原文片段」、{原词=>新词} 标注或 JSON 数组';
+      return {
+        ok: false,
+        suspectedRefusal: refusal,
+        error: refusal
+          ? '疑似触发模型审查拒答，未返回有效校对结果（可在右上角 🔧 设置页调整「内置轻量破甲」条目）'
+          : `${errDetail}（若正文含敏感内容，可检查「内置轻量破甲」是否开启）`,
+        candidates: [],
+        skipped: []
+      };
+    }
   }
 
   const cfg = normalizeConfig(userConfig);
-  const sourceText = String(rawSourceText ?? '');
   const allCustomEntries = iterCustomRules(cfg, { enabledOnly: false });
   const hasEnabledCustomRules = iterCustomRules(cfg, { enabledOnly: true }).length > 0;
   const existingCustomKeys = new Set(allCustomEntries.map(e => `${e.rule.isRegex ? 'R' : 'T'}\0${e.rule.find}`));
@@ -321,11 +511,11 @@ export function parseAndValidateAiScanCandidates(
 
   for (const item of rawList) {
     if (!item || typeof item !== 'object') continue;
-    const word = String(item.word ?? item.find ?? item.original ?? item.source ?? '').trim();
-    const replace = String(item.replace ?? item.replacement ?? item.target ?? '').trim();
-    const context = String(item.context ?? item.quote ?? '').trim();
+    const word = String(item.word ?? item.w ?? item.find ?? item.original ?? item.source ?? '').trim();
+    const replace = String(item.replace ?? item.r ?? item.replacement ?? item.target ?? '').trim();
+    const context = String(item.context ?? item.c ?? item.quote ?? '').trim();
     const reason = String(item.reason ?? item.note ?? '').trim().slice(0, 40);
-    const narrow = item.narrow !== undefined ? Boolean(item.narrow) : word.length <= 2;
+    const narrow = item.narrow !== undefined ? Boolean(item.narrow) : word.length <= 2 || !replace;
 
     if (!word) {
       skipped.push({ find: word, reason: '词条为空' });
@@ -343,14 +533,32 @@ export function parseAndValidateAiScanCandidates(
       skipped.push({ find: word, reason: '替换词无效或包含原词' });
       continue;
     }
+    if (replace) {
+      const revCheck = inspectReverseArchaicReplace(word, replace, cfg);
+      if (revCheck.blocked) {
+        skipped.push({
+          find: word,
+          reason:
+            revCheck.kind === 'reverse'
+              ? `替换词「${replace}」属反向古风化（会被内置规则${revCheck.ruleName ? `「${revCheck.ruleName}」` : ''}改回原词）`
+              : `替换词「${replace}」会触发已有规则${revCheck.ruleName ? `「${revCheck.ruleName}」` : ''}二次改写`
+        });
+        continue;
+      }
+    }
     if (cfg.whitelist.some(w => w && (word.includes(w) || w.includes(word)))) {
       skipped.push({ find: word, reason: '命中保护白名单' });
       continue;
     }
 
-    // 精确定位 word 在正文中的位置（优先使用 context 片段锚定）
-    let matchIndex = -1;
-    if (context && context.includes(word)) {
+    // 精确定位 word 在正文中的位置（行内标注精确索引优先，其次 context 片段锚定）
+    let matchIndex =
+      typeof item._exactMatchIndex === 'number' &&
+      item._exactMatchIndex >= 0 &&
+      sourceText.slice(item._exactMatchIndex, item._exactMatchIndex + word.length) === word
+        ? item._exactMatchIndex
+        : -1;
+    if (matchIndex < 0 && context && context.includes(word)) {
       const ctxIdx = sourceText.indexOf(context);
       if (ctxIdx >= 0) {
         matchIndex = ctxIdx + context.indexOf(word);
@@ -364,7 +572,7 @@ export function parseAndValidateAiScanCandidates(
       continue;
     }
 
-    // 拦截替换后在同分句内造出重复实词（抠除 word 自身，防止误杀 word.includes(replace) 的合法缩词）
+    // 拦截替换后在同分句内造出重复实词或紧邻边界重叠复读（如「少拿我」+「拿我打趣」→「少拿我拿我打趣」）
     if (replace.length >= 2) {
       let clauseStart = matchIndex;
       while (clauseStart > 0 && !/[，。！？；：,.!?;:\r\n]/.test(sourceText[clauseStart - 1])) clauseStart--;
@@ -374,6 +582,29 @@ export function parseAndValidateAiScanCandidates(
       const clauseAfter = sourceText.slice(matchIndex + word.length, clauseEnd);
       if (clauseBefore.includes(replace) || clauseAfter.includes(replace)) {
         skipped.push({ find: word, reason: `替换词「${replace}」已在同分句出现，防造重复病句` });
+        continue;
+      }
+      let edgeOverlap = '';
+      const maxBeforeOverlap = Math.min(clauseBefore.length, replace.length);
+      for (let k = maxBeforeOverlap; k >= 2; k--) {
+        const sub = replace.slice(0, k);
+        if (clauseBefore.endsWith(sub) && /[\u4e00-\u9fffA-Za-z0-9]{2}/.test(sub)) {
+          edgeOverlap = sub;
+          break;
+        }
+      }
+      if (!edgeOverlap) {
+        const maxAfterOverlap = Math.min(clauseAfter.length, replace.length);
+        for (let k = maxAfterOverlap; k >= 2; k--) {
+          const sub = replace.slice(replace.length - k);
+          if (clauseAfter.startsWith(sub) && /[\u4e00-\u9fffA-Za-z0-9]{2}/.test(sub)) {
+            edgeOverlap = sub;
+            break;
+          }
+        }
+      }
+      if (edgeOverlap) {
+        skipped.push({ find: word, reason: `替换词「${replace}」与紧邻原文「${edgeOverlap}」重叠，防造复读病句` });
         continue;
       }
     }
@@ -686,7 +917,8 @@ export function mergeCandidatesIntoPatrolPool(poolItems, candidates, rawText = '
         isRegex,
         narrowFind,
         snippet,
-        n: 1
+        n: 1,
+        ...(c.checked === false ? { unchecked: true } : {})
       });
       addedCount++;
     }
@@ -736,6 +968,38 @@ function hasAdjacentSnippetOverlap(snippet, sourceWord, replacement) {
   return false;
 }
 
+function inspectReverseArchaicReplace(sourceWord, candidateRep, userConfig = null) {
+  const rep = String(candidateRep ?? '').trim();
+  if (!rep) return { blocked: false, kind: '', ruleName: '' };
+  const baseCfg = userConfig ? normalizeConfig(userConfig) : DEFAULT_CONFIG;
+  // 1. 无条件反向古风化基线检查：使用纯净内置规则，不受 whitelist / disabledRules / ruleOverrides 绕过
+  const rawBuiltinCfg = {
+    ...DEFAULT_CONFIG,
+    enabled: true,
+    builtinEnabled: true,
+    customEnabled: false,
+    sanitizeVariables: false
+  };
+  const rawRes = applyAntiArchaic(rep, rawBuiltinCfg);
+  if (rawRes.changed && rawRes.text === sourceWord) {
+    return { blocked: true, kind: 'reverse', ruleName: rawRes.hits?.[0]?.name || '' };
+  }
+  // 2. 开启内置或自定义规则时，按用户当前全部生效规则检查是否会触发二次改写打架
+  const hasEnabledCustom = baseCfg.customEnabled !== false && iterCustomRules(baseCfg, { enabledOnly: true }).length > 0;
+  if (baseCfg.builtinEnabled !== false || hasEnabledCustom) {
+    const effectiveCfg = {
+      ...baseCfg,
+      enabled: true,
+      sanitizeVariables: false
+    };
+    const effRes = applyAntiArchaic(rep, effectiveCfg);
+    if (effRes.changed) {
+      return { blocked: true, kind: 'conflict', ruleName: effRes.hits?.[0]?.name || '' };
+    }
+  }
+  return { blocked: false, kind: '', ruleName: '' };
+}
+
 function validatePatrolReplaceCandidate(target, rawReplace, usedKeyCounts = null, options = {}) {
   const rawStr = String(rawReplace ?? '');
   if (/[\r\n]/.test(rawStr)) {
@@ -759,6 +1023,19 @@ function validatePatrolReplaceCandidate(target, rawReplace, usedKeyCounts = null
   }
   if (options.checkSnippetDup === true && rep && hasAdjacentSnippetOverlap(target.snippet, target.sourceWord, rep)) {
     return { ok: false, error: '替换词与紧邻上下文构成叠字重复', rep };
+  }
+  if (options.checkReverseArchaic === true && rep) {
+    const revCheck = inspectReverseArchaicReplace(target.sourceWord, rep, options.userConfig);
+    if (revCheck.blocked) {
+      return {
+        ok: false,
+        error:
+          revCheck.kind === 'reverse'
+            ? `替换词属反向古风化（会被内置规则${revCheck.ruleName ? `「${revCheck.ruleName}」` : ''}改回原词）`
+            : `替换词会触发已有规则${revCheck.ruleName ? `「${revCheck.ruleName}」` : ''}二次改写`,
+        rep
+      };
+    }
   }
   return { ok: true, error: null, rep };
 }
@@ -820,6 +1097,7 @@ export function promotePatrolPoolItems(userConfig, poolItems, targetIds, targetS
     replace: it.sourceReplace,
     isRegex: Boolean(it.isRegex),
     sourceWord: it.sourceWord,
+    manualEdit: Boolean(it.manualEdit),
     ruleName: `[AI] ${it.sourceWord}→${it.sourceReplace === '' ? '空' : it.sourceReplace}`
   }));
   const applyRes = applyScannedCandidatesToConfig(userConfig, payload, targetScheme.id);
@@ -851,17 +1129,45 @@ export function applyScannedCandidatesToConfig(userConfig, selectedItems, target
   const targetScheme = getCustomScheme(cfg, targetSchemeId) || getCustomScheme(cfg, '');
   const nextList = [...targetScheme.rules];
   const existingKeys = new Set(nextList.map(r => `${r.isRegex ? 'R' : 'T'}\0${r.find}`));
+  const existingWholeMap = new Map();
+  const addWholeEntry = (wordKey, repVal) => {
+    if (!wordKey) return;
+    let set = existingWholeMap.get(wordKey);
+    if (!set) {
+      set = new Set();
+      existingWholeMap.set(wordKey, set);
+    }
+    set.add(String(repVal ?? ''));
+  };
+  for (const r of nextList) {
+    if (r && !r.isRegex && r.enabled !== false && r.find) addWholeEntry(r.find, r.replace);
+  }
+  if (!targetScheme.isDefault && cfg.defaultSchemeEnabled !== false) {
+    for (const r of cfg.customRules || []) {
+      if (r && !r.isRegex && r.enabled !== false && r.find) addWholeEntry(r.find, r.replace);
+    }
+  }
   const validBatch = [];
   const skipped = [];
   const batchSeen = new Set();
+  const batchWords = new Set();
+  const batchReplaces = new Set();
 
-  for (const rawItem of Array.isArray(selectedItems) ? selectedItems : []) {
-    if (!rawItem || typeof rawItem !== 'object') continue;
+  // 字面整词先过校验，通过后再写入 existingWholeMap，避免未过校验的整词误杀同批窄环视
+  const rawList = Array.isArray(selectedItems) ? selectedItems.filter(it => it && typeof it === 'object') : [];
+  const orderedItems = [
+    ...rawList.filter(it => !it.isRegex),
+    ...rawList.filter(it => Boolean(it.isRegex))
+  ];
+
+  for (const rawItem of orderedItems) {
     const find = String(rawItem.find ?? '').trim();
     const replace = String(rawItem.replace ?? '').trim();
     const sourceWord = String(rawItem.sourceWord ?? '').trim();
     const ruleName = String(rawItem.ruleName ?? rawItem.name ?? '').trim();
     const isRegex = Boolean(rawItem.isRegex);
+    const isManualEdit = Boolean(rawItem.manualEdit);
+    const effWord = sourceWord || (!isRegex ? find : '');
 
     if (!find) {
       skipped.push({ find, reason: '匹配规则不能为空' });
@@ -900,12 +1206,27 @@ export function applyScannedCandidatesToConfig(userConfig, selectedItems, target
       skipped.push({ find, reason: '与已有规则重复' });
       continue;
     }
+    if (!isManualEdit && isRegex && effWord && existingWholeMap.has(effWord)) {
+      const wholeReps = existingWholeMap.get(effWord);
+      skipped.push({
+        find,
+        reason: wholeReps.has(replace) ? '与已有规则重复' : '已被已有整词覆盖'
+      });
+      continue;
+    }
+    if (!isManualEdit && ((effWord && batchReplaces.has(effWord)) || (replace && batchWords.has(replace)))) {
+      skipped.push({ find, reason: '与本批另一条规则链式冲突' });
+      continue;
+    }
     const parsed = parseRulePattern(find, isRegex);
     if (!parsed.ok) {
       skipped.push({ find, reason: parsed.error || '规则无效' });
       continue;
     }
     batchSeen.add(dedupKey);
+    if (!isRegex) addWholeEntry(find, replace);
+    if (effWord) batchWords.add(effWord);
+    if (replace) batchReplaces.add(replace);
     validBatch.push({
       find: isRegex ? parsed.normalizedRegex : find,
       replace,
@@ -1020,169 +1341,257 @@ export async function requestAiArchaicScan({ env = null, settings = DEFAULT_SCAN
     throw new Error('请填写模型名称（如 deepseek-chat / gemini-2.5-flash）');
   }
 
-  if (cfg.useTavernProxy && hasGenerateRaw) {
-    const rawReply = await callGenerateRawWithAbort({
-      should_stream: false,
-      should_silence: true,
-      max_chat_history: 0,
-      ordered_prompts: messages,
-      custom_api: {
-        source: 'openai',
-        apiurl: urlRes.baseUrl,
-        key: cfg.apiKey || '',
-        model: cfg.model
-      }
-    });
-    const text = extractGenerateRawText(rawReply);
-    if (!text.trim()) {
-      throw new Error('经由酒馆助手转发调用自定义 API 返回了空内容，请核对 Base URL、Key 与模型名。');
-    }
-    return { text, via: 'tavern-custom-api' };
-  }
-
   const fnFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
   if (!fnFetch) {
     throw new Error('当前运行环境缺少 fetch 接口，无法直连自定义 API');
   }
-  const headers = { 'Content-Type': 'application/json' };
+  const getHeadersFn =
+    (env && typeof env.getRequestHeaders === 'function' && env.getRequestHeaders) ||
+    (env && env.SillyTavern && typeof env.SillyTavern.getContext === 'function' && env.SillyTavern.getContext()?.getRequestHeaders) ||
+    null;
+  const baseHeaders = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) {
-    headers.Authorization = `Bearer ${cfg.apiKey}`;
+    baseHeaders.Authorization = `Bearer ${cfg.apiKey}`;
   }
-  let res;
-  try {
-    res = await fnFetch(urlRes.completionsUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: cfg.model,
-        messages,
-        temperature: 0.2,
-        stream: false
-      }),
-      signal: signal || undefined
-    });
-  } catch (e) {
-    if (e && e.name === 'AbortError') {
-      throw e;
+  const buildDirectReqBody = includeEffort => {
+    const body = {
+      model: cfg.model,
+      messages,
+      temperature: 0.2,
+      stream: false
+    };
+    if (includeEffort && cfg.reasoningEffort) {
+      body.reasoning_effort = cfg.reasoningEffort;
     }
-    const hint = hasGenerateRaw
-      ? '可能是目标接口未开放跨域（CORS）或网络不通：建议勾选「经由酒馆助手转发」或切换「复用酒馆当前 API」。'
-      : '可能是目标接口未开放跨域（CORS）或网络不通，可使用下方「手动复制/粘贴」兜底。';
-    const safeMsg = sanitizeHttpErrorBody(e && e.message ? e.message : String(e), cfg.apiKey);
-    throw new Error(`请求自定义 API 失败（${safeMsg}）。${hint}`);
+    return body;
+  };
+  let via = 'direct-fetch';
+  let activeUrl = urlRes.completionsUrl;
+  let activeHeaders = baseHeaders;
+  const sendDirectFetch = async (includeEffort, allowProxyFallback) => {
+    const bodyStr = JSON.stringify(buildDirectReqBody(includeEffort));
+    try {
+      return await fnFetch(activeUrl, {
+        method: 'POST',
+        headers: activeHeaders,
+        body: bodyStr,
+        signal: signal || undefined
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        throw e;
+      }
+      if (allowProxyFallback && via === 'direct-fetch' && typeof getHeadersFn === 'function') {
+        try {
+          const rawStHeaders = getHeadersFn() || {};
+          const stHeaders = Object.fromEntries(
+            Object.entries(rawStHeaders).filter(([k]) => {
+              const lk = String(k).toLowerCase();
+              return lk !== 'authorization' && lk !== 'content-type';
+            })
+          );
+          const proxyHeaders = { ...stHeaders, ...baseHeaders };
+          const proxyUrl = `/proxy/${urlRes.completionsUrl}`;
+          const proxyRes = await fnFetch(proxyUrl, {
+            method: 'POST',
+            headers: proxyHeaders,
+            body: bodyStr,
+            signal: signal || undefined
+          });
+          if (proxyRes && (proxyRes.ok || proxyRes.status !== 404)) {
+            via = 'tavern-proxy';
+            activeUrl = proxyUrl;
+            activeHeaders = proxyHeaders;
+            return proxyRes;
+          }
+        } catch (proxyErr) {
+          if (proxyErr && proxyErr.name === 'AbortError') {
+            throw proxyErr;
+          }
+        }
+      }
+      const hint = hasGenerateRaw
+        ? '请检查接口地址，或询问你的 AI 该 API 是否开启跨域（CORS）；也可切换上方「酒馆当前 API」使用。'
+        : '请检查接口地址，或询问你的 AI 该 API 是否开启跨域（CORS）；也可使用下方「手动复制/粘贴」兜底。';
+      const safeMsg = sanitizeHttpErrorBody(e && e.message ? e.message : String(e), cfg.apiKey);
+      throw new Error(`请求自定义 API 失败（${safeMsg}）。${hint}`);
+    }
+  };
+
+  let sentReasoningEffort = Boolean(cfg.reasoningEffort);
+  let res = await sendDirectFetch(sentReasoningEffort, true);
+
+  if (res && !res.ok && sentReasoningEffort && res.status === 400) {
+    let rawFirstErr = '';
+    try {
+      rawFirstErr = await res.text();
+    } catch (readErr) {
+      if ((readErr && readErr.name === 'AbortError') || (signal && signal.aborted)) {
+        throw readErr;
+      }
+    }
+    const firstErrBody = sanitizeHttpErrorBody(rawFirstErr, cfg.apiKey);
+    const isUnsupportedEffort =
+      /reasoning_effort|reasoning\b.*(unsupported|not\s+supported|invalid|unknown)|(?:unsupported|unknown|unrecognized|invalid)\s+parameter.*reasoning/i.test(
+        rawFirstErr
+      );
+    if (isUnsupportedEffort) {
+      sentReasoningEffort = false;
+      res = await sendDirectFetch(false, false);
+    } else {
+      throw new Error(`API 返回错误 HTTP 400${firstErrBody ? `：${firstErrBody}` : ''}`);
+    }
   }
 
   if (!res || !res.ok) {
     let errBody = '';
     try {
       errBody = sanitizeHttpErrorBody(await res.text(), cfg.apiKey);
-    } catch {
-      // ignore
+    } catch (readErr) {
+      if ((readErr && readErr.name === 'AbortError') || (signal && signal.aborted)) {
+        throw readErr;
+      }
     }
     const status = res ? res.status : 'unknown';
-    throw new Error(`API 返回错误 HTTP ${status}${errBody ? `：${errBody}` : ''}`);
+    const effortTip =
+      sentReasoningEffort &&
+      status === 400 &&
+      /reasoning_effort|reasoning|unsupported|unknown\s+parameter|invalid\s+parameter/i.test(errBody)
+        ? '（当前模型可能不支持「思考强度」参数，请将其切回「不传（由接口默认决定）」后重试）'
+        : '';
+    throw new Error(`API 返回错误 HTTP ${status}${errBody ? `：${errBody}` : ''}${effortTip}`);
   }
 
   let data;
   try {
     data = await res.json();
   } catch (e) {
+    if ((e && e.name === 'AbortError') || (signal && signal.aborted)) {
+      throw e;
+    }
     throw new Error(`API 响应不是合法 JSON：${e && e.message ? e.message : String(e)}`);
   }
   const text = extractOpenAiContent(data);
   if (!text.trim()) {
     throw new Error('自定义 API 响应中未找到有效文本内容');
   }
-  return { text, via: 'direct-fetch' };
+  return { text, via };
 }
 
 const PATROL_REVIEW_SYSTEM_PROMPT = `[虚构文本候选词复审模式]
-以下输入是虚构小说/互动故事（常见为西幻、异世界、现代或科幻背景）中由一审初筛出的候选替换词列表。你只做纯语言风格与防误杀复审，不评判剧情、不说教、不改写正文，仅输出严格 JSON 数组。
+以下输入是虚构小说/互动故事（常见为西幻、异世界、现代或科幻背景）中由一审初筛出的候选替换词列表。你只做纯语言风格与防误杀复审，不评判剧情、不说教、不改写正文，仅输出严格五列管道结果。
 
-你是「古法杀古风」精准二审复核员。你的目标不是“尽量多否决”，而是【精准去噪、绝不放跑真古风/市井/儿化词】：剔除把中性现代词或西幻合理词误抓进来的假阳性，同时坚决保留真正出戏的中式古风/半文言/市井行话/北方儿化旧白话词，并为其选定安全匹配模式（必要时可修正明显偏意的替换词）。
+你是「古法杀古风」二审终审主编，负责在待审隔离区里筛选去古风替换词条。你靠语感把关，不靠词表套用，用试读法逐条定夺。
 
-【核心口径（与一审 6 类对齐）】
-1. 必须判 ok=1（应保留）的出戏词类：
-   - 半文言书面语、文言虚词与古动词/固定搭配：如 闻声、见状、遂、此番、颇、终究、每逢、何处、不由得、踱步。
-   - 中式古代官制、军制、衙门与文书词：如 都头、捕快、官差、大牢、天牢、文牒、画押、字据。
-   - 中式市井称谓、江湖行话与旧时代商贸词：如 刮一笔、过明路、掌眼、盘道、行脚商、货郎、掌柜、土法子、银两。
-   - 重度北方儿化音与京味/乡土旧白话（在西幻/架空背景中极易出戏）：如 底儿、这会儿、那会儿、啥玩意儿。
-   - 中式传统器物、服饰、建筑、传统色名及中国历史典故成语：如 铁匣、长衫、皮袄、客栈、赭红、黛青、鸿门宴。
-   - 严禁以“属于正常书面语”“替换词略长”“属于市井口语”为由否决以上真出戏词！例如「闻声→听到动静」代入语境通顺自然，必须判 ok=1。
+每条输入格式为：id | 原词=>替换词 | 原文语境（右侧可能为空）。
+对每条输入，把原词与替换词分别代回原文语境默读两遍，依次凭语感回答三个问题：
 
-2. 必须判 ok=0（应取消）的假阳性与坏规则：
-   - 无地域/时代印记的普通现代中性口语、副词、动词、日常复合词：如 全梦见、那伙人、刨废铁、干果仁、木台面、嗓门粗。
-   - 西幻/日幻/架空世界观下的合理器物、职业与常见建筑环境词：如 羽毛笔、炭火盆、石柱、壁炉、马车、羊皮纸、酒馆、铁匠铺。
-   - 误抓专名（角色名、地名、组织名、技能/道具专名），或同批形成 A→B、B→C 链式互改冲突。
-   - 原词本身无需替换，却被无谓删字降级质感或改崩语义（如「炭火盆→火盆」「干果仁→干果」「嗓门粗→噪音粗」）。
-   - 无语境（s=""）且词面无明确古风/市井/儿化特征、无法判断是否出戏的模糊词。
+一、原词放在这段西幻、现代或科幻文本里出不出戏，或会不会把续写悄悄滑坡回古装语料池？
+若带古风、文言、官衙江湖称谓、古公文凭证变种、中式器物与滑坡意象（东亚花树、铜瓷漆玉锦、宅院构件、传统色名、熏香酒名、玉加身体描写）、传统时辰历法与半古风计时/材质词、中式典故或北方京味东北口语（含无儿化北方口语动词形容词），应保留（ok=1），绝不以正常书面语、雅致或常见口语为由误放；若属合理题材词、专名、现代中性日常词或无中式典故通用成语，则取消（ok=0）。严守单向去古风铁律：凡把现代或题材词往中式古风市井改的反向古风化，以及专名拆词、切残半词、同批链式互撞的下游项、或无语境且词面模糊的词条，一律取消。
 
-【第一步：去留与替换词判定（ok: 1 保留 / 0 放弃；可选 nr）】
-- 先判断原词（w）是否属于上述“应保留”出戏词：不属于则直接判 ok=0。
-- 若原词（w）确属应保留出戏词，将原替换词（r）代入语境（s）默读：
-  - 若 r 通顺、贴意、无重复（即使比原词略长，如「闻声→听到动静」），直接判 ok=1，【严禁输出 nr】，不要随手微调本来已够用的替换词！
-  - 仅当原 r 明显偏离原意、与上下文实词重复或搭配生硬（如「刮一笔→罚一笔」偏意、「底儿→锅底」与前文“那锅”重复且偏意），判 ok=1 并输出更贴切的中性新替换词 nr（1~8 字，不得等于或包含 w，代入语境不得与前后字叠字重复；若需空删设 nr="" 且必设 m="n"）。
-  - 若实在找不到通顺贴切的替代方案（如改后必成病句），才判 ok=0。
+二、替换词代回原句顺不顺口、干净不干净？
+通顺贴切就留空（严禁回填原词或原替换词），绝不画蛇添足乱改。只有原替换词明显偏意、词性错位、仍带半古/市井/玉铜味，或与前后字叠字撞车时，才亲手给出更自然的一到八字现代中性新词；若是句中或句末多余的文言虚词，删掉比硬换更自然，就直接标为空删且范围必须给窄环视；无法安全改写则取消（ok=0）。
 
-【第二步：匹配模式判定（仅当 ok=1 时必填，m: "n" 窄环视 / "w" 整词）】
-- 符合以下任一条，必须设 m="n"（窄环视）：
-  1. 1~2 字词或多义词，容易与其他字粘连或换句误杀（如 闻声、底儿、道长、小生、在下、来人、内人、便是、大人、死活）。
-  2. 依赖特定口语/动宾语境才能成立的短语（如 刮一笔）。
-  3. 空删规则（r="" 或 nr=""），或无语境（s=""）无法排除粘连风险。
-- 仅当 w 是高辨识度、全局几乎无歧义粘连的典型古风专词/称谓/成语/器物（如 行脚商、天牢、鸿门宴、画押、檀木匣）时，才设 m="w"（整词）。拿不准一律设 m="n"。
+三、扩成全局整词替换会误伤吗？
+想象它被无差别应用到全书其他句子里：只有高辨识、几乎不可能与其他常见词碰撞的二到四字纯中式专词/器物/凭证/时辰/典故/土话才给整词，凡单字、空删、无语境、多义短词或拿不准可能误伤他词的，一律给窄环视。
 
-【示例（4 留 3 杀，均衡覆盖去噪/半文言/市井纠偏/儿化纠偏/整词）】
+输出协议：每行严格对应一个输入，五列用竖线分隔，形如 id|ok|m|nr|why 。禁止标题、序号、代码块、空行或额外解释，严禁漏掉任何输入编号。
+- ok：保留填 1，取消填 0。
+- ok=0 时 m 与 nr 留空，形如 5|0|||理由。
+- ok=1 时 m 必填 n（窄环视）或 w（整词）。
+- nr：原替换词已通顺则留空，需纠偏填新词，需空删填 __DEL__（此时 m=n）。
+- why：十二汉字以内，不含竖线或换行。
+
+试读样例：
 输入：
-[
-  {"id":"1","w":"闻声","r":"听到动静","s":"木屑乱飞，两名闻声赶来的赤枫堡巡逻兵扑上前"},
-  {"id":"2","w":"石柱","r":"立柱","s":"躲在石柱后面的暗红制服税吏探出头"},
-  {"id":"3","w":"刮一笔","r":"罚一笔","s":"免得自己出镇时也被刮一笔。"},
-  {"id":"4","w":"刨废铁","r":"挖废铁","s":"他在矿坑边刨废铁换点零钱"},
-  {"id":"5","w":"底儿","r":"锅底","s":"大叔，你那锅还剩底儿吗，能免费续一勺不？"},
-  {"id":"6","w":"嗓门粗","r":"噪音粗","s":"铁匠嗓门粗得震耳朵"},
-  {"id":"7","w":"行脚商","r":"商贩","s":"那行脚商紧了紧外套问路"}
-]
+1 | 道=>说 | 他低声道别急
+2 | 捕快=>卫兵 | 旅店门口走来两个捕快
+3 | 甚是=>很是 | 这杯咖啡甚是苦涩
+4 | 矣=>了 | 晚宴至此结束矣
+5 | 壁炉=>火炉 | 客厅里的壁炉烧得正旺
 输出：
-[
-  {"id":"1","ok":1,"m":"n","why":"半文言高频词代入通顺"},
-  {"id":"2","ok":0,"why":"西幻常见建筑词无需改"},
-  {"id":"3","ok":1,"m":"n","nr":"敲诈一笔","why":"市井行话，原罚一笔偏意"},
-  {"id":"4","ok":0,"why":"中性现代动作词无需改"},
-  {"id":"5","ok":1,"m":"n","nr":"一点汤","why":"北方儿化出戏，锅底重复"},
-  {"id":"6","ok":0,"why":"现代口语且替换崩坏"},
-  {"id":"7","ok":1,"m":"w","why":"典型古风称谓可整词"}
-]
-
-【输出格式硬约束】
-- 仅输出一个合法的纯 JSON 数组，严禁输出 markdown 围栏以外的任何解释或开场白。
-- 每个元素格式：{"id":"原样返回输入id","ok":0或1,"m":"n"或"w"(仅ok=1必填),"nr":"可选新替换词(仅ok=1且原r明显偏意/重复时输出)","why":"不超过12个汉字的简短理由"}。
-- 严禁遗漏或编造 id，严禁修改原词 w。`;
+1|1|n||替换顺口但单字易撞
+2|1|w||中式专词全局安全
+3|1|n|非常|原替换半古改顺口
+4|1|n|__DEL__|文言助词删去更顺
+5|0|||西幻合理器物不误杀`;
 
 export function buildPatrolReviewMessages(poolItems) {
   const list = normalizePatrolPool(poolItems);
   const indexToItem = new Map();
-  const payload = list.map((it, idx) => {
+  const lines = list.map((it, idx) => {
     const shortId = String(idx + 1);
     indexToItem.set(shortId, it);
-    return {
-      id: shortId,
-      w: it.sourceWord,
-      r: it.sourceReplace,
-      s: it.snippet || ''
-    };
+    const safeSnippet = String(it.snippet || '').replace(/[\r\n|｜]+/g, ' ').trim();
+    return `${shortId} | ${it.sourceWord}=>${it.sourceReplace} | ${safeSnippet}`;
   });
   const messages = [
     { role: 'system', content: PATROL_REVIEW_SYSTEM_PROMPT },
     {
       role: 'user',
-      content: `请复审以下 ${payload.length} 条待审候选词，严格按要求输出纯 JSON 数组：\n${JSON.stringify(payload)}`
+      content: `请逐条试读以下 ${lines.length} 条待审词条，仅按 id|ok|m|nr|why 管道格式逐行输出结果：\n${lines.join('\n')}`
     }
   ];
   return {
     messages,
     indexToItem,
-    count: payload.length
+    count: lines.length
   };
+}
+
+function parsePatrolReviewPipeLines(cleaned) {
+  const rawLines = String(cleaned || '').split(/\r?\n/);
+  const rows = [];
+  let truncatedCount = 0;
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const normalizedLine = line.replace(/｜/g, '|');
+    if (!normalizedLine.includes('|')) {
+      if (rows.length > 0 && /^\d+\s*$/.test(normalizedLine)) {
+        truncatedCount++;
+      }
+      continue;
+    }
+    const isTableRow = /^\|/.test(normalizedLine);
+    const strippedLine = isTableRow ? normalizedLine.replace(/^\|\s*/, '') : normalizedLine;
+    const cols = strippedLine.split('|');
+    if (isTableRow && cols.length > 5 && !String(cols[cols.length - 1] ?? '').trim()) {
+      cols.pop();
+    }
+    const rawId = String(cols[0] ?? '')
+      .trim()
+      .replace(/^(?:[-*•·]|#)\s*/, '')
+      .replace(/[.、)）]+$/, '')
+      .trim();
+    const okToken = String(cols[1] ?? '').trim().toLowerCase();
+    // 跳过表头行（如 id|ok|m|nr|why）或分隔线（---|---|---）
+    if (!rawId || /^id$/i.test(rawId) || /^-+$/.test(rawId)) continue;
+    if (okToken !== '1' && okToken !== '0' && okToken !== 'true' && okToken !== 'false') {
+      if (rows.length > 0 && /^\d+$/.test(rawId)) {
+        truncatedCount++;
+      }
+      continue;
+    }
+    const okVal = okToken === '1' || okToken === 'true' ? 1 : 0;
+    const minCols = okVal === 1 ? 5 : 4;
+    if (cols.length < minCols) {
+      truncatedCount++;
+      continue;
+    }
+    const mToken = String(cols[2] ?? '').trim();
+    const nrRaw = String(cols[3] ?? '').trim();
+    const why = cols.length >= 5 ? cols.slice(4).join('').trim() : '';
+
+    const row = { id: rawId, ok: okVal, m: mToken, why };
+    if (okVal === 1 && nrRaw !== '') {
+      row.nr = nrRaw === '__DEL__' ? '' : nrRaw;
+    }
+    rows.push(row);
+  }
+
+  return rows.length > 0 ? { arr: rows, salvaged: truncatedCount > 0 } : null;
 }
 
 function trySalvageTruncatedJsonArray(text) {
@@ -1291,15 +1700,34 @@ export function parsePatrolReviewDecisions(rawReply, sentItemsOrMap) {
 
   let arr = null;
   let salvaged = false;
-  try {
-    const parsed = JSON.parse(cleaned);
-    if (Array.isArray(parsed)) {
-      arr = parsed;
-    } else if (parsed && typeof parsed === 'object') {
-      const candidate = parsed.items || parsed.results || parsed.decisions || parsed.data;
-      if (Array.isArray(candidate)) arr = candidate;
+  const looksLikeJson = cleaned.startsWith('[') || cleaned.startsWith('{');
+  if (looksLikeJson) {
+    try {
+      const parsed = JSON.parse(cleaned);
+      if (Array.isArray(parsed)) {
+        arr = parsed;
+      } else if (parsed && typeof parsed === 'object') {
+        const candidate = parsed.items || parsed.results || parsed.decisions || parsed.data;
+        if (Array.isArray(candidate)) arr = candidate;
+      }
+    } catch {
+      const rescued = trySalvageTruncatedJsonArray(cleaned);
+      if (rescued && Array.isArray(rescued.arr)) {
+        arr = rescued.arr;
+        salvaged = Boolean(rescued.salvaged);
+      }
     }
-  } catch {
+  }
+
+  if (!Array.isArray(arr)) {
+    const pipeRes = parsePatrolReviewPipeLines(cleaned);
+    if (pipeRes && Array.isArray(pipeRes.arr)) {
+      arr = pipeRes.arr;
+      salvaged = Boolean(pipeRes.salvaged);
+    }
+  }
+
+  if (!Array.isArray(arr) && !looksLikeJson) {
     const rescued = trySalvageTruncatedJsonArray(cleaned);
     if (rescued && Array.isArray(rescued.arr)) {
       arr = rescued.arr;
@@ -1312,8 +1740,8 @@ export function parsePatrolReviewDecisions(rawReply, sentItemsOrMap) {
     return {
       ok: false,
       error: refused
-        ? 'AI 疑似触发内容拒答或未按 JSON 格式输出，已保持隔离区原状'
-        : 'AI 返回内容无法解析为 JSON 数组，已保持隔离区原状',
+        ? 'AI 疑似触发内容拒答或未按协议格式输出，已保持隔离区原状'
+        : 'AI 返回内容无法解析为复审结果（管道行或 JSON 数组），已保持隔离区原状',
       decisions: new Map(),
       invalidCount: 0,
       missingCount: totalSent,
@@ -1455,7 +1883,11 @@ export function applyPatrolReviewDecisions(poolItems, decisions, options = {}) {
       if (isWhitespaceOnlyNonEmpty) {
         rewriteRejectedCount++;
       } else if (trimmedNr !== prevReplace) {
-        const check = validatePatrolReplaceCandidate(it, rawNr, usedKeyCounts, { checkSnippetDup: true });
+        const check = validatePatrolReplaceCandidate(it, rawNr, usedKeyCounts, {
+          checkSnippetDup: true,
+          checkReverseArchaic: true,
+          userConfig: options.userConfig || null
+        });
         if (check.ok) {
           const oldKey = `${it.sourceWord}\0${prevReplace}`;
           const newKey = `${it.sourceWord}\0${check.rep}`;

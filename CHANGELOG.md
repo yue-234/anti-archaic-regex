@@ -11,7 +11,25 @@
 
 ---
 
-## [Unreleased]
+## [v1.3.9] - 2026-12-29
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；待审隔离区「AI 挑选」支持关闭面板后后台自动运行，一审与二审同步升级至高精度单行管道协议并落地反向古风化/边界复读/截断防写等多重本地硬护栏，新增内置提示词随版本智能升级、外部接口「思考强度（`reasoning_effort`）」控制（默认 `low`）及自定义规则窄环视一键单向「转整词」。
+
+### 待审隔离区「AI 挑选」支持关闭面板后后台自动运行与反向古风化防护
+- **「AI 挑选」任务生命周期上提至运行时级，关闭界面不中断挑选**（[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/tab-custom.js](tavern-helper/src/ui/tab-custom.js)、[tavern-helper/src/ui/tab-ai.js](tavern-helper/src/ui/tab-ai.js)、[tavern-helper/src/ui/tab-settings.js](tavern-helper/src/ui/tab-settings.js)）：
+  - 将「AI 挑选」运行状态、取消控制器与进度/汇总提示由面板局部状态上提至运行时（对齐后台自动巡检机制）；运行期间点右上角 `×`、点遮罩或按 `Esc` 关闭面板不再中止请求，并弹出轻提示告知已转入后台继续运行。
+  - 后台挑选完成、失败或超时后照常合并最新隔离池写盘（保留期间后台巡检新入队词条）并弹出酒馆 Toast 通知；期间若重开面板，仍保持锁定态、显示「取消挑选」按钮及与「AI 扫描」的跨重开双向互斥，可随时手动中止；挑选完成后重开面板可直接查看汇总提示与词条挑选理由；仅在手动点「取消挑选」、设置页「恢复出厂默认设置」、脚本卸载/热更新 `destroy()` 或超时时中止任务，同步补齐 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归测试。
+- **修复一审/二审把西幻合理词反向改成中式市井词（如 `侍者→伙计`）的问题并新增反向古风化硬护栏**（[tavern-helper/src/ai-config.js](tavern-helper/src/ai-config.js)、[tavern-helper/src/ai-scanner.js](tavern-helper/src/ai-scanner.js)、[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)）：
+  - 升级一审为「语源类推变种猎手版」单行管道格式「`原词=>新词 | 简短原文`」与双示例校准（[ai-config.js](tavern-helper/src/ai-config.js)、[ai-scanner.js](tavern-helper/src/ai-scanner.js)、[constants.js](tavern-helper/src/constants.js)）：经多轮真机 `low` 思考 6 卷盲测与长文 3 轮决胜验证，全面覆盖中式滑坡触发器（东亚花树、铜瓷漆玉锦、宅院构件、传统色名、熏香酒名、玉加身体描写）、公文凭证变种与中式传统时辰/更漏/历法词，在保持现代/科幻零误杀的同时大幅提升长文漏网词检出率与稳定性；同步收编 `rev 3` 旧指纹并递增 `DEFAULT_SCANNER_PROMPT_REV` 至 `4`；本地解析器原生支持 `原词=>新词 | 原文片段`（含精确上下文定位、同词去重、空删虚词及 `{原词=>新词} | 片段`/全角竖线兼容），并 100% 向下兼容 `{原词=>新词}` 挑句行内标注、极简 `w/r/c` JSON 与旧版全字段 JSON 数组。
+  - 升级「AI 挑选」二审为终审主编语感 5 列管道协议（`id|ok|m|nr|why` 与 `__DEL__` 空删标记）并全面对齐新版滑坡/凭证/传统时间口径（[ai-scanner.js](tavern-helper/src/ai-scanner.js)）：经 6 流派 4 考卷（含 60 条满载池）真机 `low` 思考盲测，三套盲测卷全满分且 60 条满载速度提升近 5 倍、积分近减半、`w/n` 分流准确率与纠偏合规率全面领先；本地解析器原生支持逐行抗截断抢救、全角竖线与多余竖线容错，并 100% 向下兼容旧版 JSON 数组回复。
+  - 新增第 6 重本地硬护栏 `inspectReverseArchaicReplace`（一审/二审双接入）：无条件拦截被纯净内置规则改回原词的反向古风化（如 `侍者→伙计→侍者`），并按当前全部生效规则（内置 + 已启用自定义方案）拦截会触发二次改写冲突的替换词；同步补齐转正入库阶段的本批链式互撞拦截（留池提示）、已有启用整词覆盖窄环视去重（同词同替换自动移池，同词不同替换及用户手改豁免不静默删卡），以及手动放入隔离区继承未勾选态。
+- **新增内置 AI 扫描提示词随版本智能升级机制（未改静默升 / 已改弹横幅询问）**（[tavern-helper/src/constants.js](tavern-helper/src/constants.js)、[tavern-helper/src/ai-config.js](tavern-helper/src/ai-config.js)、[tavern-helper/src/ui/panel-template.js](tavern-helper/src/ui/panel-template.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/tab-settings.js](tavern-helper/src/ui/tab-settings.js)、[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)）：
+  - 基于历代内置默认提示词精确指纹（v1.3.4~v1.3.8 及 rev 3）实现未改动自动静默迁至新版默认，并在用户把提示词改回与当前默认一致时自动清理本地快照以保持后续自动跟随。
+  - 对真正自定义过提示词的玩家，当版本升级包含内置提示词迭代（`DEFAULT_SCANNER_PROMPT_REV` 递增）时，在面板顶部温和展示一次询问横幅，支持一键「替换为新版默认」或「保留我的自定义」（表态后不再重复打扰，跨标签页实时同步），同步补齐 [tests/06-helper-dev4-and-schemes.test.js](tests/06-helper-dev4-and-schemes.test.js) 回归测试。
+- **外部 AI 接口配置新增「思考强度（`reasoning_effort`）」可选开关**（[tavern-helper/src/constants.js](tavern-helper/src/constants.js)、[tavern-helper/src/ai-config.js](tavern-helper/src/ai-config.js)、[tavern-helper/src/ai-scanner.js](tavern-helper/src/ai-scanner.js)、[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)、[tavern-helper/src/ui/panel-template.js](tavern-helper/src/ui/panel-template.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/tab-settings.js](tavern-helper/src/ui/tab-settings.js)、[tavern-helper/src/ui/tab-ai.js](tavern-helper/src/ui/tab-ai.js)）：
+  - 在「外部 AI 接口」设置下新增思考强度下拉选项（`low·默认推荐` / `medium` / `high` / `不传`，切换即时落盘仅存本机浏览器），默认使用 `low` 兼顾长文抓词质量与耗时/额度（说明标注一般不推荐修改），并移除会丢弃 `reasoning_effort` 的「经由酒馆助手转发聊天请求」勾选项；外部接口统一优先浏览器直连（遇跨域自动尝试酒馆同源 `/proxy/` 原样透传，遇不支持该参数的模型返回 HTTP 400 自动去掉参数无感重试一次；仍跨域失败时明确提示询问 AI 该 API 是否开启跨域），并在运行中提示条标注当前思考档位；同步补齐紧邻边界 ≥2 字重叠防复读病句硬拦截（如防「少拿我」+「开涮→拿我打趣」拼出「少拿我拿我打趣」）及 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归断言。
+- **自定义规则列表新增窄环视一键单向「转整词」按钮**（[tavern-helper/src/config.js](tavern-helper/src/config.js)、[tavern-helper/src/ui/tab-custom.js](tavern-helper/src/ui/tab-custom.js)、[tavern-helper/src/ui/panel.css](tavern-helper/src/ui/panel.css)）：
+  - 对已入库的正向窄环视正则（≥2 字、非空删、纯 `g` 标志，排除单字/空删/负向排除环视及复杂手写正则），在规则卡片徽章栏直接提供单向「转整词」胶囊按钮，一键去掉前后环视改为字面量整词规则并自动简化「局部修正 / 仅…前后」自动前缀名；若同方案已存在相同整词则自动合并去重，若存在同词不同替换的整词则拦截保护并提醒，同步补齐 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 回归测试。
 
 ---
 

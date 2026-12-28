@@ -8,6 +8,7 @@ import {
   BUILTIN_MAP,
   REGEX_CACHE,
   escapeRegExp,
+  isSlashRegexSyntax,
   makeRuleId,
   makeSchemeId,
   normalizeSchemeName,
@@ -454,6 +455,155 @@ export function mutateCustomRuleById(configInput, ruleId, updater) {
     }
   }
   return { config: cfg, found: false, schemeId: null };
+}
+
+function scanPositiveLookaroundEnd(src, contentStart) {
+  let i = contentStart;
+  let inClass = false;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '\\') {
+      if (i + 1 >= src.length) return -1;
+      i += 2;
+      continue;
+    }
+    if (inClass) {
+      if (ch === ']') inClass = false;
+      i++;
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      i++;
+      continue;
+    }
+    if (ch === '(') return -1;
+    if (ch === ')') {
+      return i > contentStart ? i : -1;
+    }
+    i++;
+  }
+  return -1;
+}
+
+/**
+ * 识别形如 /(?<=左)核心词(?=右)/g、/(?<=左)核心词/g 或 /核心词(?=右)/g 的正向窄环视正则，
+ * 提取出安全可转为字面量整词的核心词（至少 2 字、非空删、纯 g 标志、不含非字面正则元字符）。
+ */
+export function extractNarrowLookaroundWord(rule) {
+  if (!rule || typeof rule !== 'object' || !rule.isRegex) return null;
+  const replace = String(rule.replace ?? '');
+  if (replace.trim() === '') return null;
+  const parsed = parseRulePattern(rule.find, true);
+  if (!parsed.ok || parsed.flags !== 'g') return null;
+
+  const src = parsed.source;
+  let idx = 0;
+  let hasLookbehind = false;
+  let hasLookahead = false;
+
+  if (src.startsWith('(?<=')) {
+    const endIdx = scanPositiveLookaroundEnd(src, 4);
+    if (endIdx < 0) return null;
+    idx = endIdx + 1;
+    hasLookbehind = true;
+  }
+
+  let core = '';
+  while (idx < src.length) {
+    if (src.slice(idx, idx + 3) === '(?=') break;
+    const ch = src[idx];
+    if (ch === '\\') {
+      if (idx + 1 >= src.length) return null;
+      const next = src[idx + 1];
+      if (!/[.*+?^${}()|[\]\\/-]/.test(next)) return null;
+      core += next;
+      idx += 2;
+      continue;
+    }
+    if (/[.*+?^${}()|[\]]/.test(ch)) return null;
+    core += ch;
+    idx++;
+  }
+
+  if (idx < src.length) {
+    if (!src.startsWith('(?=', idx)) return null;
+    const endIdx = scanPositiveLookaroundEnd(src, idx + 3);
+    if (endIdx < 0 || endIdx !== src.length - 1) return null;
+    hasLookahead = true;
+  }
+
+  if (!hasLookbehind && !hasLookahead) return null;
+  if (core.length < 2 || core.trim() !== core || /[\r\n]/.test(core)) return null;
+  if (isSlashRegexSyntax(core)) return null;
+  if (core === replace) return null;
+  return core;
+}
+
+/**
+ * 将已入库的单条窄环视自定义规则单向转换为字面量整词规则。
+ * 同方案已有相同整词规则时自动合并去重；已有同词不同替换的整词规则时拒绝转换防冲突。
+ */
+export function convertNarrowCustomRuleToWhole(configInput, ruleId) {
+  const cfg = normalizeConfig(configInput);
+  const targetId = String(ruleId ?? '').trim();
+  if (!targetId) return { ok: false, reason: 'not-found', config: cfg };
+
+  const foundEntry = iterCustomRules(cfg, { enabledOnly: false }).find(e => e.rule.id === targetId);
+  if (!foundEntry) return { ok: false, reason: 'not-found', config: cfg };
+
+  const target = foundEntry.rule;
+  const word = extractNarrowLookaroundWord(target);
+  if (!word) return { ok: false, reason: 'not-narrow', config: cfg };
+
+  const scheme = getCustomScheme(cfg, foundEntry.schemeId);
+  const siblings = (scheme ? scheme.rules : []).filter(r => r.id !== target.id);
+  const sameWhole = siblings.find(r => !r.isRegex && r.find === word);
+  if (sameWhole) {
+    if (sameWhole.replace === target.replace) {
+      const removed = mutateCustomRuleById(cfg, target.id, () => null);
+      return {
+        ok: true,
+        mergedDuplicate: true,
+        existingEnabled: Boolean(sameWhole.enabled),
+        word,
+        replace: target.replace,
+        schemeId: foundEntry.schemeId,
+        config: removed.config
+      };
+    }
+    return {
+      ok: false,
+      reason: 'conflict',
+      word,
+      conflictReplace: sameWhole.replace,
+      schemeId: foundEntry.schemeId,
+      config: cfg
+    };
+  }
+
+  const rawName = String(target.name ?? '').trim();
+  const simplifiedName = rawName.replace(/^(\[AI\]\s*)?(?:「[^」]+」局部修正：|仅「[^」]+」[前后]：)(.+)$/, '$1$2');
+  const nextName = simplifiedName || `${word}→${target.replace}`;
+  let updatedRule = null;
+  const mutated = mutateCustomRuleById(cfg, target.id, prev => {
+    updatedRule = {
+      ...prev,
+      name: nextName,
+      find: word,
+      isRegex: false
+    };
+    return updatedRule;
+  });
+  return {
+    ok: true,
+    mergedDuplicate: false,
+    word,
+    replace: target.replace,
+    rule: updatedRule,
+    schemeId: foundEntry.schemeId,
+    config: mutated.config
+  };
 }
 
 export function appendCustomRuleToScheme(configInput, schemeId, rawRule, { prepend = true } = {}) {

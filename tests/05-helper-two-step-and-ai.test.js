@@ -569,7 +569,6 @@ function registerTests(test) {
         apiUrl: 'https://api.example-secret.test/v1',
         apiKey: 'sk-top-secret-key-99999',
         model: 'deepseek-chat',
-        useTavernProxy: true,
         extraNote: '保留招式名'
       },
       fakeStore
@@ -856,25 +855,6 @@ function registerTests(test) {
     releaseAbortGen();
     await assert.rejects(abortGenPromise, err => err && err.name === 'AbortError');
 
-    const r2 = await mod.requestAiArchaicScan({
-      env: mockEnv,
-      settings: {
-        mode: 'custom',
-        apiUrl: 'https://api.deepseek.com/v1/chat/completions',
-        apiKey: 'sk-proxy-test',
-        model: 'deepseek-chat',
-        useTavernProxy: true
-      },
-      messages: scanMsgs
-    });
-    assert.strictEqual(r2.via, 'tavern-custom-api');
-    assert.deepStrictEqual(genCalls[2].custom_api, {
-      source: 'openai',
-      apiurl: 'https://api.deepseek.com/v1',
-      key: 'sk-proxy-test',
-      model: 'deepseek-chat'
-    });
-
     let directFetchArgs = null;
     const r3 = await mod.requestAiArchaicScan({
       env: {},
@@ -883,7 +863,7 @@ function registerTests(test) {
         apiUrl: 'https://api.deepseek.com',
         apiKey: 'sk-direct-test',
         model: 'deepseek-chat',
-        useTavernProxy: false
+        reasoningEffort: ''
       },
       messages: scanMsgs,
       fetchImpl: async (url, init) => {
@@ -900,12 +880,207 @@ function registerTests(test) {
     assert.strictEqual(r3.via, 'direct-fetch');
     assert.strictEqual(directFetchArgs.url, 'https://api.deepseek.com/v1/chat/completions');
     assert.strictEqual(directFetchArgs.init.headers.Authorization, 'Bearer sk-direct-test');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(JSON.parse(directFetchArgs.init.body), 'reasoning_effort'), false);
 
-    // HTTP 401 报错响应体包含密钥时必须脱敏；CORS 网络异常应给出明确提示
+    // 思考强度（reasoningEffort）：默认 low；显式空串不传；非法值归一化为空；直连遇跨域尝试 /proxy/ 原样透传；遇 HTTP 400 不支持参数自动去掉重试一次
+    assert.strictEqual(mod.normalizeScannerSettings({}).reasoningEffort, 'low');
+    assert.strictEqual(mod.normalizeScannerSettings({ reasoningEffort: '' }).reasoningEffort, '');
+    assert.strictEqual(mod.normalizeScannerSettings({ reasoningEffort: ' MEDIUM ' }).reasoningEffort, 'medium');
+    assert.strictEqual(mod.normalizeScannerSettings({ reasoningEffort: 'invalid' }).reasoningEffort, '');
+    const proxyCalls = [];
+    const rProxy = await mod.requestAiArchaicScan({
+      env: { getRequestHeaders: () => ({ 'X-CSRF-Token': 'tok-1', authorization: 'Basic old', 'content-type': 'text/plain' }) },
+      settings: {
+        mode: 'custom',
+        apiUrl: 'http://127.0.0.1:8787/v1',
+        apiKey: 'sk-proxy-effort',
+        model: 'deepseek-v4.1-flash',
+        reasoningEffort: 'medium'
+      },
+      messages: scanMsgs,
+      fetchImpl: async (url, init) => {
+        proxyCalls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+        if (proxyCalls.length === 1) {
+          throw new TypeError('Failed to fetch');
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: 'NONE' } }] })
+        };
+      }
+    });
+    assert.strictEqual(rProxy.via, 'tavern-proxy');
+    assert.strictEqual(proxyCalls[1].url, '/proxy/http://127.0.0.1:8787/v1/chat/completions');
+    assert.strictEqual(proxyCalls[1].headers['X-CSRF-Token'], 'tok-1');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(proxyCalls[1].headers, 'authorization'), false, '合并酒馆头时应剔除小写 authorization 避免冲突');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(proxyCalls[1].headers, 'content-type'), false, '合并酒馆头时应剔除小写 content-type 避免冲突');
+    assert.strictEqual(proxyCalls[1].headers.Authorization, 'Bearer sk-proxy-effort');
+    assert.strictEqual(proxyCalls[1].body.reasoning_effort, 'medium');
+
+    // /proxy/ 返回 404（酒馆未启用代理）应回落抛出跨域提示；/proxy/ 阶段 AbortError 必须原样透传
+    await assert.rejects(
+      mod.requestAiArchaicScan({
+        env: { getRequestHeaders: () => ({ 'X-CSRF-Token': 'tok-404' }) },
+        settings: {
+          mode: 'custom',
+          apiUrl: 'http://127.0.0.1:8787/v1',
+          apiKey: 'sk-proxy-404',
+          model: 'deepseek-v4.1-flash'
+        },
+        messages: scanMsgs,
+        fetchImpl: async url => {
+          if (!String(url).startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+          return { ok: false, status: 404, text: async () => 'Not Found' };
+        }
+      }),
+      err => err && err.message.includes('CORS') && err.message.includes('Failed to fetch')
+    );
+    const proxyAbortErr = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    await assert.rejects(
+      mod.requestAiArchaicScan({
+        env: { getRequestHeaders: () => ({ 'X-CSRF-Token': 'tok-abort' }) },
+        settings: {
+          mode: 'custom',
+          apiUrl: 'http://127.0.0.1:8787/v1',
+          apiKey: 'sk-proxy-abort',
+          model: 'deepseek-v4.1-flash'
+        },
+        messages: scanMsgs,
+        fetchImpl: async url => {
+          if (!String(url).startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+          throw proxyAbortErr;
+        }
+      }),
+      err => err && err.name === 'AbortError'
+    );
+    await assert.rejects(
+      mod.fetchOpenAiModels({
+        env: { getRequestHeaders: () => ({ 'X-CSRF-Token': 'tok-m-abort', authorization: 'Basic old' }) },
+        apiUrl: 'http://127.0.0.1:8787/v1',
+        apiKey: 'sk-models-abort',
+        fetchImpl: async url => {
+          if (!String(url).startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+          throw proxyAbortErr;
+        }
+      }),
+      err => err && err.name === 'AbortError'
+    );
+    let effortFetchBody = null;
+    const r3Effort = await mod.requestAiArchaicScan({
+      env: {},
+      settings: {
+        mode: 'custom',
+        apiUrl: 'https://api.deepseek.com/v1',
+        apiKey: 'sk-direct-effort',
+        model: 'deepseek-v4.1-flash'
+      },
+      messages: scanMsgs,
+      fetchImpl: async (url, init) => {
+        effortFetchBody = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: 'NONE' } }] })
+        };
+      }
+    });
+    assert.strictEqual(r3Effort.via, 'direct-fetch');
+    assert.strictEqual(effortFetchBody.reasoning_effort, 'low');
+    const retryBodies = [];
+    const longPrefix = 'x'.repeat(260);
+    const r3Fallback = await mod.requestAiArchaicScan({
+      env: {},
+      settings: {
+        mode: 'custom',
+        apiUrl: 'https://api.openai.com/v1',
+        apiKey: 'sk-direct-400',
+        model: 'gpt-4o',
+        reasoningEffort: 'low'
+      },
+      messages: scanMsgs,
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        retryBodies.push(body);
+        if (retryBodies.length === 1) {
+          return {
+            ok: false,
+            status: 400,
+            text: async () => `{"trace":"${longPrefix}","error":{"message":"Unsupported parameter: reasoning_effort"}}`
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: 'NONE' } }] })
+        };
+      }
+    });
+    assert.strictEqual(r3Fallback.via, 'direct-fetch');
+    assert.strictEqual(retryBodies.length, 2, '超长错误前缀下不支持 reasoning_effort 返回 400 仍须自动去掉参数重试一次');
+    assert.strictEqual(retryBodies[0].reasoning_effort, 'low');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(retryBodies[1], 'reasoning_effort'), false);
+
+    // 去参重试二次仍返回 HTTP 400：请求数锁定为 2 次且不得再误附思考强度提示
+    let double400Calls = 0;
     await assert.rejects(
       mod.requestAiArchaicScan({
         env: {},
-        settings: { mode: 'custom', apiUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-leak99999', model: 'm1', useTavernProxy: false },
+        settings: {
+          mode: 'custom',
+          apiUrl: 'https://api.openai.com/v1',
+          apiKey: 'sk-direct-400-double',
+          model: 'gpt-4o',
+          reasoningEffort: 'low'
+        },
+        messages: scanMsgs,
+        fetchImpl: async () => {
+          double400Calls++;
+          if (double400Calls === 1) {
+            return { ok: false, status: 400, text: async () => '{"error":{"message":"Unsupported parameter: reasoning_effort"}}' };
+          }
+          return { ok: false, status: 400, text: async () => '{"error":{"message":"Invalid parameter: max_tokens"}}' };
+        }
+      }),
+      err => err && err.message.includes('HTTP 400') && err.message.includes('max_tokens') && !err.message.includes('思考强度')
+    );
+    assert.strictEqual(double400Calls, 2, '去参重试二次仍返回 400 时必须仅发 2 次请求并中止');
+    // 与 reasoning_effort 无关的 HTTP 400 不应盲目重试
+    let unrelated400Calls = 0;
+    await assert.rejects(
+      mod.requestAiArchaicScan({
+        env: {},
+        settings: {
+          mode: 'custom',
+          apiUrl: 'https://api.openai.com/v1',
+          apiKey: 'sk-direct-400b',
+          model: 'bad-model',
+          reasoningEffort: 'low'
+        },
+        messages: scanMsgs,
+        fetchImpl: async () => {
+          unrelated400Calls++;
+          return { ok: false, status: 400, text: async () => '{"error":{"message":"Model not found"}}' };
+        }
+      }),
+      err => err && err.message.includes('HTTP 400') && err.message.includes('Model not found')
+    );
+    assert.strictEqual(unrelated400Calls, 1, '与思考参数无关的 HTTP 400 禁止重试');
+
+    // 紧邻边界 ≥2 字重叠防复读病句拦截（「少拿我」+「拿我打趣」→「少拿我拿我打趣」）
+    const edgeOverlapRes = mod.parseAndValidateAiScanCandidates(
+      '开涮=>拿我打趣 | 少拿我开涮，我可不吃这套',
+      '少拿我开涮，我可不吃这套。',
+      { ...mod.DEFAULT_CONFIG, enabled: true, builtinEnabled: false, customEnabled: false }
+    );
+    assert.strictEqual(edgeOverlapRes.candidates.length, 0, '紧邻前缀重叠会造出“拿我拿我打趣”必须拦截');
+    assert.ok(edgeOverlapRes.skipped.some(s => s.find === '开涮' && s.reason.includes('重叠')));
+
+    // HTTP 401 报错响应体包含密钥时必须脱敏；CORS 网络异常应提示询问 AI 该 API 是否开启跨域
+    await assert.rejects(
+      mod.requestAiArchaicScan({
+        env: {},
+        settings: { mode: 'custom', apiUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-leak99999', model: 'm1' },
         messages: scanMsgs,
         fetchImpl: async () => ({ ok: false, status: 401, text: async () => 'Invalid Bearer sk-leak99999 token' })
       }),
@@ -914,11 +1089,11 @@ function registerTests(test) {
     await assert.rejects(
       mod.requestAiArchaicScan({
         env: {},
-        settings: { mode: 'custom', apiUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-x', model: 'm1', useTavernProxy: false },
+        settings: { mode: 'custom', apiUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-x', model: 'm1' },
         messages: scanMsgs,
         fetchImpl: async () => { throw new TypeError('Failed to fetch'); }
       }),
-      err => err && err.message.includes('CORS')
+      err => err && err.message.includes('是否开启跨域')
     );
 
     // 8. 面板端到端：一键扫描最新 1 楼 -> 本地生成最窄双边环视入库并补洗 -> CHAT_CHANGED / Swipe 竞态取消 -> 手动兜底 & 清空 Key 两步确认 & XSS 转义
@@ -942,7 +1117,7 @@ function registerTests(test) {
         tagName: tag.toUpperCase(),
         id,
         value: '',
-        checked: id === 'aa-scan-use-proxy',
+        checked: false,
         disabled: false,
         textContent: '',
         style: { display: '', color: '', borderColor: '', background: '', cssText: '', setProperty() {} },
@@ -1549,23 +1724,158 @@ function registerTests(test) {
         '已取消的过期回调绝不能污染勾选状态'
       );
 
-      // 场景 8：运行中关闭面板（close）触发 stopGenerationById 且过期回调不写盘
-      let resolveClosed = null;
+      // 场景 8A：运行中关闭面板（close）不中止请求、弹后台提示，后台完成后自动写盘并弹成功 Toast，重开面板直接可见结果与汇总
+      const stoppedBefore8A = stoppedIds.length;
+      const firstCheckedBeforeBg = mod.loadPatrolPool(uiStorage).find(it => !it.unchecked);
+      assert.ok(firstCheckedBeforeBg, '场景 8A 前应至少存在 1 条已勾选词条');
+      let resolveBgComplete = null;
       nextReplyFn = () =>
         new Promise(resolve => {
-          resolveClosed = resolve;
+          resolveBgComplete = resolve;
         });
-      const runClose = clickAction('quarantine-ai-review');
+      const runBgComplete = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      const toastsBeforeClose = toasts.length;
+      await clickAction('close');
+      assert.strictEqual(stoppedIds.length, stoppedBefore8A, '关面板时绝不得中止进行中的 AI 挑选');
+      assert.strictEqual(rt.getQuarantineReviewState().running, true, '关面板后 AI 挑选应继续在后台运行');
+      assert.ok(
+        toasts.slice(toastsBeforeClose).some(t => t[0] === 'info' && String(t[1] || '').includes('后台继续运行')),
+        '运行中手动关闭面板应弹出后台继续运行轻提示'
+      );
+      const toastsBeforeBgDone = toasts.length;
+      resolveBgComplete('[{"id":"1","ok":0,"why":"后台自动挑选取消"}]');
+      await runBgComplete;
+      assert.strictEqual(rt.getQuarantineReviewState().running, false, '后台挑选完成后 running 应复位');
+      const poolAfterBgDone = mod.loadPatrolPool(uiStorage);
+      const targetAfterBg = poolAfterBgDone.find(it => it.id === firstCheckedBeforeBg.id);
+      assert.strictEqual(targetAfterBg && targetAfterBg.unchecked, true, '关面板期间后台完成的挑选决策必须正常写盘生效');
+      assert.strictEqual(targetAfterBg && targetAfterBg.reviewNote && targetAfterBg.reviewNote.why, '后台自动挑选取消');
+      assert.ok(
+        toasts.slice(toastsBeforeBgDone).some(t => t[0] === 'success' && String(t[1] || '').includes('AI 挑选完成')),
+        '后台挑选完成后应自动弹出成功 Toast 通知'
+      );
+      rt.openPanel('custom');
+      const reopenedAfterBgHtml = getById('#aa-quarantine-box').innerHTML;
+      assert.strictEqual(reopenedAfterBgHtml.includes('AI 挑选完成'), true, '后台完成后重开面板应直接展示汇总结果');
+      assert.strictEqual(reopenedAfterBgHtml.includes('AI 取消勾选：后台自动挑选取消'), true, '重开面板应展示后台写盘的挑选理由');
+
+      // 场景 8B：运行中关面板并重开，仍保持进行态/锁态与跨 Tab「AI 扫描」互斥，且重开后点「取消挑选」可中止后台任务
+      await clickAction('quarantine-select-all');
+      const stoppedBefore8B = stoppedIds.length;
+      let resolveReopenCancel = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveReopenCancel = resolve;
+        });
+      const runReopenCancel = clickAction('quarantine-ai-review');
       await new Promise(r => setTimeout(r, 10));
       await clickAction('close');
-      assert.strictEqual(stoppedIds.length, 2, '关面板时应通过 panelCleanup 中止进行中的 AI 挑选');
-      const poolBeforeCloseResolve = JSON.stringify(mod.loadPatrolPool(uiStorage));
-      resolveClosed('[{"id":"1","ok":0,"why":"关面板后的过期回调"}]');
-      await runClose;
-      assert.strictEqual(JSON.stringify(mod.loadPatrolPool(uiStorage)), poolBeforeCloseResolve, '关面板后的过期回调绝不得写盘');
+      assert.strictEqual(stoppedIds.length, stoppedBefore8B, '再次关面板仍不得中止后台 AI 挑选');
+      rt.openPanel('custom');
+      const reopenedRunningHtml = getById('#aa-quarantine-box').innerHTML;
+      assert.strictEqual(
+        reopenedRunningHtml.includes('data-aa-action="quarantine-ai-review-cancel"'),
+        true,
+        '运行中重开面板应保持显示「取消挑选」按钮'
+      );
+      assert.strictEqual(reopenedRunningHtml.includes('可关闭窗口，后台自动完成'), true, '状态条应保留运行中提示');
+      const callsBeforeMutexScan = reviewCalls.length;
+      getById('#aa-scan-source').value = '一段包含待扫描文本的正文，验证跨关窗重开后的双向互斥锁。';
+      await clickAction('ai-scan-text');
+      assert.strictEqual(reviewCalls.length, callsBeforeMutexScan, '重开面板后点「AI 扫描」仍须被后台 AI 挑选互斥拦截');
+      assert.ok(getById('#aa-scan-status').textContent.includes('AI 挑选'), 'AI 扫描状态栏应提示后台 AI 挑选进行中');
+      const checkedBeforeReopenLock = getById('#aa-quarantine-box').innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1);
+      await clickAction('quarantine-select-none');
+      assert.deepStrictEqual(
+        getById('#aa-quarantine-box').innerHTML.match(/已勾选 (\d+) \/ (\d+) 条/).slice(1),
+        checkedBeforeReopenLock,
+        '重开面板后隔离区操作仍须处于锁定状态'
+      );
+      await clickAction('quarantine-ai-review-cancel');
+      assert.strictEqual(stoppedIds.length, stoppedBefore8B + 1, '重开面板后点「取消挑选」应调用 stopGenerationById 中止后台任务');
+      assert.strictEqual(rt.getQuarantineReviewState().running, false);
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('已取消 AI 挑选'), true);
+      const poolBeforeStaleCancel = JSON.stringify(mod.loadPatrolPool(uiStorage));
+      resolveReopenCancel('[{"id":"1","ok":0,"why":"重开取消后的过期回调"}]');
+      await runReopenCancel;
+      assert.strictEqual(JSON.stringify(mod.loadPatrolPool(uiStorage)), poolBeforeStaleCancel, '重开取消后的过期回调不得写盘');
+
+      // 场景 8C（M1 + M2）：运行中外部修改词条并发跳过披露与 warning Toast；外部清空池子重开面板仍保留「取消挑选」入口
+      const singleBeforeM2 = [
+        {
+          id: 'q_m2_one',
+          sourceWord: '官差',
+          sourceReplace: '警卫',
+          find: '官差',
+          isRegex: false,
+          narrowFind: '/(?<=名)官差(?=来)/g',
+          snippet: '两名官差走来',
+          n: 1
+        }
+      ];
+      mod.savePatrolPool(singleBeforeM2, uiStorage);
+      rt.openPanel('custom');
+      let resolveM2 = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveM2 = resolve;
+        });
+      const runM2 = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      // 模拟外部修改了替换词导致 snapshotMap 并发跳过，同时后台巡检新入队 1 条词条须被完整保留
+      const extraIncomingItem = {
+        id: 'q_m2_incoming',
+        sourceWord: '客栈',
+        sourceReplace: '旅馆',
+        find: '客栈',
+        isRegex: false,
+        narrowFind: '/(?<=进)客栈(?=休)/g',
+        snippet: '走进客栈休息',
+        n: 1
+      };
+      mod.savePatrolPool([{ ...singleBeforeM2[0], sourceReplace: '巡逻兵' }, extraIncomingItem], uiStorage);
+      const toastsBeforeM2Done = toasts.length;
+      resolveM2('[{"id":"1","ok":0,"why":"旧快照决策"}]');
+      await runM2;
+      assert.strictEqual(
+        mod.loadPatrolPool(uiStorage).some(it => it.id === 'q_m2_incoming'),
+        true,
+        'AI 挑选运行期间新入队的隔离池词条完结写盘时必须完整保留'
+      );
+      assert.ok(
+        toasts.slice(toastsBeforeM2Done).some(t => t[0] === 'warning' && String(t[1] || '').includes('并发变动跳过 1 条')),
+        '全部目标被并发改动跳过时应披露跳过数并弹 warning 而非误报 success'
+      );
+
+      // M1 兜底：运行中隔离池被外部清空，重开面板仍必须渲染「取消挑选」按钮防止死锁
+      mod.savePatrolPool(singleBeforeM2, uiStorage);
+      rt.openPanel('custom');
+      let resolveEmptyPool = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveEmptyPool = resolve;
+        });
+      const stoppedBeforeM1 = stoppedIds.length;
+      const runM1 = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      mod.clearPatrolPool(uiStorage);
+      rt.openPanel('custom');
+      assert.strictEqual(
+        getById('#aa-quarantine-box').innerHTML.includes('data-aa-action="quarantine-ai-review-cancel"'),
+        true,
+        '运行中即便隔离池被外部清空，隔离区仍须保留「取消挑选」入口防死锁'
+      );
+      await clickAction('quarantine-ai-review-cancel');
+      assert.strictEqual(stoppedIds.length, stoppedBeforeM1 + 1);
+      assert.strictEqual(rt.getQuarantineReviewState().running, false);
+      resolveEmptyPool('[]');
+      await runM1;
 
       // 场景 9：运行中触发设置页「恢复出厂默认设置（reset-all）」必须中止 AI 挑选、解除锁态并丢弃过期回调（M3）
+      mod.savePatrolPool(singleBeforeM2, uiStorage);
       rt.openPanel('custom');
+      const stoppedBeforeReset = stoppedIds.length;
       let resolveReset = null;
       nextReplyFn = () =>
         new Promise(resolve => {
@@ -1577,21 +1887,396 @@ function registerTests(test) {
       resetBtn.textContent = '恢复出厂默认设置';
       await clickAction('reset-all', resetBtn);
       await clickAction('reset-all', resetBtn);
-      assert.strictEqual(stoppedIds.length, 3, 'reset-all 二次确认后必须调用 stopGenerationById 中止进行中的 AI 挑选');
+      assert.strictEqual(stoppedIds.length, stoppedBeforeReset + 1, 'reset-all 二次确认后必须调用 stopGenerationById 中止进行中的 AI 挑选');
       assert.strictEqual(mod.loadPatrolPool(uiStorage).length, 0, 'reset-all 后隔离池应已清空');
       const toastsBeforeResetResolve = toasts.length;
       resolveReset('[{"id":"1","ok":0,"why":"重置后的过期回调"}]');
       await runReset;
       assert.strictEqual(toasts.length, toastsBeforeResetResolve, 'reset-all 后的过期回调绝不得再弹 Toast 或污染状态');
 
-      // 场景 10：新版对齐一审 6 类口径 Prompt 契约 + 受控方案 A（可选 nr 修正替换词 + 5 重硬护栏 + manualEdit 锁 + XSS 转义）
+      // 场景 10：新版二审（r_style_3_editor 终审主编语感 5 列管道协议 + JSON 回退兼容）契约与回归验证
       const sentSysPrompt = reviewCalls[0].ordered_prompts[0].content;
+      const sentReviewUserPrompt = reviewCalls[0].ordered_prompts[1].content;
       assert.strictEqual(sentSysPrompt.includes('宁放勿错改'), false, '新版二审提示词不得再包含吓唬模型全灭的「宁放勿错改」');
       assert.strictEqual(sentSysPrompt.includes('拿不准一律判 ok=0'), false, '新版二审提示词不得再包含「拿不准一律判 ok=0」');
       assert.strictEqual(sentSysPrompt.includes('职责与一审相反'), false, '新版二审提示词不得再写「职责与一审相反」');
-      assert.strictEqual(sentSysPrompt.includes('闻声'), true, '新版二审提示词应点名保留半文言高频词「闻声」');
-      assert.strictEqual(sentSysPrompt.includes('一点汤'), true, '新版二审提示词示范「底儿」应改「一点汤」避免叠字');
-      assert.strictEqual(sentSysPrompt.includes('误抓专名'), true, '新版二审提示词应覆盖专名与链式冲突拦截');
+      assert.strictEqual(sentSysPrompt.includes('单向去古风铁律'), true, '新版二审提示词应明确单向去古风铁律');
+      assert.strictEqual(sentSysPrompt.includes('滑坡意象') && sentSysPrompt.includes('传统时辰历法') && sentSysPrompt.includes('古公文凭证变种'), true, '新版二审提示词应与一审同步覆盖滑坡意象、传统时辰历法与公文凭证变种');
+      assert.strictEqual(sentSysPrompt.includes('id|ok|m|nr|why') && sentSysPrompt.includes('__DEL__'), true, '新版二审提示词应采用 5 列管道协议与 __DEL__ 空删标记');
+      assert.strictEqual(sentReviewUserPrompt.includes(' | ') && sentReviewUserPrompt.includes('=>'), true, '新版二审输入应使用简洁管道行格式');
+
+      // 5 列管道二审端到端专项测试（经面板触发完整链路）：正常 5 列、__DEL__ 空删锁窄环视、末尾截断行逐行抢救、全角竖线/why含竖线容错、旧版 JSON 向下兼容
+      const pipePool = [
+        {
+          id: 'pp1',
+          sourceWord: '捕快',
+          sourceReplace: '卫兵',
+          snippet: '旅店门口走来两个捕快',
+          find: '/(?<=两个)捕快/g',
+          narrowFind: '/(?<=两个)捕快/g',
+          isRegex: true,
+          n: 1
+        },
+        {
+          id: 'pp2',
+          sourceWord: '甚是',
+          sourceReplace: '很是',
+          snippet: '这杯咖啡甚是苦涩',
+          find: '/(?<=咖啡)甚是(?=苦)/g',
+          narrowFind: '/(?<=咖啡)甚是(?=苦)/g',
+          isRegex: true,
+          n: 1
+        },
+        {
+          id: 'pp3',
+          sourceWord: '矣',
+          sourceReplace: '了',
+          snippet: '晚宴至此结束矣',
+          find: '矣',
+          narrowFind: '/(?<=结束)矣/g',
+          isRegex: false,
+          n: 1
+        },
+        {
+          id: 'pp4',
+          sourceWord: '壁炉',
+          sourceReplace: '火炉',
+          snippet: '客厅里的壁炉烧得正旺',
+          find: '壁炉',
+          narrowFind: '/(?<=里的)壁炉(?=烧)/g',
+          isRegex: false,
+          n: 1
+        }
+      ];
+      mod.savePatrolPool(pipePool, uiStorage);
+      rt.openPanel('custom');
+      const pipeReviewReply = [
+        'id|ok|m|nr|why',
+        '1|1|w||中式专词|全局安全',
+        '2｜1｜n｜非常｜原替半古改顺口',
+        '3|1|n|__DEL__|多余虚词空删',
+        '4|0|||西幻合理词禁杀',
+        '5|'
+      ].join('\n');
+      nextReplyFn = () => pipeReviewReply;
+      await clickAction('quarantine-ai-review');
+      const pipePoolAfter = mod.loadPatrolPool(uiStorage);
+      const pp1After = pipePoolAfter.find(x => x.id === 'pp1');
+      const pp2After = pipePoolAfter.find(x => x.id === 'pp2');
+      const pp3After = pipePoolAfter.find(x => x.id === 'pp3');
+      const pp4After = pipePoolAfter.find(x => x.id === 'pp4');
+      assert.strictEqual(pp1After && pp1After.isRegex === false, true, '5 列管道 m=w 应切换为整词');
+      assert.strictEqual(pp1After && pp1After.reviewNote && pp1After.reviewNote.why, '中式专词全局安全', 'why 含额外竖线应平滑合并保留');
+      assert.strictEqual(pp2After && pp2After.sourceReplace, '非常', '全角竖线 5 列管道纠偏 nr 应生效');
+      assert.strictEqual(pp3After && pp3After.sourceReplace, '', '__DEL__ 应落盘为空删替换');
+      assert.strictEqual(pp3After && pp3After.isRegex, true, '__DEL__ 空删必须自动锁定窄环视');
+      assert.strictEqual(pp4After && pp4After.reviewNote && pp4After.reviewNote.kind, 'drop', 'ok=0 条目应标记取消勾选理由');
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('输出末尾截断已抢救前半段'), true, '末尾残缺截断行应触发逐行抢救提示');
+
+      // 管道边界增强：Markdown 表格行（含首尾 |）正常解析；nr 中途截断（3|1|n|非 / 3|1|n|__DE）必须判残行丢弃而不写入半截替换词
+      mod.savePatrolPool(pipePool, uiStorage);
+      rt.openPanel('custom');
+      nextReplyFn = () => [
+        '| id | ok | m | nr | why |',
+        '| --- | --- | --- | --- | --- |',
+        '| 1 | 1 | w | | 表格行理由 |',
+        '2|1|n|非',
+        '3|1|n|__DE'
+      ].join('\n');
+      await clickAction('quarantine-ai-review');
+      const pipeEdgeAfter = mod.loadPatrolPool(uiStorage);
+      const pe1 = pipeEdgeAfter.find(x => x.id === 'pp1');
+      const pe2 = pipeEdgeAfter.find(x => x.id === 'pp2');
+      const pe3 = pipeEdgeAfter.find(x => x.id === 'pp3');
+      assert.strictEqual(pe1 && pe1.isRegex === false && pe1.reviewNote?.why === '表格行理由', true, 'Markdown 表格外框竖线应兼容解析');
+      assert.strictEqual(pe2 && pe2.sourceReplace, '很是', 'nr 中途截断行 2|1|n|非 必须丢弃，不得写入半截替换词「非」');
+      assert.strictEqual(pe3 && pe3.sourceReplace, '了', 'nr 中途截断行 3|1|n|__DE 必须丢弃，不得写入半截标记');
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('输出末尾截断已抢救前半段'), true, 'nr 中途截断应触发截断抢救提示');
+
+      // 旧版 JSON 数组回退兼容验证
+      mod.savePatrolPool([pipePool[0]], uiStorage);
+      rt.openPanel('custom');
+      nextReplyFn = () => '[{"id":"1","ok":1,"m":"w","why":"兼容JSON"}]';
+      await clickAction('quarantine-ai-review');
+      const jsonCompatAfter = mod.loadPatrolPool(uiStorage).find(x => x.id === 'pp1');
+      assert.strictEqual(jsonCompatAfter && jsonCompatAfter.isRegex === false && jsonCompatAfter.reviewNote?.why === '兼容JSON', true, '二审解析器必须 100% 向下兼容旧版 JSON 数组回复');
+      const defaultScanPromptsText = mod.getDefaultScannerPromptItems().map(p => String(p.content || '')).join('\n');
+      assert.strictEqual(defaultScanPromptsText.includes('原词=>新词 | 含原词的简短连续原文'), true, '一审默认提示词应采用单行管道格式');
+      assert.strictEqual(defaultScanPromptsText.includes('示例1（全文干净）') && defaultScanPromptsText.includes('示例2（多类多词命中）'), true, '一审默认提示词应包含干净段+多词命中双示例校准');
+      assert.strictEqual(defaultScanPromptsText.includes('宁严勿漏'), false, '一审默认提示词应移除诱发凑数同义改写的「宁严勿漏」');
+      assert.strictEqual(defaultScanPromptsText.includes('寥寥几个'), false, '一审默认提示词应移除导致提前停手的自我限流措辞');
+      assert.strictEqual(defaultScanPromptsText.includes('语源类推') && defaultScanPromptsText.includes('时制与历法') && defaultScanPromptsText.includes('北方乡土口语'), true, '一审默认提示词应覆盖语源类推滑坡词、凭证变种、传统时制历法与北方乡土口语');
+
+      // 单行管道协议（原词=>新词 | 简短原文片段）全链路验证：精确锚定、同词去重、空删、花括号管道、全角竖线与反向古风化拦截
+      const pipeSource =
+        '火塘边围着几个人，他遂转身离开。走回营地后，又把铜壶搁在火塘旁边，低声道：“大伙儿这会儿别唠嗑了。”旁边年轻侍者探出半个身子。';
+      const pipeReply = [
+        '1. 火塘=>火堆 | 不存在的错误摘录火塘',
+        '火塘=>火堆 | 把铜壶搁在火塘旁边',
+        '遂=> | 他遂转身离开',
+        '{大伙儿=>大家} ｜ 大伙儿这会儿别唠嗑了',
+        '- 唠嗑=>闲聊 | 大伙儿这会儿别唠嗑了',
+        '侍者=>伙计 | 旁边年轻侍者探出半个身子'
+      ].join('\n');
+      const pipeParsed = mod.parseAndValidateAiScanCandidates(pipeReply, pipeSource, mod.DEFAULT_CONFIG);
+      assert.strictEqual(pipeParsed.ok, true);
+      const pipeWords = pipeParsed.candidates.map(c => `${c.sourceWord}=>${c.sourceReplace}`);
+      assert.strictEqual(pipeWords.filter(w => w === '火塘=>火堆').length, 1, '单行管道同词重复输出应自动去重为 1 条');
+      const huotangCand = pipeParsed.candidates.find(c => c.sourceWord === '火塘');
+      assert.strictEqual(huotangCand && huotangCand.isRegex && huotangCand.find.includes('旁'), true, '同词去重应优先保留精确命中原文的上下文定位（第 2 处「在火塘旁」）');
+      const suiCand = pipeParsed.candidates.find(c => c.sourceWord === '遂');
+      assert.strictEqual(suiCand && suiCand.sourceReplace === '' && suiCand.isRegex, true, '单行管道空删虚词「遂=>」应默认走安全窄环视');
+      assert.strictEqual(pipeWords.includes('大伙儿=>大家'), true, '应兼容带花括号与全角竖线的管道行');
+      assert.strictEqual(pipeWords.includes('唠嗑=>闲聊'), true, '应兼容带列表符号前缀的管道行');
+      assert.strictEqual(pipeWords.some(w => w.startsWith('侍者=>')), false, '单行管道同样必须触发反向古风化硬拦截（侍者=>伙计）');
+      const pipeNone = mod.parseAndValidateAiScanCandidates('NONE', pipeSource, mod.DEFAULT_CONFIG);
+      assert.strictEqual(pipeNone.ok, true);
+      assert.strictEqual(pipeNone.candidates.length, 0, '单行管道返回 NONE 时应干净返回空候选数组');
+
+      // 极简短键 JSON（w/r/c）向下兼容验证
+      const miniJsonRes = mod.parseAndValidateAiScanCandidates(
+        JSON.stringify([{ w: '唠嗑', r: '闲聊', c: '大伙儿这会儿别唠嗑了' }]),
+        pipeSource,
+        mod.DEFAULT_CONFIG
+      );
+      assert.strictEqual(miniJsonRes.ok, true);
+      assert.strictEqual(miniJsonRes.candidates.length, 1, '应兼容极简 w/r/c 三键 JSON 候选');
+      assert.strictEqual(miniJsonRes.candidates[0].sourceWord, '唠嗑');
+
+      // 挑句行内标注 {原词=>新词} 解析器全链路验证（兼容相邻词、NONE 放行、空删、精确锚定与反向古风化拦截）
+      const inlineSource =
+        '按老规矩，巴克头上的官府赏格够抵大伙儿的医药费和箭矢损耗。“敞亮！”米洛一点不客气，旁边年轻侍者探出半个身子。';
+      const inlineReply = [
+        '按老规矩，巴克头上的{官府=>官方}{赏格=>赏金}够抵{大伙儿=>大家}的医药费和箭矢损耗。',
+        '“{敞亮=>爽快}！”米洛一点不客气，旁边年轻{侍者=>伙计}探出半个身子。'
+      ].join('\n');
+      const inlineParsed = mod.parseAndValidateAiScanCandidates(inlineReply, inlineSource, mod.DEFAULT_CONFIG);
+      assert.strictEqual(inlineParsed.ok, true);
+      const inlineWords = inlineParsed.candidates.map(c => `${c.sourceWord}=>${c.sourceReplace}`);
+      assert.strictEqual(inlineWords.includes('官府=>官方'), true, '相邻行内标注应完整保留「官府=>官方」词边界');
+      assert.strictEqual(inlineWords.includes('赏格=>赏金'), true, '相邻行内标注应完整保留「赏格=>赏金」词边界');
+      assert.strictEqual(inlineWords.includes('大伙儿=>大家'), true, '行内标注应完整保留「大伙儿=>大家」词边界');
+      assert.strictEqual(inlineWords.includes('敞亮=>爽快'), true, '对话内行内标注应提取「敞亮=>爽快」');
+      assert.strictEqual(inlineWords.some(w => w.startsWith('侍者=>')), false, '行内标注同样必须触发反向古风化硬拦截（侍者=>伙计）');
+      const guanfuCand = inlineParsed.candidates.find(c => c.sourceWord === '官府');
+      assert.strictEqual(guanfuCand && guanfuCand.isRegex, true, '带汉字语境的 2 字词行内标注默认应走安全窄环视');
+      const dahuoCand = inlineParsed.candidates.find(c => c.sourceWord === '大伙儿');
+      assert.strictEqual(dahuoCand && dahuoCand.isRegex, false, '3 字高辨识度词行内标注默认可走整词');
+      const inlineNone = mod.parseAndValidateAiScanCandidates('NONE', inlineSource, mod.DEFAULT_CONFIG);
+      assert.strictEqual(inlineNone.ok, true);
+      assert.strictEqual(inlineNone.candidates.length, 0, '行内标注返回 NONE 时应干净返回空候选数组');
+
+      // 反向古风化硬护栏（M3 + M4）：即便用户将「伙计」加白名单且禁用内置规则，仍无条件拦截精确倒反天罡；开启内置时二次改写冲突精确透出规则名
+      const revScanRes = mod.parseAndValidateAiScanCandidates(
+        JSON.stringify([
+          { word: '侍者', replace: '伙计', context: '年轻侍者探出半个身子', narrow: true, reason: '测试反向古风化' }
+        ]),
+        '系着灰亚麻围裙的酒馆年轻侍者探出半个身子，手里拎着块抹布。',
+        {
+          ...mod.DEFAULT_CONFIG,
+          builtinEnabled: false,
+          whitelist: ['伙计'],
+          disabledRules: ['杀伙计|杂役→侍者']
+        }
+      );
+      assert.strictEqual(revScanRes.ok, true);
+      assert.strictEqual(revScanRes.candidates.length, 0, '即便关闭内置/加白名单/禁用该内置规则，精确反向古风化「侍者→伙计」仍须无条件拦截');
+      assert.ok(revScanRes.skipped.some(s => s.find === '侍者' && s.reason.includes('反向古风化')), '一审过滤明细应标明反向古风化');
+
+      const conflictScanRes = mod.parseAndValidateAiScanCandidates(
+        JSON.stringify([{ word: '灯盏', replace: '油灯', context: '桌上灯盏亮着', narrow: true, reason: '测试二次改写冲突' }]),
+        '桌上灯盏亮着微弱的光。',
+        { ...mod.DEFAULT_CONFIG, builtinEnabled: true }
+      );
+      assert.strictEqual(conflictScanRes.ok, true);
+      assert.strictEqual(conflictScanRes.candidates.length, 0, '开启内置规则时替换词命中内置规则「杀油灯」应被二次改写护栏拦截');
+      assert.ok(
+        conflictScanRes.skipped.some(s => s.find === '灯盏' && s.reason.includes('二次改写') && s.reason.includes('杀油灯')),
+        '二次改写冲突文案应准确透出命中的内置规则名，避免笼统误称古风词'
+      );
+
+      const revPool = [
+        {
+          id: 'q_waiter',
+          sourceWord: '侍者',
+          sourceReplace: '服务员',
+          find: '/(?<=轻)侍者(?=探)/g',
+          isRegex: true,
+          narrowFind: '/(?<=轻)侍者(?=探)/g',
+          snippet: '系着灰亚麻围裙的酒馆年轻侍者探出半个身子',
+          n: 1
+        },
+        {
+          id: 'q_merchant',
+          sourceWord: '摊贩',
+          sourceReplace: '商贩',
+          find: '摊贩',
+          isRegex: false,
+          narrowFind: '/(?<=街)摊贩(?=喊)/g',
+          snippet: '街边摊贩喊了一声',
+          n: 1
+        }
+      ];
+      mod.savePatrolPool(revPool, uiStorage);
+      rt.setConfig({ builtinEnabled: true });
+      nextReplyFn = async () =>
+        JSON.stringify([
+          { id: '1', ok: 1, m: 'n', nr: '伙计', why: '错误改为市井词' },
+          { id: '2', ok: 1, m: 'n', nr: '掌柜', why: '错误引入内置古风词' }
+        ]);
+      await clickAction('quarantine-ai-review');
+      const revAfterBuiltinOn = mod.loadPatrolPool(uiStorage);
+      assert.strictEqual(
+        revAfterBuiltinOn.find(it => it.id === 'q_waiter').sourceReplace,
+        '服务员',
+        '二审 nr 将「侍者」改为中式市井词「伙计」必须被反向古风化护栏拦截并留原词'
+      );
+      assert.strictEqual(
+        revAfterBuiltinOn.find(it => it.id === 'q_merchant').sourceReplace,
+        '商贩',
+        '开启内置规则时二审 nr 产出内置古风词「掌柜」必须被拦截防二次改写打架'
+      );
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('修正未过校验 2 条已留原词'), true);
+
+      // 纯 AI 流（关闭内置规则）下，精确倒反天罡（侍者→伙计→侍者）依然必须无条件拦截
+      mod.savePatrolPool([revPool[0]], uiStorage);
+      rt.setConfig({ builtinEnabled: false });
+      nextReplyFn = async () => JSON.stringify([{ id: '1', ok: 1, m: 'n', nr: '伙计', why: '倒反天罡' }]);
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(
+        mod.loadPatrolPool(uiStorage)[0].sourceReplace,
+        '服务员',
+        '纯 AI 流下精确反向古风化（侍者→伙计→侍者）仍须无条件拦截'
+      );
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('修正未过校验 1 条已留原词'), true);
+      rt.setConfig({ builtinEnabled: true });
+
+      // #021 冲突防护 H1：替换词撞已有启用自定义规则应硬拦截；关闭对应方案或 customEnabled 时不误拦
+      const customConflictCfg = mod.normalizeConfig({
+        ...mod.DEFAULT_CONFIG,
+        builtinEnabled: false,
+        customEnabled: true,
+        customRules: [{ id: 'cr_biz', name: '商贩改摊主', find: '商贩', replace: '摊主', isRegex: false, enabled: true }]
+      });
+      const customHitScan = mod.parseAndValidateAiScanCandidates(
+        JSON.stringify([{ word: '行脚商', replace: '商贩', context: '那行脚商问路', narrow: false, reason: '测自定义冲突' }]),
+        '那行脚商问路。',
+        customConflictCfg
+      );
+      assert.strictEqual(customHitScan.candidates.length, 0, '替换词撞上已启用自定义规则「商贩改摊主」必须硬拦截');
+      assert.ok(
+        customHitScan.skipped.some(s => s.find === '行脚商' && s.reason.includes('已有规则') && s.reason.includes('商贩改摊主')),
+        '自定义二次改写冲突原因应使用中性「已有规则」并带出规则名'
+      );
+      const customOffScan = mod.parseAndValidateAiScanCandidates(
+        JSON.stringify([{ word: '行脚商', replace: '商贩', context: '那行脚商问路', narrow: false, reason: '测方案关闭放行' }]),
+        '那行脚商问路。',
+        { ...customConflictCfg, customEnabled: false }
+      );
+      assert.strictEqual(customOffScan.candidates.length, 1, '自定义总开关关闭时不得误拦');
+
+      // #021 H1 二审路径：关闭内置、启用自定义规则时，二审 nr 撞自定义规则应被拒改
+      rt.setConfig({
+        builtinEnabled: false,
+        customEnabled: true,
+        customRules: [{ id: 'cr_biz_rt', name: '商贩改摊主', find: '商贩', replace: '摊主', isRegex: false, enabled: true }]
+      });
+      mod.savePatrolPool(
+        [
+          {
+            id: 'q_custom_nr',
+            sourceWord: '行脚商',
+            sourceReplace: '流动商人',
+            find: '行脚商',
+            isRegex: false,
+            narrowFind: '/(?<=那)行脚商(?=问)/g',
+            snippet: '那行脚商问路',
+            n: 1
+          }
+        ],
+        uiStorage
+      );
+      nextReplyFn = async () => JSON.stringify([{ id: '1', ok: 1, m: 'w', nr: '商贩', why: '撞自定义规则' }]);
+      await clickAction('quarantine-ai-review');
+      assert.strictEqual(mod.loadPatrolPool(uiStorage)[0].sourceReplace, '流动商人', '二审 nr 撞已启用自定义规则必须拒改留原词');
+      assert.strictEqual(getById('#aa-quarantine-box').innerHTML.includes('修正未过校验 1 条已留原词'), true);
+      rt.setConfig({ builtinEnabled: true, customEnabled: true, customRules: [] });
+
+      // #021 H2：手动放入隔离区继承 checked:false 为 unchecked:true；转正本批链式冲突留池不静默删卡
+      const mergedUnchecked = mod.mergeCandidatesIntoPatrolPool(
+        [],
+        [
+          {
+            sourceWord: '甲词',
+            sourceReplace: '乙词',
+            find: '甲词',
+            isRegex: false,
+            checked: false,
+            options: [{ id: 'w', find: '甲词', replace: '乙词', isRegex: false }]
+          }
+        ],
+        '一段含甲词的文本',
+        { onlyChecked: false }
+      );
+      assert.strictEqual(mergedUnchecked.items.length, 1);
+      assert.strictEqual(mergedUnchecked.items[0].unchecked, true, '手动放入隔离区应继承未勾选态，防止冲突卡复活勾选');
+
+      const chainPromote = mod.promotePatrolPoolItems(
+        mod.DEFAULT_CONFIG,
+        [
+          { id: 'q_ch1', sourceWord: '旧客栈', sourceReplace: '小旅店', find: '旧客栈', isRegex: false, narrowFind: '/(?<=进)旧客栈(?=住)/g', snippet: '进旧客栈住', n: 1 },
+          { id: 'q_ch2', sourceWord: '小旅店', sourceReplace: '旅馆', find: '小旅店', isRegex: false, narrowFind: '/(?<=住)小旅店(?=里)/g', snippet: '住小旅店里', n: 1 }
+        ],
+        ['q_ch1', 'q_ch2']
+      );
+      assert.strictEqual(chainPromote.added.length, 1, '本批链式冲突应仅转正前一条，跳过冲突后一条');
+      assert.strictEqual(chainPromote.skipped.some(s => s.find === '小旅店' && s.reason.includes('链式冲突')), true);
+      assert.strictEqual(chainPromote.pool.some(it => it.id === 'q_ch2'), true, '链式冲突跳过项必须留在隔离池中供人工取舍，不得静默删卡');
+
+      // #021 H3：已有启用整词覆盖窄环视（同词同替换自动移池、同词不同替换留池提示、manualEdit 豁免、同批整词优先防误杀）
+      const h3BaseCfg = mod.normalizeConfig({
+        ...mod.DEFAULT_CONFIG,
+        customRules: [{ id: 'cr_whole_hl', name: '货郎整词', find: '货郎', replace: '小贩', isRegex: false, enabled: true }]
+      });
+      const h3Promote = mod.promotePatrolPoolItems(
+        h3BaseCfg,
+        [
+          { id: 'q_hl_same', sourceWord: '货郎', sourceReplace: '小贩', find: '/(?<=那)货郎(?=走)/g', isRegex: true, narrowFind: '/(?<=那)货郎(?=走)/g', snippet: '那货郎走过', n: 1 },
+          { id: 'q_hl_diff', sourceWord: '货郎', sourceReplace: '商贩', find: '/(?<=老)货郎(?=喊)/g', isRegex: true, narrowFind: '/(?<=老)货郎(?=喊)/g', snippet: '老货郎喊叫', n: 1 },
+          { id: 'q_hl_manual', sourceWord: '货郎', sourceReplace: '杂货商', find: '/(?<=小)货郎(?=卖)/g', isRegex: true, narrowFind: '/(?<=小)货郎(?=卖)/g', snippet: '小货郎卖货', n: 1, manualEdit: true }
+        ],
+        ['q_hl_same', 'q_hl_diff', 'q_hl_manual']
+      );
+      assert.strictEqual(h3Promote.pool.some(it => it.id === 'q_hl_same'), false, '同词同替换的窄环视已被已有整词覆盖，应自动去重移池');
+      assert.strictEqual(h3Promote.pool.some(it => it.id === 'q_hl_diff'), true, '同词不同替换的窄环视不得静默移池，应留池提示');
+      assert.strictEqual(h3Promote.skipped.some(s => s.find === '/(?<=老)货郎(?=喊)/g' && s.reason === '已被已有整词覆盖'), true);
+      assert.strictEqual(h3Promote.added.some(r => r.find === '/(?<=小)货郎(?=卖)/g'), true, 'manualEdit 条目必须豁免整词覆盖跳过');
+
+      // 同批混选窄环视与字面整词（AI 调教直入库路径）：窄环视排在前面也应被同批过检整词去重；未过校验整词不得误杀同批窄环视
+      const h3BatchMix = mod.applyScannedCandidatesToConfig(
+        mod.DEFAULT_CONFIG,
+        [
+          { sourceWord: '茶博士', replace: '服务生', find: '/(?<=叫)茶博士(?=来)/g', isRegex: true },
+          { sourceWord: '茶博士', replace: '服务生', find: '茶博士', isRegex: false },
+          // 1 字字面整词校验不通过，绝不得把同批合法窄环视误杀
+          { sourceWord: '颇', replace: '很', find: '颇', isRegex: false },
+          { sourceWord: '颇', replace: '很', find: '/(?<=也)颇(?=好)/g', isRegex: true }
+        ]
+      );
+      assert.strictEqual(h3BatchMix.added.some(r => r.find === '茶博士'), true, '同批合法整词应正常入库');
+      assert.strictEqual(h3BatchMix.added.some(r => r.find === '/(?<=叫)茶博士(?=来)/g'), false, '同批被同替换整词覆盖的窄环视应自动去重');
+      assert.strictEqual(h3BatchMix.added.some(r => r.find === '/(?<=也)颇(?=好)/g'), true, '未过校验的同批整词绝不得误杀同批合法窄环视');
+
+      // 空 sourceWord 回退触发链式冲突检测
+      const h3GuardRes = mod.applyScannedCandidatesToConfig(
+        mod.DEFAULT_CONFIG,
+        [
+          { find: '旧铺子', replace: '小店', isRegex: false },
+          { find: '小店', replace: '商铺', isRegex: false }
+        ]
+      );
+      assert.strictEqual(h3GuardRes.added.length, 1, '空 sourceWord 的字面项仍须回退 find 触发链式冲突检测');
+      assert.strictEqual(h3GuardRes.skipped.some(s => s.find === '小店' && s.reason.includes('链式冲突')), true);
 
       const rewritePool = [
         {
@@ -1769,6 +2454,234 @@ function registerTests(test) {
       const promotedManual = mod.promotePatrolPoolItems(rt.getConfig(), mod.loadPatrolPool(uiStorage), ['q_manual_lock']);
       assert.strictEqual(promotedManual.added.length, 1);
       assert.strictEqual('manualEdit' in promotedManual.added[0], false, '转正后的正式规则绝不得携带 manualEdit 字段');
+
+      // 场景 11：后台「AI 挑选」运行中触发 rt.destroy()（卸载/热更新重装）必须中止请求并丢弃过期回调
+      let resolveDestroy = null;
+      nextReplyFn = () =>
+        new Promise(resolve => {
+          resolveDestroy = resolve;
+        });
+      const stoppedBeforeDestroy = stoppedIds.length;
+      const runDestroy = clickAction('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 10));
+      await clickAction('close');
+      assert.strictEqual(rt.getQuarantineReviewState().running, true);
+      const poolBeforeDestroy = JSON.stringify(mod.loadPatrolPool(uiStorage));
+      const toastsBeforeDestroy = toasts.length;
+      rt.destroy();
+      assert.strictEqual(stoppedIds.length, stoppedBeforeDestroy + 1, 'rt.destroy() 必须中止仍在后台运行的 AI 挑选');
+      assert.strictEqual(rt.getQuarantineReviewState().running, false);
+      resolveDestroy('[{"id":"1","ok":0,"why":"销毁后的过期回调"}]');
+      await runDestroy;
+      assert.strictEqual(JSON.stringify(mod.loadPatrolPool(uiStorage)), poolBeforeDestroy, '销毁后的过期回调绝不得写盘');
+      assert.strictEqual(toasts.length, toastsBeforeDestroy, '销毁后的过期回调绝不得弹 Toast');
+    } finally {
+      if (rt) rt.destroy();
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+    }
+  });
+
+  test('27. 自定义规则列表窄环视一键单向转整词（含去重、冲突拦截与非窄词过滤）', async () => {
+    const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+    const mod = await import(pathToFileURL(distPath).href);
+    const mounted = new Map();
+    const byId = new Map();
+    let overlayNode = null;
+    const makeEl = (tag, { id = '', attrs = {} } = {}) => {
+      const attrMap = new Map(Object.entries(attrs));
+      if (id) attrMap.set('id', id);
+      const listeners = new Map();
+      const cls = new Set();
+      let htmlStr = '';
+      const el = {
+        tagName: tag.toUpperCase(),
+        id,
+        value: '',
+        checked: false,
+        disabled: false,
+        open: false,
+        textContent: '',
+        style: {
+          setProperty(k, v) {
+            this[k] = v;
+          }
+        },
+        isConnected: true,
+        classList: {
+          add: (...xs) => xs.forEach(x => cls.add(x)),
+          remove: (...xs) => xs.forEach(x => cls.delete(x)),
+          toggle: (x, f) => (f === undefined ? (cls.has(x) ? cls.delete(x) : cls.add(x)) : f ? cls.add(x) : cls.delete(x)),
+          contains: x => cls.has(x)
+        },
+        getAttribute: k => (attrMap.has(k) ? attrMap.get(k) : null),
+        setAttribute: (k, v) => attrMap.set(k, String(v)),
+        addEventListener: (t, fn) => {
+          if (!listeners.has(t)) listeners.set(t, []);
+          listeners.get(t).push(fn);
+        },
+        dispatch: (t, ev = {}) => Promise.all((listeners.get(t) || []).map(fn => fn({ target: el, preventDefault() {}, ...ev }))),
+        closest: sel => (sel === '[data-aa-action]' && attrMap.has('data-aa-action') ? el : null),
+        contains: () => false,
+        remove: () => {
+          el.isConnected = false;
+        },
+        focus() {},
+        scrollIntoView() {}
+      };
+      Object.defineProperty(el, 'innerHTML', {
+        get: () => htmlStr,
+        set: v => {
+          htmlStr = String(v);
+        }
+      });
+      return el;
+    };
+    const getById = sel => {
+      const id = sel.startsWith('#') ? sel.slice(1) : sel;
+      if (!byId.has(id)) byId.set(id, makeEl('div', { id }));
+      return byId.get(id);
+    };
+    const fakeDoc = {
+      defaultView: { addEventListener() {}, removeEventListener() {} },
+      activeElement: null,
+      getElementById: id => mounted.get(id) || null,
+      createElement: tag => {
+        const node = makeEl(tag);
+        node.querySelector = sel => (sel.startsWith('#') ? getById(sel) : null);
+        node.querySelectorAll = () => [];
+        return node;
+      },
+      documentElement: {
+        appendChild: node => {
+          overlayNode = node;
+          if (node.id) mounted.set(node.id, node);
+        }
+      }
+    };
+    const storeMap = new Map([
+      [
+        'anti_archaic_helper_update_cache_v4',
+        JSON.stringify({ checkedAt: Date.now(), result: { status: 'up-to-date', hasUpdate: false, currentVersion: mod.SCRIPT_VERSION } })
+      ]
+    ]);
+    const storage = {
+      getItem: k => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => storeMap.set(k, String(v)),
+      removeItem: k => storeMap.delete(k)
+    };
+    const toasts = [];
+    const prevDoc = globalThis.document;
+    globalThis.document = fakeDoc;
+    let rt = null;
+    try {
+      rt = mod.initTavernHelper({
+        hasTavernHelper: true,
+        localStorage: storage,
+        tavern_events: { MESSAGE_RECEIVED: 'msg_recv', MESSAGE_SWIPED: 'msg_swiped', CHAT_CHANGED: 'chat_changed' },
+        eventOn: () => ({ stop() {} }),
+        toastr: {
+          info: m => toasts.push({ level: 'info', msg: String(m) }),
+          success: m => toasts.push({ level: 'success', msg: String(m) }),
+          warning: m => toasts.push({ level: 'warning', msg: String(m) }),
+          error: m => toasts.push({ level: 'error', msg: String(m) })
+        }
+      });
+      rt.setConfig({
+        customRules: [
+          { id: 'c_both', name: '[AI] 阵子→一阵', find: '/(?<=待)阵子(?=也)/g', replace: '一阵', isRegex: true, enabled: true },
+          { id: 'c_both_dup', name: '[AI] 阵子→一阵', find: '/(?<=这)阵子(?=很)/g', replace: '一阵', isRegex: true, enabled: true },
+          { id: 'c_lb', name: '[AI] 仅「拿我」后：开涮→打趣', find: '/(?<=拿我)开涮/g', replace: '打趣', isRegex: true, enabled: true },
+          { id: 'c_la', name: '[AI] 仅「吧你」前：瞎扯→胡说', find: '/瞎扯(?=吧你)/g', replace: '胡说', isRegex: true, enabled: true },
+          { id: 'c_local_name', name: '[AI] 「他麻利地」局部修正：麻利→利落', find: '/(?<=[（(])麻利(?=[）)])/g', replace: '利落', isRegex: true, enabled: true },
+          { id: 'c_esc_lit', name: '转义点号字面词', find: '/(?<=A)foo\\.bar(?=B)/g', replace: 'baz', isRegex: true, enabled: true },
+          { id: 'c_dis_whole', name: '[AI] 瞧见→看见', find: '瞧见', replace: '看见', isRegex: false, enabled: false },
+          { id: 'c_dis_narrow', name: '[AI] 瞧见→看见', find: '/(?<=夜)瞧见(?=绿)/g', replace: '看见', isRegex: true, enabled: true },
+          { id: 'c_conflict_whole', name: '[AI] 行装→行李', find: '行装', replace: '行李', isRegex: false, enabled: true },
+          { id: 'c_conflict_narrow', name: '[AI] 行装→包裹', find: '/(?<=拾)行装(?=拔)/g', replace: '包裹', isRegex: true, enabled: true },
+          { id: 'c_single_char', name: '[AI] 晃→过', find: '/(?<=一)晃(?=而)/g', replace: '过', isRegex: true, enabled: true },
+          { id: 'c_empty_rep', name: '[AI] 便自→空', find: '/(?<=他)便自(?=走)/g', replace: '', isRegex: true, enabled: true },
+          { id: 'c_ws_rep', name: '纯空白替换', find: '/(?<=他)甚是(?=好)/g', replace: '   ', isRegex: true, enabled: true },
+          { id: 'c_cls_trap', name: '字符类含括号陷阱', find: '/(?<=[a)核心(?=b])/g', replace: '替换', isRegex: true, enabled: true },
+          { id: 'c_neg_lb', name: '排除老老板', find: '/(?<!老)老板/g', replace: '店主', isRegex: true, enabled: true },
+          { id: 'c_complex', name: '复杂正则', find: '/(?<=这)家伙\\d+/g', replace: '人', isRegex: true, enabled: true },
+          { id: 'c_flags', name: '带标志正则', find: '/(?<=a)foo(?=b)/gi', replace: 'bar', isRegex: true, enabled: true }
+        ]
+      });
+      rt.openPanel('custom');
+      const clickAction = (action, attrs = {}) =>
+        overlayNode.dispatch('click', {
+          target: makeEl('button', { attrs: { 'data-aa-action': action, ...attrs } })
+        });
+
+      // 展开 [AI] 阵子→一阵 分组并校验嵌套卡片的「转整词」按钮
+      await clickAction('toggle-ai-group', { 'data-aa-gkey': `${encodeURIComponent('阵子')}|${encodeURIComponent('一阵')}` });
+      const listHtml0 = getById('#aa-custom-list').innerHTML;
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_both"'), true, '展开 [AI] 分组后的嵌套双边窄环视应渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_lb"'), true, '仅后顾窄环视应渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_la"'), true, '仅前瞻窄环视应渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_local_name"'), true, '字符类标点环视 /(?<=[（(])麻利(?=[）)])/g 应正常识别并渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_esc_lit"'), true, '含转义字面点号的窄环视应正常识别并渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_conflict_narrow"'), true, '双边窄环视应渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_single_char"'), false, '单字窄环视不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_empty_rep"'), false, '空删窄环视不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_ws_rep"'), false, '纯空白替换串不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_cls_trap"'), false, '环视字符类内部含 ) 与 (?= 不得误识别为核心词');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_neg_lb"'), false, '负向排除环视不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_complex"'), false, '含正则元字符的规则不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_flags"'), false, '带非 g 标志的正则不得渲染「转整词」按钮');
+      assert.strictEqual(listHtml0.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_conflict_whole"'), false, '已是字面量整词不得渲染「转整词」按钮');
+
+      // 1) 双边窄环视一键转整词，同时测试若正处于编辑态会自动重置表单避免误覆盖
+      await clickAction('custom-edit', { 'data-aa-id': 'c_both' });
+      assert.strictEqual(getById('#aa-cf-find').value, '/(?<=待)阵子(?=也)/g');
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_both' });
+      const rBoth = rt.getConfig().customRules.find(r => r.id === 'c_both');
+      assert.strictEqual(rBoth.isRegex, false);
+      assert.strictEqual(rBoth.find, '阵子');
+      assert.strictEqual(rBoth.replace, '一阵');
+      assert.strictEqual(rBoth.name, '[AI] 阵子→一阵');
+      assert.strictEqual(getById('#aa-cf-find').value, '', '正在编辑该条时点转整词应自动重置编辑表单');
+      assert.strictEqual(getById('#aa-custom-list').innerHTML.includes('data-aa-action="custom-narrow-to-whole" data-aa-id="c_both"'), false, '转为整词后按钮应单向消失');
+
+      // 2) 同方案第二条相同替换的窄环视再点转整词 -> 自动合并去重；已有禁用同整词时保留其禁用态并提示清理
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_both_dup' });
+      assert.strictEqual(rt.getConfig().customRules.some(r => r.id === 'c_both_dup'), false, '同方案已有相同整词时应自动合并删除多余窄环视');
+      assert.ok(toasts.some(t => t.level === 'info' && t.msg.includes('自动合并去重')));
+
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_dis_narrow' });
+      assert.strictEqual(rt.getConfig().customRules.some(r => r.id === 'c_dis_narrow'), false, '已有已禁用相同整词时应清理多余窄环视');
+      const rDisWhole = rt.getConfig().customRules.find(r => r.id === 'c_dis_whole');
+      assert.strictEqual(rDisWhole && rDisWhole.enabled, false, '合并去重时不得强行改写已有整词的禁用状态');
+      assert.ok(toasts.some(t => t.level === 'info' && t.msg.includes('当前已禁用')));
+
+      // 3) 单边环视、字符类环视与转义字面词转整词，并自动清理「仅…前后 / 局部修正」前缀名
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_lb' });
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_la' });
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_local_name' });
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_esc_lit' });
+      const rLb = rt.getConfig().customRules.find(r => r.id === 'c_lb');
+      const rLa = rt.getConfig().customRules.find(r => r.id === 'c_la');
+      const rLocal = rt.getConfig().customRules.find(r => r.id === 'c_local_name');
+      const rEsc = rt.getConfig().customRules.find(r => r.id === 'c_esc_lit');
+      assert.strictEqual(rLb.find, '开涮');
+      assert.strictEqual(rLb.isRegex, false);
+      assert.strictEqual(rLb.name, '[AI] 开涮→打趣');
+      assert.strictEqual(rLa.find, '瞎扯');
+      assert.strictEqual(rLa.isRegex, false);
+      assert.strictEqual(rLa.name, '[AI] 瞎扯→胡说');
+      assert.strictEqual(rLocal.find, '麻利');
+      assert.strictEqual(rLocal.isRegex, false);
+      assert.strictEqual(rLocal.name, '[AI] 麻利→利落');
+      assert.strictEqual(rEsc.find, 'foo.bar');
+      assert.strictEqual(rEsc.isRegex, false);
+
+      // 4) 同方案存在同词不同替换的整词 -> 拒绝覆盖并弹出警告
+      await clickAction('custom-narrow-to-whole', { 'data-aa-id': 'c_conflict_narrow' });
+      const rConflict = rt.getConfig().customRules.find(r => r.id === 'c_conflict_narrow');
+      assert.strictEqual(rConflict.isRegex, true, '撞同词不同替换整词时必须保留原窄环视');
+      assert.strictEqual(rConflict.find, '/(?<=拾)行装(?=拔)/g');
+      assert.ok(toasts.some(t => t.level === 'warning' && t.msg.includes('行装 → 行李')));
     } finally {
       if (rt) rt.destroy();
       if (prevDoc === undefined) delete globalThis.document;
