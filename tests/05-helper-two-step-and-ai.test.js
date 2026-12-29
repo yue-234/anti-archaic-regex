@@ -2001,16 +2001,17 @@ function registerTests(test) {
       const jsonCompatAfter = mod.loadPatrolPool(uiStorage).find(x => x.id === 'pp1');
       assert.strictEqual(jsonCompatAfter && jsonCompatAfter.isRegex === false && jsonCompatAfter.reviewNote?.why === '兼容JSON', true, '二审解析器必须 100% 向下兼容旧版 JSON 数组回复');
       const defaultScanPromptsText = mod.getDefaultScannerPromptItems().map(p => String(p.content || '')).join('\n');
-      assert.strictEqual(defaultScanPromptsText.includes('原词=>新词 | 含原词短原文'), true, '一审默认提示词应采用单行管道格式');
-      assert.strictEqual(defaultScanPromptsText.includes('【示例 1】') && defaultScanPromptsText.includes('【示例 2】'), true, '一审默认提示词应包含干净段+多词命中双示例校准');
+      assert.strictEqual(defaultScanPromptsText.includes('原词=>新词 | 含原词简短原文'), true, '一审默认提示词应采用单行管道格式');
+      assert.strictEqual(defaultScanPromptsText.includes('示例1：') && defaultScanPromptsText.includes('示例2：'), true, '一审默认提示词应包含干净段+多词命中双示例校准');
       assert.strictEqual(defaultScanPromptsText.includes('宁严勿漏'), false, '一审默认提示词应移除诱发凑数同义改写的「宁严勿漏」');
       assert.strictEqual(defaultScanPromptsText.includes('寥寥几个'), false, '一审默认提示词应移除导致提前停手的自我限流措辞');
       assert.strictEqual(
-        defaultScanPromptsText.includes('线性过耳') &&
-          defaultScanPromptsText.includes('三类真白名单') &&
-          defaultScanPromptsText.includes('竟忌改竟然，须改居然'),
+        defaultScanPromptsText.includes('八类引力源') &&
+          defaultScanPromptsText.includes('三类白名单') &&
+          defaultScanPromptsText.includes('零包含重叠') &&
+          defaultScanPromptsText.includes('禁反向古风'),
         true,
-        '一审默认提示词应采用总编辑线性过耳终审版并包含三类真白名单与禁含原词约束'
+        '一审默认提示词应采用语料池引力拔除流并包含八类引力源、三类白名单与三条硬规则'
       );
 
       // 单行管道协议（原词=>新词 | 简短原文片段）全链路验证：精确锚定、同词去重、空删、花括号管道、全角竖线与反向古风化拦截

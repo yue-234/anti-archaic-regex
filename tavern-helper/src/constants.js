@@ -55,10 +55,10 @@ export const SCANNER_PROMPTS_KEY = 'anti_archaic_prompt_items_v1';
 
 export const SCANNER_PROMPT_REV_KEY = 'anti_archaic_prompt_rev_v1';
 
-export const DEFAULT_SCANNER_PROMPT_REV = 5;
+export const DEFAULT_SCANNER_PROMPT_REV = 6;
 
 export const DEFAULT_SCANNER_PROMPT_UPDATE_NOTE =
-  '升级一审为「总编辑线性过耳终审版」（S9 盲测锦标赛总冠军）：全面强化古风量词、旧公文官场、土味儿化、修仙器物与四字成语白话化，严格保护西幻礼仪、通行现代口语与日常科技词，长文头中尾零衰减';
+  '升级一审为「语料池引力拔除流」（S8 冠军 / S9 0.2 分亚军 / 三模型超长文加赛稳王）：跨赛季与多模型实测零误杀、6,000 字超长文不超时不分裂，兼顾高召回与极高稳定性';
 
 export const PATROL_POOL_KEY = 'anti_archaic_patrol_pool_v1';
 

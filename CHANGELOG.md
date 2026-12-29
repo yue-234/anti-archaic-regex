@@ -11,6 +11,18 @@
 
 ---
 
+## [v1.3.11] - 2026-12-29
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；经跨模型（Gemini Neon / Helium / DeepSeek-V4.1-Flash）6,086 字超长文 18 场加赛复核，内置一审默认提示词切换为抗长文过载与跨模型泛化更稳的 S8 冠军 / S9 0.2 分亚军——**「语料池引力拔除流」**（`DEFAULT_SCANNER_PROMPT_REV: 5 → 6`），未手动修改过旧默认提示词的用户升级后自动静默切换。
+
+### 一审默认提示词切换为跨模型稳王「语料池引力拔除流」（S8 冠军 / S9 0.2 分亚军）
+- **升级内置一审默认提示词（`DEFAULT_SCANNER_PROMPT_REV: 5 → 6`）**（[tavern-helper/src/ai-config.js](tavern-helper/src/ai-config.js)、[tavern-helper/src/constants.js](tavern-helper/src/constants.js)）：
+  - 在 S8 + S9 双干净赛季共 42 场实测全勤、真实 0 误杀的基础上，经跨三模型 6,086 字超长文 18 场加赛验证：`p03 V7`（语料池引力拔除流）在多模型长文扫描下具备更强泛化召回与抗超时/防分裂稳定性，且在 S9_E5 纯净防误杀考验中保持绝对零误杀。
+  - 采用「首句快扫 + 八类泛化引力源 + 三类白名单 + 三条硬规则（限 1~4 字、零包含重叠、禁反向古风）」结构，全面覆盖修仙江湖、古风公文量词、饮食器物、建筑色历、四字定式成语、文言连副、方言儿化与称代动作，同时坚决放行西幻魔导、全国通行现代口语与现代商业词汇。
+  - 收编 `v1.3.10`（rev 5）精确指纹 `b6ff3cdc6936ebea` 至 `LEGACY_DEFAULT_PROMPT_HASHES`，保持未改动旧默认提示词的静默无缝升级与自定义用户的温和横幅二选一机制，同步补齐 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 与 [tests/06-helper-dev4-and-schemes.test.js](tests/06-helper-dev4-and-schemes.test.js) 回归测试。
+
+---
+
 ## [v1.3.10] - 2026-12-29
 
 > 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；内置一审默认提示词正式升级为「古法杀古风杯」9 赛季 2,229 场盲测角逐总冠军——**总编辑线性过耳终审版**（`DEFAULT_SCANNER_PROMPT_REV: 4 → 5`），未手动修改过旧默认提示词的用户升级后自动静默切换。
