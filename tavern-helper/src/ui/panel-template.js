@@ -51,7 +51,7 @@ ${scopedCss}
     <div class="aa-tabs-wrap">
       <div class="aa-tabs">
         <button type="button" class="aa-tab" data-aa-tab="general">${ic.home}<span>概览与记录</span></button>
-        <button type="button" class="aa-tab" data-aa-tab="ai">${ic.sparkle}<span>AI 调教</span></button>
+        <button type="button" class="aa-tab" data-aa-tab="ai">${ic.sparkle}<span>AI 调教</span><span class="aa-tab-cnt scan" id="aa-tab-scan-cnt" style="display:none;"></span></button>
         <button type="button" class="aa-tab" data-aa-tab="mistake">${ic.wand}<span>正文调教</span></button>
         <button type="button" class="aa-tab" data-aa-tab="builtin">${ic.list}<span>内置规则</span><span class="aa-tab-cnt" id="aa-tab-builtin-cnt">${RULE_COUNT}</span></button>
         <button type="button" class="aa-tab" data-aa-tab="custom">${ic.plus}<span>自定义</span><span class="aa-tab-cnt" id="aa-tab-custom-cnt">0</span><span class="aa-tab-cnt patrol" id="aa-tab-patrol-cnt" style="display:none;"></span></button>
@@ -163,7 +163,7 @@ ${scopedCss}
           <div class="aa-row" style="margin-top:6px;">
             <input id="aa-scan-extra-note" class="aa-input" style="flex:1;min-width:180px;" type="text" maxlength="200" placeholder="可选附加要求（自动填入提示词 {{附加要求}}，例：保留武侠招式名）" />
           </div>
-          <div id="aa-scan-status" class="aa-muted" style="margin-top:6px;">仅在你点击时调用一次 API（或开启首页后台巡检）；发送前先用现有生效规则预清洗，AI 仅定位 1~4 字漏网词并由本地生成最窄环视正则。</div>
+          <div id="aa-scan-status" class="aa-muted" style="margin-top:6px;">仅在你点击时调用一次 API（或开启首页后台巡检）；支持关闭窗口后台运行，发送前先用现有生效规则预清洗，AI 仅定位 1~4 字漏网词并由本地生成最窄环视正则。</div>
           <details class="aa-tech-details" id="aa-scan-debug-details" style="display:none;margin-top:6px;">
             <summary id="aa-scan-debug-summary">查看本次扫描详情（发送字数 / AI 原始返回）</summary>
             <div id="aa-scan-debug-body" class="aa-tech-body mono" style="max-height:180px;overflow-y:auto;white-space:pre-wrap;"></div>
@@ -526,6 +526,10 @@ ${scopedCss}
             <label class="aa-switch-card" title="替换发生后在角落弹出简洁替换提示">
               <span class="aa-switch-label">替换轻提示</span>
               <span class="aa-switch"><input type="checkbox" id="aa-toast" /><span class="aa-slider"></span></span>
+            </label>
+            <label class="aa-switch-card" title="关闭面板后，AI 扫描、AI 挑选或后台巡检运行期间在屏幕外层显示可拖拽状态胶囊">
+              <span class="aa-switch-label">运行状态胶囊<br><span class="aa-muted" style="font-size:10.5px;">后台任务浮窗</span></span>
+              <span class="aa-switch"><input type="checkbox" id="aa-capsule" /><span class="aa-slider"></span></span>
             </label>
           </div>
           <label class="aa-switch-card aa-warn-card" style="width:100%;" title="强烈不建议开启：聊天级变量常被预设/扩展用作提示词或控制变量，正文生成后再修改通常无意义且存在误伤风险">

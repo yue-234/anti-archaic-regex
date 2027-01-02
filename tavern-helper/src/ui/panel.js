@@ -40,8 +40,8 @@ export function openTavernPanel(rt, initialTab = 'general') {
     closePanel
   } = rt;
   const doc = getUiDocument();
-  if (!doc) return;
-  closePanel();
+  if (!doc) return false;
+  closePanel({ reopening: true });
   syncConfigFromStorage();
 
   const state = {
@@ -72,14 +72,7 @@ export function openTavernPanel(rt, initialTab = 'general') {
     modelFilterKeyword: '',
     modelsFetchAbort: null,
     expandedAiGroups: new Set(),
-    scanGeneration: 0,
     scanSourceSeq: 0,
-    scanAbortController: null,
-    scanRunning: false,
-    scanTargetMessageId: null,
-    scanCandidates: [],
-    scanReprocessChecked: true,
-    scanCandidateSeq: 0,
     pendingPatrolConfirm: false,
     mistakeInputTimer: null,
     expandedLogMessageId: null,
@@ -224,6 +217,29 @@ export function openTavernPanel(rt, initialTab = 'general') {
         : '';
     }
 
+    const scanCntEl = overlay.querySelector('#aa-tab-scan-cnt');
+    if (scanCntEl) {
+      const ms = rt.manualScanState;
+      const isScanRunning = Boolean(ms && ms.running);
+      const scanCandCnt = ms && Array.isArray(ms.candidates) ? ms.candidates.length : 0;
+      if (isScanRunning) {
+        scanCntEl.style.display = 'inline-flex';
+        scanCntEl.textContent = '扫描中';
+        scanCntEl.classList.add('running');
+        scanCntEl.title = 'AI 手动扫描正在后台进行中';
+      } else if (scanCandCnt > 0) {
+        scanCntEl.style.display = 'inline-flex';
+        scanCntEl.textContent = String(scanCandCnt);
+        scanCntEl.classList.remove('running');
+        scanCntEl.title = `有 ${scanCandCnt} 条已扫描候选待处理`;
+      } else {
+        scanCntEl.style.display = 'none';
+        scanCntEl.textContent = '';
+        scanCntEl.classList.remove('running');
+        scanCntEl.title = '';
+      }
+    }
+
     const settingsBtn = overlay.querySelector('#aa-btn-settings');
     if (settingsBtn) {
       settingsBtn.classList.toggle('active', state.activeTab === 'settings');
@@ -296,6 +312,14 @@ export function openTavernPanel(rt, initialTab = 'general') {
     setupSettingsTab(ctx)
   ];
 
+  rt.activePanelSyncHistory = () => {
+    if (!overlay.isConnected) return;
+    views.renderHistory();
+    if (typeof views.renderMistakeRecentHits === 'function') {
+      views.renderMistakeRecentHits();
+    }
+  };
+
   rt.activePanelSyncScanner = () => {
     const activeEl = doc.activeElement;
     const isEditingScanner = Boolean(
@@ -327,11 +351,23 @@ export function openTavernPanel(rt, initialTab = 'general') {
     }
   };
 
+  rt.activePanelSyncManualScan = (opts = null) => {
+    if (!overlay.isConnected) return;
+    renderHeaderAndTabs();
+    if (typeof views.syncManualScanUi === 'function') {
+      views.syncManualScanUi(opts || {});
+    }
+  };
+
   views.syncGeneralInputs();
 
   views.syncScannerInputs();
 
   views.renderPromptItems();
+
+  if (typeof views.hydrateManualScanFromRuntime === 'function') {
+    views.hydrateManualScanFromRuntime();
+  }
 
   renderAll();
 
@@ -371,11 +407,7 @@ export function openTavernPanel(rt, initialTab = 'general') {
   views.runUpdateCheck(false);
 
   const closePanelByUser = () => {
-    const keepBgReview = Boolean(rt.quarantineReviewState && rt.quarantineReviewState.running);
     closePanel();
-    if (keepBgReview && typeof rt.notify === 'function') {
-      rt.notify('info', 'AI 挑选已转入后台继续运行，完成后会自动保存并通知');
-    }
   };
 
   overlay.addEventListener('click', async ev => {
@@ -479,19 +511,11 @@ export function openTavernPanel(rt, initialTab = 'general') {
   }
   rt.panelCleanup = () => {
     rt.activePanelSyncUi = null;
+    rt.activePanelSyncHistory = null;
     rt.activePanelSyncScanner = null;
     rt.activePanelSyncPatrol = null;
-    rt.activeScanInvalidateOnSwipe = null;
-    state.scanGeneration++;
+    rt.activePanelSyncManualScan = null;
     state.scanSourceSeq++;
-    if (state.scanAbortController) {
-      try {
-        state.scanAbortController.abort();
-      } catch {
-        // ignore
-      }
-      state.scanAbortController = null;
-    }
     if (state.modelsFetchAbort) {
       try {
         state.modelsFetchAbort.abort();
@@ -522,4 +546,5 @@ export function openTavernPanel(rt, initialTab = 'general') {
       }
     }
   };
+  return true;
 }

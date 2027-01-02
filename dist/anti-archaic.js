@@ -1,7 +1,7 @@
 /**
  * 古法杀古风 · 酒馆助手（Tavern Helper / JS-Slash-Runner）单文件脚本
  * 仓库：https://github.com/yue-234/anti-archaic-regex
- * 版本：v1.3.11（三段式版本规范：v大版本.小版本.维护号）
+ * 版本：v1.3.12（三段式版本规范：v大版本.小版本.维护号）
  * 内置规则：298 条（由 build-tavern-helper.js 自动编译，请勿手动编辑 dist 产物）
  *
  * 用法（酒馆助手新建 1 条脚本，仅写这一行）：
@@ -12,7 +12,7 @@
 var define_RAW_RULES_default = [["regex-0个人想看演武.json", "0个人想看演武", "(演武)", "g", "训练"], ["regex-一个正则把哈基米骟了四次.json", "一个正则把哈基米骟了四次", "(?<=早|午|晚|用)膳", "g", "餐"], ["regex-你家射精用的是水吗傻逼哈基米？ (1).json", "你家射精用的是水吗傻逼哈基米？", "(?<!太)(?:阳精|精水|精浆)(?!灵)", "g", "精液"], ["regex-俩得意凑一块炸飞哈基米的妈.json", "俩得意凑一块炸飞哈基米的妈", "(得意门生)", "g", "好学生"], ["regex-修习滚犊子.json", "修习滚犊子", "(修习)", "g", "学习"], ["regex-冰冰冰！？.json", "冰冰冰！？", "(玄冰)", "g", "蓝冰"], ["regex-剑诀滚.json", "剑诀滚", "剑诀", "g", "架势"], ["regex-去你妈的时辰.json", "去你妈的时辰", "(?<!小半个)(?<![星位生诞寿忌吉婚娶看挑选问算定良卯申午辰日子])时辰|钟头|钟点(?!房|工|费|计)", "g", "小时"], ["regex-去你妈的糖球！哈基米糖丸了！.json", "去你妈的糖球！哈基米糖丸了！", "(糖球|糖豆)", "g", "糖果"], ["regex-去你妹的星位时辰.json", "去你妹的星位时辰", "(星位时辰)", "g", "星象"], ["regex-古你妈逼 (2).json", "古你妈逼", "(?:太|上)古(时代|世代)?(?!卷轴|宙|[怪老板朴旧董典玩拙雅代里])", "g", "古代"], ["regex-古言你牛魔酬宾.json", "古言你牛魔酬宾", "(古言)", "g", "咒语"], ["regex-啊没手使啊没手使.json", "啊没手使啊没手使", "(纤纤玉手|玉手)", "g", "手"], ["regex-妥帖滚犊子.json", "妥帖滚犊子", "(妥帖)", "g", "稳妥"], ["regex-学究滚.json", "学究滚", "(学究)", "g", "学者"], ["regex-寒暄滚犊子.json", "寒暄滚犊子", "(寒暄)", "g", "问候"], ["regex-御剑检察官请去艹成步堂.json", "御剑检察官请去艹成步堂", "御剑(?!怜侍)", "g", "操纵剑"], ["regex-御膳房滚犊子.json", "御膳房滚犊子", "(御膳房)", "g", "厨房"], ["regex-怎么到了sillytavern还能看见孝子.json", "怎么到了sillytavern还能看见孝子", "(孝敬您老人家了)", "g", "送你了"], ["regex-杀一二三成→少许.json", "杀一二三成→少许", "一成(?!不变)|二成|三成", "g", "少许"], ["regex-杀一刻钟_一盏茶_一盅茶.json", "杀一刻钟|一盏茶|一盅茶", "一刻钟|一盏茶|一盅茶", "g", "十五分钟"], ["regex-杀一时三刻→一会儿.json", "杀一时三刻→一会儿", "一时三刻", "g", "一会儿"], ["regex-杀一炷香_小半个时辰→半小时.json", "杀一炷香|小半个时辰→半小时", "一炷香|小半个时辰", "g", "半小时"], ["regex-杀七八九十成→许多.json", "杀七八九十成→许多", "七成(?!新)|八成(?!新|是|会|要|饱|像)|九成(?!新|饱)|十成(?!十)", "g", "许多"], ["regex-杀万载→万年.json", "杀万载→万年", "万载(?!难逢|一遇|千秋|难遇)", "g", "万年"], ["regex-杀三更_子夜_夜半等→深夜.json", "杀三更|子夜|夜半等→深夜", "三更半夜|半夜三更|三更|子夜|夜半|中夜", "g", "深夜"], ["regex-杀三茶六饭→一日三餐.json", "杀三茶六饭→一日三餐", "三茶六饭", "g", "一日三餐"], ["regex-杀上房→上等客房.json", "杀上房→上等客房", "上房(?![顶梁揭门檐屋爬梯瓦去了])", "g", "上等客房"], ["regex-杀下盘.json", "杀下盘", "下盘", "g", "重心"], ["regex-杀不二法门.json", "杀不二法门", "不二法门", "g", "捷径"], ["regex-杀不日→不久.json", "杀不日→不久", "不日(?![本])", "g", "不久"], ["regex-杀不茶不饭→不饮不食.json", "杀不茶不饭→不饮不食", "不茶不饭", "g", "不饮不食"], ["regex-杀丑时_寅时_四更→凌晨.json", "杀丑时|寅时|四更→凌晨", "(?<![小])丑时|寅时|四更", "g", "凌晨"], ["regex-杀丫鬟→女仆.json", "杀丫鬟→女仆", "丫鬟", "g", "女仆"], ["regex-杀丹火→炉火.json", "杀丹火→炉火", "丹火", "g", "炉火"], ["regex-杀丹田→魔力核心.json", "杀丹田|魔力核心", "丹田", "g", "魔力核心"], ["regex-杀丹药_灵丹_辟谷丹→药丸.json", "杀丹药|灵丹|辟谷丹→药丸", "(?:丹药|灵丹|辟谷丹)", "g", "药丸"], ["regex-杀主子.json", "杀主子", "主子", "g", "主人"], ["regex-杀五更→天亮前.json", "杀五更→天亮前", "五更时分|五更天|五更", "g", "天亮前"], ["regex-杀京城→王都.json", "杀京城|王都", "(?<![北南东西])京城", "g", "王都"], ["regex-杀亲王府→亲王宅邸.json", "杀亲王府→亲王宅邸", "亲王府(?!邸)", "g", "亲王宅邸"], ["regex-杀人走茶凉→人走席散.json", "杀人走茶凉→人走席散", "人走茶凉", "g", "人走席散"], ["regex-杀以太_内力_真气_斗气.json", "杀以太|内力|灵气|真气|斗气", "以太|内力|灵气(?!一动)|真气(?!人|派)|(?<![跟和与生闹][我你他她]?)斗气(?!了|话|着|呢)", "g", "魔力"], ["regex-杀休要→别再.json", "杀休要→别再", "休要", "g", "别再"], ["regex-杀伙计_杂役.json", "杀伙计|杂役→侍者", "(?<!跑堂)(?<![老侍])伙计|杂役", "g", "侍者"], ["regex-杀何须.json", "杀何须", "何须", "g", "何必"], ["regex-杀作东→请客.json", "杀作东→请客", "作东(?![道家方])", "g", "请客"], ["regex-杀便是→就是.json", "杀便是→就是", "(?<!方|随)便是", "g", "就是"], ["regex-杀修为.json", "杀修为", "修为", "g", "经验"], ["regex-杀偏殿→侧厅.json", "杀偏殿→侧厅", "偏殿", "g", "侧厅"], ["regex-杀催动→发动.json", "杀催动→发动", "催动", "g", "发动"], ["regex-杀兑付→支付.json", "杀兑付→支付", "(?<![承汇])兑付", "g", "支付"], ["regex-杀党羽→同伙.json", "杀党羽→同伙", "党羽", "g", "同伙"], ["regex-杀兵刃.json", "杀兵刃", "兵刃", "g", "武器"], ["regex-杀军机处_军械处_行辕_大帐.json", "杀军机处|军械处|行辕|大帐", "军机处|军械处|行辕|大帐(?!篷)", "g", "指挥部"], ["regex-杀军部→军务院.json", "杀军部→军务院", "军部(?!署)", "g", "军务院"], ["regex-杀冷笑.json", "杀冷笑", "冷笑(?!话)", "g", "乐"], ["regex-杀几钱→多少钱.json", "杀几钱→多少钱", "几钱(?!银子|重)", "g", "多少钱"], ["regex-杀几钱重→多重.json", "杀几钱重→多重", "几钱重", "g", "多重"], ["regex-杀几钱银子→几枚钱币.json", "杀几钱银子→几枚钱币", "几钱银子", "g", "几枚钱币"], ["regex-杀刀客→冒险者.json", "杀刀客→冒险者", "刀客(?!塔)", "g", "冒险者"], ["regex-杀分堂_堂口→分部.json", "杀分堂|堂口→分部", "(?<![部十几划过满])分堂(?!(?:[食皇兄弟姐妹哥表叔伯姑婶舅姨亲]|区(?!域)))|(?<![教礼食澡灵大讲祠课公厅中前后门弄学佛禅医药殿店庙阁])堂口", "g", "分部"], ["regex-杀刹那_瞬息_转瞬_霎时.json", "杀刹那|瞬息|转瞬|霎时", "刹那|瞬息|转瞬|霎时", "g", "瞬间"], ["regex-杀医官.json", "杀医官", "医官", "g", "医师"], ["regex-杀午后两刻.json", "杀午后两刻", "午后两刻", "g", "下午一点"], ["regex-杀午时→中午.json", "杀午时→中午", "(?<![中下晌当正])午时三刻|(?<![中下晌当正])午时", "g", "中午"], ["regex-杀半宿→半夜.json", "杀半宿→半夜", "半宿", "g", "半夜"], ["regex-杀半晌_顷刻间_片刻_弹指_须臾_俄顷_顷刻_少顷_少焉_有顷_顷之.json", "杀半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻|少顷|少焉|有顷|顷之", "半晌|顷刻间|片刻|弹指|须臾|俄顷|顷刻(?!间)|少顷|少焉|有顷|顷之", "g", "一会儿"], ["regex-杀半柱香→半小时.json", "杀半柱香→半小时", "半柱香|半炷香", "g", "半小时"], ["regex-杀卫戍→守备.json", "杀卫戍→守备", "卫戍", "g", "守备"], ["regex-杀卯时_辰时→早上.json", "杀卯时|辰时→早上", "(?<![点])卯时|(?<![生诞寿忌])辰时", "g", "早上"], ["regex-杀卷宗_奏折_折子.json", "杀卷宗|奏折|折子", "卷宗|奏折|(?<!火|存|工资)折子(?!戏)", "g", "文件"], ["regex-杀叨扰.json", "杀叨扰", "叨扰", "g", "打扰"], ["regex-杀同侪→同学.json", "杀同侪→同学", "同侪", "g", "同学"], ["regex-杀同僚→同事.json", "杀同僚→同事", "同僚", "g", "同事"], ["regex-杀名贵木材→橡木.json", "杀名贵木材→橡木", "金丝楠木|金丝楠|紫檀木|紫檀|黄花梨木|黄花梨|花梨木|楠木|檀香木|檀木|沉香木|沉香|乌木|黑檀木|黑檀|鸡翅木|酸枝木|酸枝|红酸枝|黄杨木|铁力木|瘿木|红木|红松原木|红松|香樟木|樟木|榉木|老榆木|榆木|冷杉木|胡桃木", "g", "橡木"], ["regex-杀周天.json", "杀周天", "周天", "g", "魔力循环"], ["regex-杀四五六成→些许.json", "杀四五六成→些许", "四成|五成|六成", "g", "些许"], ["regex-杀四肢百骸→全身.json", "杀四肢百骸|全身", "四肢百骸", "g", "全身"], ["regex-杀回春→治愈.json", "杀回春|治愈", "(?<![大万天地手木物春])回春", "g", "治愈"], ["regex-杀回路.json", "杀回路", "(?<!的)回路", "g", ""], ["regex-杀多谢.json", "杀多谢", "多谢", "g", "谢谢"], ["regex-杀夜阑人静→夜深人静.json", "杀夜阑人静→夜深人静", "夜阑人静|夜阑更深", "g", "夜深人静"], ["regex-杀大人→阁下.json", "杀大人→阁下", "(?<!正直)(?<![长成伟正巨高老小])大人(?![物国小有年纪们])", "g", "阁下"], ["regex-杀大氅.json", "杀大氅", "大氅", "g", "斗篷"], ["regex-杀大马金刀→大模大样.json", "杀大马金刀→大模大样", "大马金刀", "g", "大模大样"], ["regex-杀奉了.json", "杀奉了", "奉了", "g", "接受了"], ["regex-杀奋笔疾书.json", "杀奋笔疾书", "奋笔疾书", "g", "刷刷写个不停"], ["regex-杀好一个→真是个.json", "杀好一个→真是个", "好一个", "g", "真是个"], ["regex-杀妖孽→邪物.json", "杀妖孽→邪物", "妖孽", "g", "邪物"], ["regex-杀嬷嬷.json", "杀嬷嬷", "嬷嬷", "g", "阿姨"], ["regex-杀子时→晚上11点.json", "杀子时→晚上11点", "(?<![奶孩面样女男妻儿桌椅鞋房骗疯票点身院刀筷本法路银屋镜裙袜帽袖脖肚嗓脑杯盘瓶盒袋架轮种狮兔猴蚊鸽燕叶麦豆桃橘瓜勺柜箱胡旗钉绳棍板小日])子时|(?<=[次明当昨前生那这每早同第二三四五六七八九十]日)子时", "g", "晚上11点"], ["regex-杀孽障_孽畜.json", "杀孽障|孽畜", "孽障|孽畜", "g", "混蛋"], ["regex-杀官牒_文牒_路引等→通行证.json", "杀官牒|文牒|路引等→通行证", "通关文牒|官牒|文牒|通关文书|路引|凭信|过所(?![以有])", "g", "通行证"], ["regex-杀定夺.json", "杀定夺", "定夺", "g", "再做决定"], ["regex-杀客官.json", "杀客官", "客官", "g", "客人"], ["regex-杀小二_跑堂.json", "杀店小二|小二|跑堂→侍者", "(?:店小二|跑堂伙计|跑堂的小二|跑堂的|跑堂|小二)", "g", "侍者"], ["regex-杀小厮→侍从.json", "杀小厮→侍从", "小厮", "g", "侍从"], ["regex-杀小女子（量词后）→女子.json", "杀小女子（量词后）→女子", "(?<=[个位名那这])小女子", "g", "女子"], ["regex-杀小祖宗→小家伙.json", "杀小祖宗→小家伙", "小祖宗", "g", "小家伙"], ["regex-杀少侠→冒险者.json", "杀少侠→冒险者", "少侠", "g", "冒险者"], ["regex-杀少城主→城主之子.json", "杀少城主→城主之子", "少城主", "g", "城主之子"], ["regex-杀屏退.json", "杀屏退", "屏退", "g", "退下"], ["regex-杀岁末→年底.json", "杀岁末→年底", "岁末", "g", "年底"], ["regex-杀巨贾.json", "杀巨贾", "巨贾", "g", "富商"], ["regex-杀差事.json", "杀差事", "差事", "g", "任务"], ["regex-杀巳时→上午.json", "杀巳时→上午", "巳时", "g", "上午"], ["regex-杀床榻_龙榻_软榻.json", "杀床榻|龙榻|软榻", "床榻|龙榻|软榻", "g", "床"], ["regex-杀归城.json", "杀归城", "归城", "g", "回城"], ["regex-杀得嘞.json", "杀得嘞", "得嘞", "g", "好的"], ["regex-杀心中一凛→心里一紧.json", "杀心中一凛→心里一紧", "心中一凛", "g", "心里一紧"], ["regex-杀心念电转→念头飞转.json", "杀心念电转→念头飞转", "心念电转", "g", "念头飞转"], ["regex-杀恩准_首肯.json", "杀恩准|首肯", "恩准|首肯", "g", "批准"], ["regex-杀恭敬不如宾地→空.json", "杀恭敬不如宾地→空", "恭敬不如宾地", "g", ""], ["regex-杀息怒→冷静.json", "杀息怒→冷静", "(?<!消|信)息怒", "g", "冷静"], ["regex-杀您赏的_你赏的→你给我的.json", "杀您赏的|你赏的→你给我的", "(?:您|你)赏的", "g", "你给我的"], ["regex-杀戌时_亥时_一更_二更→晚上.json", "杀戌时|亥时|一更|二更→晚上", "一更时分|二更时分|戌时|亥时|一更|二更", "g", "晚上"], ["regex-杀手令→书面命令.json", "杀手令→书面命令", "手令", "g", "书面命令"], ["regex-杀打更→巡夜.json", "杀打更→巡夜", "打更", "g", "巡夜"], ["regex-杀护心镜.json", "杀护心镜", "护心镜", "g", "胸甲"], ["regex-杀拊掌→拍手.json", "杀拊掌→拍手", "拊掌", "g", "拍手"], ["regex-杀拍花子.json", "杀拍花子", "拍花子", "g", "捕奴队"], ["regex-杀拱卫.json", "杀拱卫", "拱卫", "g", "守着"], ["regex-杀指教.json", "杀指教", "指教", "g", "解答"], ["regex-杀捏诀_掐诀等→施法.json", "杀捏诀|掐诀|法诀→施法", "掐指捏诀|掐动法诀|捏起法诀|捏一个诀|捏了个诀|捏诀|掐诀|捏指成诀", "g", "施法"], ["regex-杀捻须→捋胡子.json", "杀捻须→捋胡子", "捻须", "g", "捋胡子"], ["regex-杀掌柜的_掌柜.json", "杀掌柜的|掌柜", "老?掌柜的|老?掌柜", "g", "老板"], ["regex-杀掌灯时分→入夜.json", "杀掌灯时分→入夜", "掌灯时分|掌灯时候", "g", "入夜"], ["regex-杀提点.json", "杀提点", "提点", "g", "提醒"], ["regex-杀撩袍→撩起长袍.json", "杀撩袍→撩起长袍", "撩袍", "g", "撩起长袍"], ["regex-杀放肆.json", "杀放肆", "放肆", "g", "无礼"], ["regex-杀敛衽→整理衣襟.json", "杀敛衽→整理衣襟", "敛衽", "g", "整理衣襟"], ["regex-杀散兵.json", "杀散兵", "散兵", "g", "佣兵"], ["regex-杀文吏.json", "杀文吏", "文吏", "g", "抄写员"], ["regex-杀斟茶→倒茶.json", "杀斟茶→倒茶", "斟茶", "g", "倒茶"], ["regex-杀方才.json", "杀方才", "方才", "g", "刚才"], ["regex-杀日上三竿.json", "杀日上三竿", "日上三竿", "g", "上午"], ["regex-杀日昳_晡时.json", "杀日昳|晡时", "日昳|晡时", "g", "下午"], ["regex-杀日暮_薄暮.json", "杀日暮|薄暮", "日暮|薄暮", "g", "傍晚"], ["regex-杀旬日→十来天.json", "杀旬日→十来天", "(?<!上|中|下|本)旬日", "g", "十来天"], ["regex-杀晌午_亭午_日中_正午.json", "杀晌午|亭午|日中|正午", "晌午|亭午|日中(?!关|友|则|韩)|正午", "g", "中午"], ["regex-杀暗自思忖→暗自琢磨.json", "杀暗自思忖→暗自琢磨", "暗自思忖", "g", "暗自琢磨"], ["regex-杀更鼓→钟声.json", "杀更鼓→钟声", "更鼓", "g", "钟声"], ["regex-杀有门道→诀窍.json", "杀有门道→诀窍", "(?<=有)门道(?![很太窄宽])", "g", "诀窍"], ["regex-杀朔望→月圆之夜.json", "杀朔望→月圆之夜", "朔望(?!月)", "g", "月圆之夜"], ["regex-杀朝堂→议事厅.json", "杀朝堂→议事厅", "朝堂", "g", "议事厅"], ["regex-杀未时→下午.json", "杀未时→下午", "(?<![尚还])未时", "g", "下午"], ["regex-杀术法→法术.json", "杀术法→法术", "(?<![技战艺学医武魔美马权手])术法(?![规则])", "g", "法术"], ["regex-杀朱印_印鉴_手印.json", "杀朱印|印鉴|手印", "朱印|印鉴|手印", "g", "指纹"], ["regex-杀来日_他日→日后.json", "杀来日|他日→日后", "(?<!未|本)来日|他日", "g", "日后"], ["regex-杀柔荑→纤细的手.json", "杀柔荑→纤细的手", "柔荑", "g", "纤细的手"], ["regex-杀桃花运_好桃花_喜气→好运.json", "杀桃花运|好桃花|喜气→好运", "桃花运|好桃花|喜气", "g", "好运"], ["regex-杀歇息.json", "杀歇息", "歇息", "g", "休息"], ["regex-杀此番.json", "杀此番", "此番", "g", "这次"], ["regex-杀武者→战士.json", "杀武者→战士", "武者", "g", "战士"], ["regex-杀死胡同→死巷.json", "杀死胡同→死巷", "死胡同", "g", "死巷"], ["regex-杀残茶剩饭→残羹剩饭.json", "杀残茶剩饭→残羹剩饭", "残茶剩饭", "g", "残羹剩饭"], ["regex-杀气血.json", "杀气血", "气血", "g", "精力"], ["regex-杀汉白玉_玉石_玉→水晶.json", "杀汉白玉|玉石|玉→水晶（身体部位保留）", "汉白玉|羊脂美玉|羊脂玉|金玉|美玉|白玉|玉石(?!俱焚)|玉栏杆|玉栏|(?<!林黛|抛砖引|翠|琼浆)玉(?!米|兰|蜀|溪|泉|田|林|山|石|洁|[手简佩簪足趾腿臂颈颜容体指肌骨面颊唇齿背腕肩腰胸腹臀])", "g", "水晶"], ["regex-杀沏茶→泡茶.json", "杀沏茶→泡茶", "沏茶", "g", "泡茶"], ["regex-杀油灯.json", "杀油灯", "油灯", "g", "蜡烛"], ["regex-杀法度.json", "杀法度", "法度", "g", "法律"], ["regex-杀浊气.json", "杀浊气", "浊气", "g", "气"], ["regex-杀深宫.json", "杀深宫", "深宫", "g", "王宫"], ["regex-杀温养→滋养.json", "杀温养→滋养", "温养", "g", "滋养"], ["regex-杀游方_云游→流浪.json", "杀游方|云游→流浪", "游方|云游", "g", "流浪"], ["regex-杀灵茶→花草茶.json", "杀灵茶→花草茶", "灵茶", "g", "花草茶"], ["regex-杀炼化→转化.json", "杀炼化→转化", "炼化", "g", "转化"], ["regex-杀煞气_血煞_地煞.json", "杀煞气|血煞|地煞", "煞气|血煞|地煞", "g", "邪气"], ["regex-杀猎猎作响→哗啦作响.json", "杀猎猎作响→哗啦作响", "猎猎作响", "g", "哗啦作响"], ["regex-杀玄铁.json", "杀玄铁", "玄铁", "g", "黑铁"], ["regex-杀玉佩→吊坠.json", "杀玉佩→吊坠", "玉佩", "g", "吊坠"], ["regex-杀玉简→卷轴.json", "杀玉简→卷轴", "玉简", "g", "卷轴"], ["regex-杀玉簪→发饰.json", "杀玉簪→发饰", "玉簪", "g", "发饰"], ["regex-杀琼浆→酒.json", "杀琼浆→酒", "琼浆(?:玉液)?", "g", "酒"], ["regex-杀瓮声瓮气→声音低沉.json", "杀瓮声瓮气→声音低沉", "瓮声瓮气", "g", "声音低沉"], ["regex-杀瓷娃娃→玩偶.json", "杀瓷娃娃→玩偶", "瓷娃娃", "g", "玩偶"], ["regex-杀申时.json", "杀申时", "(?<![重引五])申时", "g", "下午3点"], ["regex-杀画师_画匠→画家.json", "杀画师|画匠→画家", "(?<!插|原|漫|动)画师|画匠", "g", "画家"], ["regex-杀病入膏肓→病重.json", "杀病入膏肓→病重", "病入膏肓", "g", "病重"], ["regex-杀白垩岩_白曜石→岩石.json", "杀白垩岩|白曜石→岩石", "白垩岩|白曜石", "g", "岩石"], ["regex-杀白石_青石.json", "杀白石|青石（不接地名后缀）", "(?:白石|青石)(?!(?:[村镇城庄堡寨港湾街路洲岭岛寺塔关山河湖溪谷峰区县市省郡邦国领乡坊巷桥坪岗原林洞泉渊海]|修道院|大?教堂|礼拜堂|[神圣]殿|神[庙龛]|祭坛|魔法?学院|学[院园]|[大小中]学|医院|疗养院|孤儿院|研究[院所]|[公商议]会|市政厅|广场|公园|大道|森林|林地|湿地|沼泽|[草荒高平]原|山地|丘陵|盆地|峡谷|峭壁|矿[坑场脉]|营地|军营|要塞|哨所|驿站|码头|车站|庄园|城堡|宫殿|[王皇]宫|宅邸|[公会旅]馆|酒馆|旅店|博物?馆|图书馆|纪念馆|遗迹))", "g", "石"], ["regex-杀百夫长_千夫长_军汉_军爷_内卫.json", "杀百夫长|千夫长|军汉|军爷|内卫", "百夫长|千夫长|军汉|军爷|内卫", "g", "队长"], ["regex-杀盘缠.json", "杀盘缠", "盘缠", "g", "路费"], ["regex-杀看诊→诊治.json", "杀看诊→诊治", "看诊", "g", "诊治"], ["regex-杀真俊→真好看.json", "杀真俊→真好看", "真俊", "g", "真好看"], ["regex-杀破晓_拂晓_平旦等→黎明.json", "杀拂晓|平旦等→黎明", "(?:拂晓|平旦|昧旦|鸡鸣(?![狗寺]))", "g", "黎明"], ["regex-杀祖宗→先祖.json", "杀祖宗→先祖", "(?<!小|老)祖宗", "g", "先祖"], ["regex-杀神仙.json", "杀神仙", "神仙", "g", "神"], ["regex-杀神兵.json", "杀神兵", "神兵", "g", "魔法武器"], ["regex-杀神通.json", "杀神通", "神通", "g", "法术"], ["regex-杀穿堂风.json", "杀穿堂风", "穿堂风", "g", "风"], ["regex-杀端的是→真是.json", "杀端的是→真是", "端的是", "g", "真是"], ["regex-杀符箓_符印_灵符→符文.json", "杀符箓|符印|灵符→符文", "(?:符箓|符印|灵符)", "g", "符文"], ["regex-杀算盘.json", "杀算盘", "(?<![小打拨])算盘(?!珠|子|档)", "g", "账本"], ["regex-杀粗茶淡饭→粗陋的饭菜.json", "杀粗茶淡饭→粗陋的饭菜", "粗茶淡饭", "g", "粗陋的饭菜"], ["regex-杀红石炭.json", "杀红石炭", "红石炭", "g", "煤炭"], ["regex-杀约莫→大约.json", "杀约莫→大约", "约莫", "g", "大约"], ["regex-杀经脉_经络_气脉_脉络.json", "杀经脉|经络|气脉|脉络", "经脉|经络|气脉|(?<!历史|剧情|思想|社会|故事|情节|发展|城市的|山脉的|交通的|水系的|网络的|文化的|城市|交通|水系|网络|文化|山脉|几条|条)脉络", "g", "魔力通道"], ["regex-杀绝色佳人→美女.json", "杀绝色佳人→美女", "绝色佳人", "g", "美女"], ["regex-杀缘何→为什么.json", "杀缘何→为什么", "缘何", "g", "为什么"], ["regex-杀翌日.json", "杀翌日", "翌日", "g", "第二天"], ["regex-杀老字号→老店.json", "杀老字号→老店", "老字号", "g", "老店"], ["regex-杀老祖宗→先祖.json", "杀老祖宗→先祖", "老祖宗", "g", "先祖"], ["regex-杀肥肉.json", "杀肥肉", "肥肉", "g", "肥羊"], ["regex-杀胡同→巷子.json", "杀胡同→巷子（不接儿化、不吃死胡同）", "(?<!死)胡同(?!儿)", "g", "巷子"], ["regex-杀脆生生→清脆.json", "杀脆生生→清脆", "脆生生(?:儿)?", "g", "清脆"], ["regex-杀自己的账本→打算.json", "杀自己的账本→打算", "(?<=自己的|心里的|各人的)(?:算盘|账本)", "g", "打算"], ["regex-杀自称.json", "杀自称（含小女子/老夫）", "本座|本尊|本王|朕|(?<![个位名那这我奴])小女子(?!我)|(?<![从自打每])小生(?![长活意产计得成病难经存财路])|老夫(?![子人少亲爷妇老])|老身|老子|老奴|老仆|老朽|妾身|奴家|奴婢|咱家|俺|老汉我|(?<![块木土陶锡纸布泥糖面塑瓷铜铁线雕头兵片偶塑料脂璃龊号人制膏牙胶骨玉卑无耻鄙险诈利佞奸贱猥琐的个种])小人(?![偶|书|物|国|儿|得志|作祟|之心|当道|得势|得宠|得逞|嘴脸|行径|伎俩|手段|之辈|之流|鱼|星座])|末将|在下(?![班雨雪棋沉水楼车属坡地单令降滑落跪葬榻午晚场个站秒次位周月日章节行层代页集盘局步巴颌摆腹坠陆房室门窗院馆厂校村镇县市区街巷路桥船机岗田林山台阶梯床狱凡界旬载方面文边游城手马厨药毒刀笔注级达半部段册卷篇]|一[刻秒分时瞬息天年月日周夜班章节次位层站步页盘局代轮幕批版集回季关段篇部卷册期届环招手刀剑杯口眼声场遍趟])|微臣|属下|老头我|小老儿", "g", "我"], ["regex-杀茶不思饭不想→吃不下睡不着.json", "杀茶不思饭不想→吃不下睡不着", "茶不思饭不想", "g", "吃不下睡不着"], ["regex-杀茶余饭后→饭后闲谈.json", "杀茶余饭后→饭后闲谈", "茶余饭后", "g", "饭后闲谈"], ["regex-杀茶几→矮桌.json", "杀茶几→矮桌", "茶几", "g", "矮桌"], ["regex-杀茶博士等→侍者.json", "杀茶博士|茶房|茶童等→侍者", "茶博士|茶房|茶役|茶童|茶僮|茶厮", "g", "侍者"], ["regex-杀茶宴_奉茶等→咖啡.json", "杀茶宴|茶席|茶会→咖啡宴等", "茶宴|茶席", "g", "宴席"], ["regex-杀茶水→茶.json", "杀茶水→茶", "茶水", "g", "茶"], ["regex-杀茶水等→咖啡.json", "杀乌龙茶|普洱茶等→红茶", "(?:乌龙茶|普洱茶|雨前龙井|龙井茶|(?<![市村镇路街])龙井(?![市村镇路街县区站])|碧螺春|大红袍|功夫茶|铁观音)", "g", "红茶"], ["regex-杀茶点_茶食→甜点.json", "杀茶点|茶食→甜点", "茶食", "g", "甜点"], ["regex-杀茶盏_茶盅_茶碗→杯子.json", "杀茶盏|茶盅|茶碗→杯子", "茶[盏盅碗]", "g", "杯子"], ["regex-杀茶经→咖啡典籍.json", "杀茶经→咖啡典籍", "茶经", "g", "咖啡典籍"], ["regex-杀茶艺_茶道→咖啡冲煮.json", "杀茶艺|茶道→咖啡冲煮", "茶艺|茶道", "g", "咖啡冲煮"], ["regex-杀茶话→闲聊.json", "杀茶话→闲聊", "茶话(?!会)", "g", "闲聊"], ["regex-杀茶话会→咖啡聚会.json", "杀茶话会→咖啡聚会", "茶话会", "g", "茶会"], ["regex-杀茶钱等→咖啡钱.json", "杀茶钱|茶资|茶费→咖啡钱", "茶钱|茶资|茶费", "g", "饮品费"], ["regex-杀茶餐厅→咖啡餐馆.json", "杀茶餐厅→咖啡餐馆", "茶餐厅", "g", "咖啡餐馆"], ["regex-杀茶饭不思→粒米未进.json", "杀茶饭不思→粒米未进", "茶饭不思", "g", "粒米未进"], ["regex-杀茶馆→咖啡店.json", "杀茶馆|茶楼|茶肆等→咖啡店", "(?<!奶|果|红|绿|花|冰|乌龙|普洱|龙井)(?:茶馆|茶楼|茶社|茶肆|茶寮|茶棚|茶坊|茶座|茶铺)(?:儿)?", "g", "咖啡店"], ["regex-杀茶马古道→咖啡商道.json", "杀茶马古道→咖啡商道", "茶马古道", "g", "古老商道"], ["regex-杀药师→草药师.json", "杀药师→草药师", "(?<!执业|临床|注册|医院的|门诊的|药房的|窗口的)(?<![草中魔炼毒])药师(?!佛|寺|琉|如|经|殿|坛|塔|丸|法|资格|执照)", "g", "草药师"], ["regex-杀药杵→研杵.json", "杀药杵→研杵", "药杵", "g", "研杵"], ["regex-杀药鼎→炼金炉.json", "杀药鼎→炼金炉", "药鼎", "g", "炼金炉"], ["regex-杀莫要.json", "杀莫要", "莫要", "g", "不要"], ["regex-杀营生.json", "杀营生", "营生", "g", "生意"], ["regex-杀街坊_街坊邻居.json", "杀街坊|街坊邻居", "街坊(?:邻居)?", "g", "邻居"], ["regex-杀衙门_大理寺_刑部_巡缉司.json", "杀衙门|大理寺|刑部|巡缉司", "衙门|大理寺|刑部|巡缉司", "g", "裁判所"], ["regex-杀衣裳→衣服.json", "杀衣裳→衣服", "衣裳", "g", "衣服"], ["regex-杀补遗.json", "杀补遗", "补遗", "g", "通知"], ["regex-杀规费.json", "杀规费", "规费", "g", "费用"], ["regex-杀请了（不接解_结_断）.json", "杀请了（句末问候语）", "(?<=^|[。，！？；：、“”「」『』…\\n])请了(?=[。，！？；：、“”「」『』…\\n]|$)", "g", "您好"], ["regex-杀请安（不接静_排_心_装_检）.json", "杀请安（不接静/排/心/装/检/全/顿/抚等）", "请安(?![静排心装检全顿抚慰放置息睡歇眠葬保家居身神详分宁适稳泰妥然])", "g", "问好"], ["regex-杀诺→明白.json", "杀诺→明白", "(?<=^|[。，！？；：、“”「」『』…\\s])诺(?=[。，！？；：、\\s]|$)", "g", "明白"], ["regex-杀调遣.json", "杀调遣", "调遣", "g", "派遣"], ["regex-杀负手而立→背手站着.json", "杀负手而立→背手站着", "负手而立", "g", "背手站着"], ["regex-杀账房→会计.json", "杀账房|会计", "账房(?![里中内间])", "g", "会计"], ["regex-杀账房（房间）→账务室.json", "杀账房（房间）|账务室", "账房(?=[里中内间])", "g", "账务室"], ["regex-杀货栈.json", "杀货栈", "货栈", "g", "仓库"], ["regex-杀贵妃榻→躺椅.json", "杀贵妃榻→躺椅", "贵妃榻", "g", "躺椅"], ["regex-杀躬身_抱拳.json", "杀躬身|抱拳", "躬身(?!行)|抱拳", "g", "行礼"], ["regex-杀辕门→营门.json", "杀辕门→营门", "辕门", "g", "营门"], ["regex-杀通缉文书.json", "杀通缉文书", "通缉文书", "g", "悬赏令"], ["regex-杀道侣→伴侣.json", "杀道侣→伴侣", "道侣", "g", "伴侣"], ["regex-杀酉时.json", "杀酉时", "酉时", "g", "下午5点"], ["regex-杀酒楼→餐厅.json", "杀酒楼→餐厅", "酒楼", "g", "餐厅"], ["regex-杀金票→金券.json", "杀金票→金券", "金票(?!据)", "g", "金券"], ["regex-杀银号→银行.json", "杀银号→银行", "银号(?!角)", "g", "银行"], ["regex-杀铺子.json", "杀铺子", "(铺子)", "g", "店铺"], ["regex-杀镇纸.json", "杀镇纸", "镇纸", "g", "墨水瓶"], ["regex-杀长戟.json", "杀长戟", "长戟", "g", "长矛"], ["regex-杀门第.json", "杀门第", "门第", "g", "身份"], ["regex-杀门道→情况.json", "杀门道→情况", "(?<!有)门道(?![很太窄宽])", "g", "情况"], ["regex-杀闭关→闭门研习.json", "杀闭关→闭门研习", "(?<![关紧封启开])闭关(?!(?:锁国|自守|政策|排外|绝市|口|卡|隘|键|注|联|系|于|门|修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|研制|调配|打磨|赶工|潜心|苦心|专心|专注|埋头|静心|不出|谢客))", "g", "闭门研习"], ["regex-杀闭关（接动词）→闭门.json", "杀闭关（接动词）→闭门", "(?<![关紧封启开])闭关(?=(?:修炼|修行|潜修|静修|苦修|冥想|研究|研习|钻研|学习|创作|写作|筹备|思考|沉淀|休养|疗伤|养伤|突破|冲刺|攻坚|备考|备战|炼金|炼药|研制|调配|打磨|赶工|潜心|苦心|专心|专注|埋头|静心|不出|谢客))", "g", "闭门"], ["regex-杀阵法_阵眼.json", "杀阵法|阵眼", "阵法|阵眼", "g", "法阵"], ["regex-杀障眼法→幻象.json", "杀障眼法→幻象", "障眼法", "g", "幻象"], ["regex-杀雕花→雕纹.json", "杀雕花→雕纹", "(?<![果蔬萝卜菜瓜糖冰霜油木石砖竹牙])雕花(?!纹)", "g", "雕纹"], ["regex-杀面如土色.json", "杀面如土色", "面如土色", "g", "神情惊恐"], ["regex-杀颔首→点头.json", "杀颔首→点头", "颔首", "g", "点头"], ["regex-杀驿亭→旅店.json", "杀驿亭→旅店", "驿亭", "g", "旅店"], ["regex-杀驿卒→士兵.json", "杀驿卒→士兵", "驿卒", "g", "士兵"], ["regex-杀髓→空.json", "杀髓→空", "(?<![骨脑脊牙精神真吸入浃])髓(?!质|鞘|腔)", "g", ""], ["regex-杀魂火.json", "杀魂火", "魂火", "g", "灵魂之火"], ["regex-杀鹞子翻身→空中翻身.json", "杀鹞子翻身→空中翻身", "鹞子翻身", "g", "空中翻身"], ["regex-杀黄铜_青铜.json", "杀黄铜|青铜", "黄铜|青铜", "g", "金属"], ["regex-杀龙椅.json", "杀龙椅", "龙椅", "g", "王座"], ["regex-杀龙袍.json", "杀龙袍", "龙袍", "g", "王袍"], ["regex-滚你妈的太师椅 (1).json", "滚你妈的太师椅", "太师椅(?!般的)", "g", "椅子"], ["regex-滚你妈的官道.json", "滚你妈的官道", "(官道)", "g", "公共道路"], ["regex-滚你妈的御膳.json", "滚你妈的御膳", "御膳(?!房)", "g", "大餐"], ["regex-滚你妈的毛笔.json", "滚你妈的毛笔", "(?<!羽)毛笔", "g", "笔"], ["regex-滚你妈的灵性.json", "滚你妈的灵性", "(?<!很有)灵性", "g", ""], ["regex-滚你妈的生机勃勃.json", "滚你妈的生机勃勃", "(生机勃勃|生机盎然|生机勃发|生机蓬勃)", "g", "充满生命力"], ["regex-滚你妈的老爷.json", "滚你妈的老爷", "老爷(?!爷|车|子|们|庙|家)", "g", "先生"], ["regex-滚你妈的赏钱.json", "滚你妈的赏钱", "(赏钱)", "g", "报酬"], ["regex-滚你妈的零嘴.json", "滚你妈的零嘴", "(零嘴)", "g", "零食"], ["regex-演武场滚.json", "演武场滚", "(演武场)", "g", "训练场"], ["regex-烛火已尽，神识回归本我.json", "烛火已尽，神识回归本我", "(神识|识海|神魂)", "g", "意识"], ["regex-王慕霸把你那器灵脚本关了吧，没意思.json", "王慕霸把你那器灵脚本关了吧，没意思", "器灵(?![敏活魂感光巧性度])", "g", "物灵"], ["regex-生机滚.json", "生机滚", "生机(?!勃勃|盎然|勃发|蓬勃)", "g", "生命力"], ["regex-登极握爪.json", "登极握爪", "(登徒子)", "g", "色狼"], ["regex-罡风滚犊子.json", "罡风滚犊子", "罡风", "g", "狂风"], ["regex-老爷子也滚.json", "老爷子也滚", "老爷子", "g", "老先生"], ["regex-膏药滚犊子 (1).json", "膏药滚犊子", "(?<!牙|石|狗皮|病入)膏药|药膏|(?<![牙石狗皮病入虾蟹螺梨杷苓胶蜂唇眼糖])膏(?!腴|蟹|肓)", "g", "药剂"], ["regex-这里不信机缘巧合.json", "这里不信机缘巧合", "机缘(?!巧合)", "g", "机会"], ["regex-这里不招阴阳师.json", "这里不招阴阳师", "阴阳(?!怪气|相隔|两隔)", "g", "元素"], ["regex-这里更不招无常鬼.json", "这里更不招无常鬼", "(阴阳两隔|阴阳相隔)", "g", "彼此不能再相见"], ["regex-道友你牛魔酬宾.json", "道友你牛魔酬宾", "(道友)", "g", "朋友"], ["regex-铜板滚犊子！这里不是ic2！.json", "铜板滚犊子！这里不是IC2！→钱币", "(?<!青)(?:铜板|铜子儿|铜子|铜角子)(?:[ \\t\\u3000、]*(?:和|与|及)?[ \\t\\u3000、]*(?:铜板|铜子儿|铜子|铜角子))*|(?<![这那每几])个钱(?!币)|(?<![赚省花攒存耽误这些那点])大钱(?!包|袋|夹|币|主要|都|还|倒)|(?<![赚省花攒存耽误这些那点])小钱(?!包|袋|夹|币|主要|都|还|倒)", "g", "钱币"], ["regex-镇场子滚.json", "镇场子滚", "(镇场子)", "g", "维持秩序"], ["regex-阅你牛魔酬宾.json", "阅你牛魔酬宾", "(“阅”字)", "g", "圈"]];
 
 // tavern-helper/src/constants.js
-export const SCRIPT_VERSION = "v1.3.11";
+export const SCRIPT_VERSION = "v1.3.12";
 var VERSION_REPO = "yue-234/anti-archaic-regex";
 var RULE_COUNT = 298;
 var CONFIG_SCHEMA = "anti-archaic-helper-config-v1";
@@ -26,6 +26,7 @@ var DEFAULT_CONFIG = Object.freeze({
   skipThinkBlock: false,
   handleSwipe: true,
   showToast: true,
+  showCapsule: true,
   sanitizeVariables: false,
   sanitizeChatVariables: false,
   whitelist: [],
@@ -87,6 +88,10 @@ var SESSION_HANDOFF_KEY = "__ANTI_ARCHAIC_HELPER_SESSION__";
 var UPDATE_CACHE_TTL_MS = 5 * 60 * 1e3;
 var BUTTON_NAME = "古法杀古风";
 var PANEL_ID = "anti-archaic-helper-modal";
+var CAPSULE_ID = "anti-archaic-helper-capsule";
+var CAPSULE_POS_KEY = "anti_archaic_capsule_pos_v1";
+var CAPSULE_DONE_DURATION_MS = 5e3;
+var CAPSULE_ERROR_DURATION_MS = 5e3;
 var GLOBAL_KEY = "__ANTI_ARCHAIC_HELPER__";
 var WRAPPER_SCRIPT_ID = "8b2f6c1e-4a7d-4e92-9f31-5a6c8e1d4b09";
 var MAX_RULE_HISTORY = 20;
@@ -491,6 +496,7 @@ function normalizeConfig(input) {
     skipThinkBlock: Boolean(src.skipThinkBlock),
     handleSwipe: src.handleSwipe !== false,
     showToast: src.showToast !== false,
+    showCapsule: src.showCapsule !== false,
     sanitizeVariables: Boolean(src.sanitizeVariables),
     sanitizeChatVariables: Boolean(src.sanitizeChatVariables),
     whitelist: toStrArray(src.whitelist),
@@ -1115,6 +1121,7 @@ function parseIncomingPayload(rawInput) {
     "skipThinkBlock",
     "handleSwipe",
     "showToast",
+    "showCapsule",
     "sanitizeVariables",
     "sanitizeChatVariables"
   ];
@@ -1583,6 +1590,7 @@ function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
     ["handleSwipe", "切换 Swipe 自动处理"],
     ["skipThinkBlock", "跳过思考链（含常见思维链标签）"],
     ["showToast", "替换后弹出轻提示"],
+    ["showCapsule", "后台运行状态悬浮胶囊"],
     ["sanitizeVariables", "同步净化楼层变量文本"],
     ["sanitizeChatVariables", "变量净化包含聊天级变量"]
   ];
@@ -1701,6 +1709,7 @@ function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, options = {}
       skipThinkBlock: pickBool("skipThinkBlock"),
       handleSwipe: pickBool("handleSwipe"),
       showToast: pickBool("showToast"),
+      showCapsule: pickBool("showCapsule"),
       sanitizeVariables: pickBool("sanitizeVariables"),
       sanitizeChatVariables: pickBool("sanitizeChatVariables"),
       whitelist: [...cur.whitelist, ...incoming.whitelist],
@@ -6428,6 +6437,7 @@ function resolveTavernEnv(customEnv = null) {
   const getChatMessages = pick("getChatMessages");
   const setChatMessages = pick("setChatMessages");
   const getLastMessageId = pick("getLastMessageId");
+  const getCurrentChatId = pickMethod("getCurrentChatId");
   const generateRaw = pick("generateRaw");
   const getModelList = pickMethod("getModelList");
   const stopGenerationById = pick("stopGenerationById");
@@ -6462,6 +6472,7 @@ function resolveTavernEnv(customEnv = null) {
     getChatMessages,
     setChatMessages,
     getLastMessageId,
+    getCurrentChatId,
     generateRaw,
     getModelList,
     stopGenerationById,
@@ -6540,6 +6551,10 @@ var panel_default = `#anti-archaic-helper-modal * { box-sizing: border-box; }\r
 #anti-archaic-helper-modal .aa-tab.active .aa-tab-cnt.off { background:rgba(248,113,113,0.34); color:#fecaca; }\r
 #anti-archaic-helper-modal .aa-tab-cnt.patrol { background:rgba(251,191,36,0.24); color:#fde68a; border:1px solid rgba(251,191,36,0.42); font-weight:700; }\r
 #anti-archaic-helper-modal.aa-mobile .aa-tab-cnt.patrol { position:absolute; top:-4px; right:-3px; padding:0 5px; font-size:10px; line-height:15px; background:#b45309; color:#fef3c7; border-color:rgba(251,191,36,0.75); box-shadow:0 2px 6px rgba(0,0,0,0.45); }\r
+#anti-archaic-helper-modal .aa-tab-cnt.scan { background:rgba(91,140,255,0.24); color:#bfdbfe; border:1px solid rgba(91,140,255,0.45); font-weight:700; }\r
+#anti-archaic-helper-modal .aa-tab-cnt.scan.running { background:rgba(52,211,153,0.22); color:#6ee7b7; border-color:rgba(52,211,153,0.48); }\r
+#anti-archaic-helper-modal.aa-mobile .aa-tab-cnt.scan { position:absolute; top:-4px; right:-3px; padding:0 5px; font-size:10px; line-height:15px; background:#2563eb; color:#eff6ff; border-color:rgba(147,197,253,0.75); box-shadow:0 2px 6px rgba(0,0,0,0.45); }\r
+#anti-archaic-helper-modal.aa-mobile .aa-tab-cnt.scan.running { background:#059669; color:#ecfdf5; border-color:rgba(110,231,183,0.75); }\r
 #anti-archaic-helper-modal .aa-red-dot { position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:999px; background:#f85149; box-shadow:0 0 0 2px #141a26; display:none; }\r
 #anti-archaic-helper-modal.aa-mobile .aa-red-dot { position:static; flex-shrink:0; margin-left:1px; box-shadow:none; }\r
 \r
@@ -6747,7 +6762,7 @@ ${scopedCss}
     <div class="aa-tabs-wrap">
       <div class="aa-tabs">
         <button type="button" class="aa-tab" data-aa-tab="general">${ic.home}<span>概览与记录</span></button>
-        <button type="button" class="aa-tab" data-aa-tab="ai">${ic.sparkle}<span>AI 调教</span></button>
+        <button type="button" class="aa-tab" data-aa-tab="ai">${ic.sparkle}<span>AI 调教</span><span class="aa-tab-cnt scan" id="aa-tab-scan-cnt" style="display:none;"></span></button>
         <button type="button" class="aa-tab" data-aa-tab="mistake">${ic.wand}<span>正文调教</span></button>
         <button type="button" class="aa-tab" data-aa-tab="builtin">${ic.list}<span>内置规则</span><span class="aa-tab-cnt" id="aa-tab-builtin-cnt">${RULE_COUNT}</span></button>
         <button type="button" class="aa-tab" data-aa-tab="custom">${ic.plus}<span>自定义</span><span class="aa-tab-cnt" id="aa-tab-custom-cnt">0</span><span class="aa-tab-cnt patrol" id="aa-tab-patrol-cnt" style="display:none;"></span></button>
@@ -6859,7 +6874,7 @@ ${scopedCss}
           <div class="aa-row" style="margin-top:6px;">
             <input id="aa-scan-extra-note" class="aa-input" style="flex:1;min-width:180px;" type="text" maxlength="200" placeholder="可选附加要求（自动填入提示词 {{附加要求}}，例：保留武侠招式名）" />
           </div>
-          <div id="aa-scan-status" class="aa-muted" style="margin-top:6px;">仅在你点击时调用一次 API（或开启首页后台巡检）；发送前先用现有生效规则预清洗，AI 仅定位 1~4 字漏网词并由本地生成最窄环视正则。</div>
+          <div id="aa-scan-status" class="aa-muted" style="margin-top:6px;">仅在你点击时调用一次 API（或开启首页后台巡检）；支持关闭窗口后台运行，发送前先用现有生效规则预清洗，AI 仅定位 1~4 字漏网词并由本地生成最窄环视正则。</div>
           <details class="aa-tech-details" id="aa-scan-debug-details" style="display:none;margin-top:6px;">
             <summary id="aa-scan-debug-summary">查看本次扫描详情（发送字数 / AI 原始返回）</summary>
             <div id="aa-scan-debug-body" class="aa-tech-body mono" style="max-height:180px;overflow-y:auto;white-space:pre-wrap;"></div>
@@ -7223,6 +7238,10 @@ ${scopedCss}
               <span class="aa-switch-label">替换轻提示</span>
               <span class="aa-switch"><input type="checkbox" id="aa-toast" /><span class="aa-slider"></span></span>
             </label>
+            <label class="aa-switch-card" title="关闭面板后，AI 扫描、AI 挑选或后台巡检运行期间在屏幕外层显示可拖拽状态胶囊">
+              <span class="aa-switch-label">运行状态胶囊<br><span class="aa-muted" style="font-size:10.5px;">后台任务浮窗</span></span>
+              <span class="aa-switch"><input type="checkbox" id="aa-capsule" /><span class="aa-slider"></span></span>
+            </label>
           </div>
           <label class="aa-switch-card aa-warn-card" style="width:100%;" title="强烈不建议开启：聊天级变量常被预设/扩展用作提示词或控制变量，正文生成后再修改通常无意义且存在误伤风险">
             <div style="padding-right:10px;">
@@ -7333,6 +7352,8 @@ function setupGeneralTab(ctx) {
     if (thinkEl) thinkEl.checked = rt.config.skipThinkBlock;
     const toastEl = overlay.querySelector("#aa-toast");
     if (toastEl) toastEl.checked = rt.config.showToast;
+    const capsuleEl = overlay.querySelector("#aa-capsule");
+    if (capsuleEl) capsuleEl.checked = rt.config.showCapsule;
     const varEl = overlay.querySelector("#aa-sanitize-vars");
     if (varEl) varEl.checked = rt.config.sanitizeVariables;
     const chatVarEl = overlay.querySelector("#aa-sanitize-chat-vars");
@@ -7359,6 +7380,7 @@ function setupGeneralTab(ctx) {
     handleSwipe: Boolean(overlay.querySelector("#aa-swipe")?.checked),
     skipThinkBlock: Boolean(overlay.querySelector("#aa-think")?.checked),
     showToast: Boolean(overlay.querySelector("#aa-toast")?.checked),
+    showCapsule: Boolean(overlay.querySelector("#aa-capsule")?.checked),
     sanitizeVariables: Boolean(overlay.querySelector("#aa-sanitize-vars")?.checked),
     sanitizeChatVariables: Boolean(overlay.querySelector("#aa-sanitize-chat-vars")?.checked),
     whitelist: [...rt.config.whitelist],
@@ -7517,6 +7539,7 @@ function setupGeneralTab(ctx) {
     "#aa-swipe": "handleSwipe",
     "#aa-think": "skipThinkBlock",
     "#aa-toast": "showToast",
+    "#aa-capsule": "showCapsule",
     "#aa-sanitize-vars": "sanitizeVariables",
     "#aa-sanitize-chat-vars": "sanitizeChatVariables"
   };
@@ -7636,19 +7659,26 @@ function setupGeneralTab(ctx) {
     },
     "run-latest": async (btn, ev) => {
       syncConfigFromStorage();
-      const r = await processLatestAssistant();
-      renderHistory();
-      if (r && r.restoredToRaw) {
-        showActionFeedback(
-          "ok",
-          r.varChanged ? `已重配第 ${r.messageId} 楼：正文已恢复原文，变量净化 ${r.hitCount} 处。` : `已重配第 ${r.messageId} 楼：已按当前配置恢复原文。`
-        );
-      } else if (r && r.changed) {
-        showActionFeedback("ok", `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
-      } else if (r && r.reason === "no-assistant") {
-        showActionFeedback("warn", "最近楼层中未找到 AI 回复。");
-      } else {
-        showActionFeedback("info", "最新 AI 回复按当前配置无需改动。");
+      btn.disabled = true;
+      try {
+        const r = await processLatestAssistant();
+        renderHistory();
+        if (r && r.reason === "chat-changed") {
+          showActionFeedback("warn", "操作期间检测到切换存档，已自动取消本次重配以防串文。");
+        } else if (r && r.restoredToRaw) {
+          showActionFeedback(
+            "ok",
+            r.varChanged ? `已重配第 ${r.messageId} 楼：正文已恢复原文，变量净化 ${r.hitCount} 处。` : `已重配第 ${r.messageId} 楼：已按当前配置恢复原文。`
+          );
+        } else if (r && r.changed) {
+          showActionFeedback("ok", `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
+        } else if (r && r.reason === "no-assistant") {
+          showActionFeedback("warn", "最近楼层中未找到 AI 回复。");
+        } else {
+          showActionFeedback("info", "最新 AI 回复按当前配置无需改动。");
+        }
+      } finally {
+        if (btn.isConnected) btn.disabled = false;
       }
       return;
     },
@@ -7660,6 +7690,8 @@ function setupGeneralTab(ctx) {
         renderHistory();
         if (vRes.changed) {
           showActionFeedback("ok", `已净化变量 ${vRes.hitCount} 处（${formatPairsPreview(vRes.details)}），并刷新状态栏显示。`);
+        } else if (vRes.reason === "chat-changed") {
+          showActionFeedback("warn", "操作期间检测到切换存档，已自动取消本次变量净化以防串写。");
         } else if (vRes.reason === "no-variable-api") {
           showActionFeedback("warn", "当前环境未检测到酒馆变量接口，无法读取变量。");
         } else {
@@ -7674,12 +7706,21 @@ function setupGeneralTab(ctx) {
       return;
     },
     "revert": async (btn, ev) => {
-      const rev = await revertLast();
-      renderHistory();
-      if (rev && rev.reverted) {
-        showActionFeedback("ok", rev.varsReverted ? "已撤回上次替换与变量修改。" : "已撤回上次替换。");
-      } else {
-        showActionFeedback("warn", "当前会话暂无可撤回的替换记录。");
+      btn.disabled = true;
+      try {
+        const rev = await revertLast();
+        renderHistory();
+        if (rev && rev.reverted) {
+          showActionFeedback("ok", rev.varsReverted ? "已撤回上次替换与变量修改。" : "已撤回上次替换。");
+        } else if (rev && rev.reason === "content-mismatch") {
+          showActionFeedback("warn", `第 ${rev.messageId} 楼正文已变动或已切换分支/存档，为防覆盖当前内容已取消撤回。`);
+        } else if (rev && rev.reason === "chat-changed") {
+          showActionFeedback("warn", "已切换聊天存档，无法撤回上一对话的替换记录。");
+        } else {
+          showActionFeedback("warn", "当前会话暂无可撤回的替换记录。");
+        }
+      } finally {
+        if (btn.isConnected) btn.disabled = false;
       }
       return;
     },
@@ -8813,7 +8854,7 @@ function setupCustomTab(ctx) {
     },
     "quarantine-ai-review": async (btn, ev) => {
       if (isQuarantineReviewRunning()) return;
-      if (state.scanRunning) {
+      if (rt.manualScanState && rt.manualScanState.running) {
         renderQuarantineBox("AI 扫描正在进行中，请稍候或先取消扫描后再使用 AI 挑选", "warn");
         return;
       }
@@ -9631,14 +9672,23 @@ function setupMistakeTab(ctx) {
       return;
     },
     "load-latest-mistake": async (btn, ev) => {
+      if (rt.manualScanState && rt.manualScanState.running) {
+        notify("warning", "后台 AI 扫描正在进行中，请稍候再载入最新正文");
+        return;
+      }
       const latest = await findLatestAssistantMessage();
+      if (rt.destroyed || !overlay.isConnected || rt.manualScanState && rt.manualScanState.running) return;
       if (!latest || !latest.message) {
         notify("warning", "未找到可载入的最新 AI 楼层");
         return;
       }
       const scanSrcEl = overlay.querySelector("#aa-scan-source");
       if (scanSrcEl) scanSrcEl.value = latest.message;
-      state.scanTargetMessageId = latest.messageId;
+      if (rt.manualScanState) {
+        rt.manualScanState.sourceText = latest.message;
+        rt.manualScanState.targetMessageId = latest.messageId;
+        rt.manualScanState.targetChatKey = typeof rt.ensureCurrentChatContext === "function" ? rt.ensureCurrentChatContext() || rt.getCurrentChatKey?.() || null : null;
+      }
       views.syncScanReprocessUi();
       renderMistakeRecentHits();
       views.setScanStatus(
@@ -9845,17 +9895,26 @@ function setupMistakeTab(ctx) {
 }
 
 // tavern-helper/src/ui/tab-ai.js
+var DEFAULT_SCAN_STATUS_TEXT = "仅在你点击时调用一次 API（或开启首页后台巡检）；支持关闭窗口后台运行，发送前先用现有生效规则预清洗，AI 仅定位 1~4 字漏网词并由本地生成最窄环视正则。";
 function setupAiTab(ctx) {
   const { rt, doc, overlay, state, views, disarmTwoStep, flashSaved, renderHeaderAndTabs } = ctx;
   const {
-    env,
     configStore,
     notify,
     mutateConfig,
     processMessage,
-    findLatestAssistantMessage
+    findLatestAssistantMessage,
+    manualScanState: ms
   } = rt;
-  const setScanStatus = (tone, text) => {
+  const getEffectiveScanSource = () => {
+    const srcEl = overlay.querySelector("#aa-scan-source");
+    const domVal = srcEl ? String(srcEl.value || "") : "";
+    return domVal || String(ms.sourceText || "");
+  };
+  const setScanStatus = (tone, text, { persist = true } = {}) => {
+    if (persist && typeof rt.setManualScanStatus === "function") {
+      rt.setManualScanStatus(text, tone);
+    }
     const box = overlay.querySelector("#aa-scan-status");
     const settingsBox = overlay.querySelector("#aa-settings-api-status");
     const colorMap = { ok: "#6ee7b7", warn: "#fde68a", err: "#fca5a5", info: "#bfdbfe", muted: "" };
@@ -9868,21 +9927,24 @@ function setupAiTab(ctx) {
       settingsBox.textContent = text;
     }
   };
-  const setScanRunningState = (running, statusText = "", tone = "info") => {
-    state.scanRunning = running;
-    for (const sel of ["#aa-btn-scan-latest", "#aa-btn-scan-load", "#aa-btn-scan-text"]) {
+  const applyScanRunningButtons = (running) => {
+    for (const sel of ["#aa-btn-scan-latest", "#aa-btn-scan-load", "#aa-btn-scan-text", "#aa-scan-source"]) {
       const b = overlay.querySelector(sel);
-      if (b) b.disabled = running;
+      if (b) b.disabled = Boolean(running);
     }
     const cancelBtn = overlay.querySelector("#aa-btn-scan-cancel");
     if (cancelBtn) cancelBtn.style.display = running ? "" : "none";
-    if (statusText) setScanStatus(tone, statusText);
+    const applyBtn = overlay.querySelector("#aa-btn-scan-apply");
+    if (applyBtn) {
+      const checkedCount = ms.candidates.filter((c) => c.checked).length;
+      applyBtn.disabled = Boolean(running) || checkedCount === 0;
+    }
   };
   const updateScanApplyBtnCount = () => {
-    const checkedCount = state.scanCandidates.filter((c) => c.checked).length;
+    const checkedCount = ms.candidates.filter((c) => c.checked).length;
     const btn = overlay.querySelector("#aa-btn-scan-apply");
     if (btn) {
-      btn.disabled = checkedCount === 0;
+      btn.disabled = Boolean(ms.running) || checkedCount === 0;
       btn.textContent = `一键加入已选（${checkedCount} 条）`;
     }
   };
@@ -9896,10 +9958,10 @@ function setupAiTab(ctx) {
   const syncScanReprocessUi = () => {
     const slot = overlay.querySelector("#aa-scan-reprocess-slot");
     if (!slot) return;
-    if (typeof state.scanTargetMessageId === "number" && state.scanTargetMessageId >= 0) {
+    if (typeof ms.targetMessageId === "number" && ms.targetMessageId >= 0) {
       slot.innerHTML = `<label class="aa-row" style="gap:6px;cursor:pointer;font-size:12px;color:#cbd5e1;">
-        <input type="checkbox" id="aa-scan-reprocess" ${state.scanReprocessChecked ? "checked" : ""} />
-        <span>加入后立即补洗第 ${state.scanTargetMessageId} 楼</span>
+        <input type="checkbox" id="aa-scan-reprocess" ${ms.reprocessChecked ? "checked" : ""} />
+        <span>加入后立即补洗第 ${ms.targetMessageId} 楼</span>
       </label>`;
     } else {
       slot.innerHTML = '<span class="aa-muted">入库后精准环视与长短语优先置于自定义列表顶部</span>';
@@ -9908,13 +9970,13 @@ function setupAiTab(ctx) {
   const renderScanCandidates = () => {
     const box = overlay.querySelector("#aa-scan-results");
     if (!box) return;
-    if (state.scanCandidates.length === 0) {
+    if (ms.candidates.length === 0) {
       box.style.display = "none";
       box.innerHTML = "";
       return;
     }
-    const checkedCount = state.scanCandidates.filter((c) => c.checked).length;
-    const cardsHtml = state.scanCandidates.map((item, idx) => {
+    const checkedCount = ms.candidates.filter((c) => c.checked).length;
+    const cardsHtml = ms.candidates.map((item, idx) => {
       const cardCls = item.builtinOverlap || item.customOverlap ? "aa-scan-card is-overlap" : item.batchConflict ? "aa-scan-card is-warn" : "aa-scan-card";
       const isTwoCharWhole = !item.isRegex && String(item.sourceWord || item.find || "").length === 2;
       const modeBadge = item.isRegex ? `<span class="aa-badge" data-aa-scan-mode-tag="${idx}">正则</span>` : isTwoCharWhole ? `<span class="aa-badge warn" data-aa-scan-mode-tag="${idx}" title="2 字整词将全局替换，入库前请确认不易与其他字粘连误杀（如「在下→在下雨」），拿不准请在下方切换为窄环视">2字整词</span>` : `<span class="aa-badge ok" data-aa-scan-mode-tag="${idx}">字面</span>`;
@@ -9957,14 +10019,14 @@ function setupAiTab(ctx) {
           </div>
         `;
     }).join("");
-    const reprocessHtml = typeof state.scanTargetMessageId === "number" && state.scanTargetMessageId >= 0 ? `<label class="aa-row" style="gap:6px;cursor:pointer;font-size:12px;color:#cbd5e1;">
-             <input type="checkbox" id="aa-scan-reprocess" ${state.scanReprocessChecked ? "checked" : ""} />
-             <span>加入后立即补洗第 ${state.scanTargetMessageId} 楼</span>
+    const reprocessHtml = typeof ms.targetMessageId === "number" && ms.targetMessageId >= 0 ? `<label class="aa-row" style="gap:6px;cursor:pointer;font-size:12px;color:#cbd5e1;">
+             <input type="checkbox" id="aa-scan-reprocess" ${ms.reprocessChecked ? "checked" : ""} />
+             <span>加入后立即补洗第 ${ms.targetMessageId} 楼</span>
            </label>` : '<span class="aa-muted">入库后精准环视与长短语优先置于自定义列表顶部</span>';
     box.style.display = "block";
     box.innerHTML = `
       <div class="aa-row" style="justify-content:space-between;margin-bottom:8px;">
-        <span class="aa-sec-title">扫描候选（${state.scanCandidates.length} 条 · 可切换最窄环视/整词或直接微调）</span>
+        <span class="aa-sec-title">扫描候选（${ms.candidates.length} 条 · 可切换最窄环视/整词或直接微调）</span>
         <div class="aa-row" style="gap:6px;">
           <button type="button" class="aa-btn sm" data-aa-action="ai-scan-to-quarantine">全部放入隔离区</button>
           <button type="button" class="aa-btn sm" data-aa-action="ai-scan-all-narrow">全部切最窄环视</button>
@@ -9975,11 +10037,12 @@ function setupAiTab(ctx) {
       <div class="aa-scroll-pane" style="max-height:440px;">${cardsHtml}</div>
       <div class="aa-row" style="justify-content:space-between;margin-top:8px;">
         <div id="aa-scan-reprocess-slot">${reprocessHtml}</div>
-        <button type="button" class="aa-btn primary" id="aa-btn-scan-apply" data-aa-action="ai-scan-apply" ${checkedCount === 0 ? "disabled" : ""}>一键加入已选（${checkedCount} 条）</button>
+        <button type="button" class="aa-btn primary" id="aa-btn-scan-apply" data-aa-action="ai-scan-apply" ${ms.running || checkedCount === 0 ? "disabled" : ""}>一键加入已选（${checkedCount} 条）</button>
       </div>
     `;
   };
   const loadLatestIntoScanBox = async () => {
+    if (ms.running) return null;
     const mySeq = ++state.scanSourceSeq;
     const latest = await findLatestAssistantMessage();
     if (mySeq !== state.scanSourceSeq || rt.destroyed || !overlay.isConnected) return null;
@@ -9989,15 +10052,23 @@ function setupAiTab(ctx) {
     }
     const srcEl = overlay.querySelector("#aa-scan-source");
     if (srcEl) srcEl.value = latest.message;
-    state.scanTargetMessageId = latest.messageId;
+    ms.sourceText = latest.message;
+    ms.targetMessageId = latest.messageId;
+    ms.targetChatKey = typeof rt.ensureCurrentChatContext === "function" ? rt.ensureCurrentChatContext() || rt.getCurrentChatKey?.() || null : null;
     syncScanReprocessUi();
     return latest;
   };
-  const updateScanDebugPanel = ({ cleanedLength = 0, truncated = false, preCleanedCount = 0, rawReply = "", skipped = [] } = {}) => {
+  const updateScanDebugPanel = (info) => {
     const det = overlay.querySelector("#aa-scan-debug-details");
     const sum = overlay.querySelector("#aa-scan-debug-summary");
     const body = overlay.querySelector("#aa-scan-debug-body");
     if (!det || !body) return;
+    if (!info) {
+      det.style.display = "none";
+      body.textContent = "";
+      return;
+    }
+    const { cleanedLength = 0, truncated = false, preCleanedCount = 0, rawReply = "", skipped = [] } = info;
     det.style.display = "block";
     if (sum) {
       sum.textContent = `查看本次扫描详情（实发 ${cleanedLength} 字${truncated ? "·已截断" : ""}${preCleanedCount ? `·预清洗${preCleanedCount}处` : ""} / 原始返回 ${String(rawReply || "").length} 字${skipped.length ? ` / 过滤 ${skipped.length} 条` : ""}）`;
@@ -10009,163 +10080,71 @@ function setupAiTab(ctx) {
     body.textContent = `--- AI 原始返回 ---
 ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
   };
+  const syncManualScanUi = ({ syncSource = false, syncResults = false, syncReprocess = false } = {}) => {
+    if (!overlay.isConnected) return;
+    if (syncSource) {
+      const srcEl = overlay.querySelector("#aa-scan-source");
+      if (srcEl) srcEl.value = String(ms.sourceText || "");
+    }
+    applyScanRunningButtons(ms.running);
+    setScanStatus(ms.statusMsg ? ms.statusTone || "muted" : "muted", ms.statusMsg || DEFAULT_SCAN_STATUS_TEXT, {
+      persist: false
+    });
+    if (syncResults) {
+      updateScanDebugPanel(ms.debugInfo);
+      renderScanCandidates();
+    } else if (syncReprocess) {
+      syncScanReprocessUi();
+    }
+  };
+  const hydrateManualScanFromRuntime = () => {
+    syncManualScanUi({ syncSource: true, syncResults: true, syncReprocess: true });
+  };
   const populateCandidatesFromReply = (rawReply, cleanedSourceText, sourceHint = "", meta = {}) => {
     const res = parseAndValidateAiScanCandidates(rawReply, cleanedSourceText, rt.config);
-    updateScanDebugPanel({
+    ms.debugInfo = {
       cleanedLength: meta.cleanedLength ?? String(cleanedSourceText || "").length,
       truncated: Boolean(meta.truncated),
       preCleanedCount: meta.preCleanedCount || 0,
       rawReply,
       skipped: res.skipped || []
-    });
+    };
+    updateScanDebugPanel(ms.debugInfo);
     if (!res.ok) {
-      state.scanCandidates = [];
+      ms.candidates = [];
       renderScanCandidates();
+      renderHeaderAndTabs();
       setScanStatus("err", `解析 AI 扫描结果失败：${res.error}`);
       return;
     }
-    state.scanCandidates = res.candidates.map((c) => ({ ...c, uid: `sc_${++state.scanCandidateSeq}` }));
+    ms.candidates = res.candidates.map((c) => ({ ...c, uid: `sc_${++ms.candidateSeq}` }));
     renderScanCandidates();
+    renderHeaderAndTabs();
     const skipNote = res.skipped.length > 0 ? `，已自动过滤 ${res.skipped.length} 条幻觉/短词/白名单/重复项` : "";
-    if (state.scanCandidates.length === 0) {
+    if (ms.candidates.length === 0) {
       setScanStatus("ok", `${sourceHint}扫描完成：未发现需要新增的漏网古风短语${skipNote}（可展开下方「查看本次扫描详情」核对 AI 原始返回）。`);
     } else {
-      const defaultChecked = state.scanCandidates.filter((c) => c.checked).length;
-      setScanStatus("ok", `${sourceHint}扫描完成：筛选出 ${state.scanCandidates.length} 条候选（默认勾选 ${defaultChecked} 条高置信短语${skipNote}）。`);
+      const defaultChecked = ms.candidates.filter((c) => c.checked).length;
+      setScanStatus("ok", `${sourceHint}扫描完成：筛选出 ${ms.candidates.length} 条候选（默认勾选 ${defaultChecked} 条高置信短语${skipNote}）。`);
     }
   };
   const runAiScan = async ({ fromLatest = false } = {}) => {
-    if (state.scanRunning) return;
-    if (rt.quarantineReviewState && rt.quarantineReviewState.running) {
-      setScanStatus("warn", "待审隔离区「AI 挑选」正在后台进行中，请稍候或先到「自定义」页取消挑选后再扫描。");
-      return;
-    }
+    if (ms.running) return;
     disarmTwoStep("ai-scan-clear-settings");
     state.scannerSettings = views.readScannerDraft();
     saveScannerSettings(state.scannerSettings, configStore);
     views.syncScannerInputs();
-    const myGen = ++state.scanGeneration;
-    if (state.scanAbortController) {
-      try {
-        state.scanAbortController.abort();
-      } catch {
-      }
-    }
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    state.scanAbortController = controller;
-    let timedOut = false;
-    let timeoutHandle = null;
-    setScanRunningState(true, fromLatest ? "正在读取最新 1 楼 AI 正文并准备扫描…" : "正在准备正文并请求 AI 扫描…", "info");
-    try {
-      let rawSource = String(overlay.querySelector("#aa-scan-source")?.value || "");
-      if (fromLatest) {
-        const latest = await loadLatestIntoScanBox();
-        if (myGen !== state.scanGeneration || rt.destroyed || !overlay.isConnected) return;
-        if (!latest) {
-          setScanRunningState(false);
-          return;
-        }
-        rawSource = latest.message;
-      }
-      if (!rawSource.trim()) {
-        setScanRunningState(false, "请先点「一键扫描最新 1 楼 AI 正文」，或在下方粘贴一段正文。", "warn");
-        return;
-      }
-      const prepared = prepareCleanedTextForAiScan(rawSource, rt.config);
-      if (!prepared.text) {
-        setScanRunningState(false, "剥离代码块、思维链与排除块后无可供扫描的正文内容。", "warn");
-        return;
-      }
-      const compiled = compileAiScanMessages(state.promptItems, {
-        text: prepared.text,
-        extraNote: state.scannerSettings.extraNote
-      });
-      if (!compiled.ok) {
-        setScanRunningState(false, `${compiled.error}（请点右上角 🔧 调整提示词条目）`, "warn");
-        return;
-      }
-      const effortHint = state.scannerSettings.reasoningEffort === "low" ? " · 低思考" : state.scannerSettings.reasoningEffort === "medium" ? " · 中思考" : state.scannerSettings.reasoningEffort === "high" ? " · 高思考" : "";
-      const viaHint = state.scannerSettings.mode === "tavern" ? "酒馆当前 API" : `外部接口（${state.scannerSettings.model || "未填模型"}${effortHint}）`;
-      const preCleanNote = prepared.preCleanedCount > 0 ? `（已预清洗已有规则命中 ${prepared.preCleanedCount} 处）` : "";
-      setScanStatus("info", `正在调用 ${viaHint} 扫描 ${prepared.cleanedLength} 字正文${preCleanNote}${prepared.truncated ? "（超长已自动截断）" : ""}，请稍候…`);
-      const messages = compiled.messages;
-      const scanPromise = requestAiArchaicScan({
-        env,
-        settings: state.scannerSettings,
-        messages,
-        signal: controller ? controller.signal : null
-      });
-      const timeoutPromise = new Promise((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-          timedOut = true;
-          if (controller) {
-            try {
-              controller.abort();
-            } catch {
-            }
-          }
-          const err = new Error(`请求超时（超过 ${Math.round(AI_SCAN_TIMEOUT_MS / 1e3)} 秒），已自动中止等待。`);
-          err.name = "TimeoutError";
-          reject(err);
-        }, AI_SCAN_TIMEOUT_MS);
-      });
-      scanPromise.catch(() => {
-      });
-      const res = await Promise.race([scanPromise, timeoutPromise]);
-      if (myGen !== state.scanGeneration || rt.destroyed || !overlay.isConnected) return;
-      setScanRunningState(false);
-      const truncHint = prepared.truncated ? "（仅扫前段）" : "";
-      populateCandidatesFromReply(res.text, prepared.text, `[${viaHint}${truncHint}] `, {
-        cleanedLength: prepared.cleanedLength,
-        truncated: prepared.truncated,
-        preCleanedCount: prepared.preCleanedCount
-      });
-    } catch (e) {
-      if (myGen !== state.scanGeneration || rt.destroyed || !overlay.isConnected) return;
-      setScanRunningState(false);
-      if (timedOut || e && e.name === "TimeoutError") {
-        setScanStatus("err", e && e.message ? e.message : "扫描请求超时，请检查接口状态后重试。");
-      } else if (e && e.name === "AbortError") {
-        setScanStatus("muted", "已取消本次 AI 扫描。");
-      } else {
-        setScanStatus("err", `扫描失败：${e && e.message ? e.message : String(e)}`);
-      }
-    } finally {
-      if (timeoutHandle) {
-        clearTimeout(timeoutHandle);
-        timeoutHandle = null;
-      }
-      if (myGen === state.scanGeneration) {
-        state.scanAbortController = null;
-      }
-    }
-  };
-  rt.activeScanInvalidateOnSwipe = (swipedMessageId) => {
-    const isChatChanged = swipedMessageId === null;
-    if (state.scanRunning && (isChatChanged || state.scanTargetMessageId === null || state.scanTargetMessageId === swipedMessageId)) {
-      state.scanGeneration++;
-      state.scanSourceSeq++;
-      if (state.scanAbortController) {
-        try {
-          state.scanAbortController.abort();
-        } catch {
-        }
-        state.scanAbortController = null;
-      }
-      setScanRunningState(
-        false,
-        isChatChanged ? "检测到已切换聊天对话，已自动取消旧对话扫描。" : "检测到聊天楼层已切换（Swipe），已自动取消旧楼层扫描。",
-        "warn"
-      );
-    }
-    if (isChatChanged || state.scanTargetMessageId === swipedMessageId) {
-      state.scanTargetMessageId = null;
-      syncScanReprocessUi();
-    }
+    const rawSource = String(overlay.querySelector("#aa-scan-source")?.value || "");
+    await rt.startManualScan({
+      fromLatest,
+      sourceText: rawSource,
+      targetMessageId: fromLatest ? null : ms.targetMessageId,
+      settingsOverride: state.scannerSettings,
+      promptItemsOverride: state.promptItems
+    });
   };
   Object.assign(views, {
     setScanStatus,
-    setScanRunningState,
     updateScanApplyBtnCount,
     renderScanSnippetHtml,
     syncScanReprocessUi,
@@ -10173,12 +10152,18 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
     loadLatestIntoScanBox,
     updateScanDebugPanel,
     populateCandidatesFromReply,
+    syncManualScanUi,
+    hydrateManualScanFromRuntime,
     runAiScan
   });
-  overlay.querySelector("#aa-scan-source")?.addEventListener("input", () => {
+  overlay.querySelector("#aa-scan-source")?.addEventListener("input", (ev) => {
+    if (ms.running) return;
     state.scanSourceSeq++;
-    if (state.scanTargetMessageId !== null) {
-      state.scanTargetMessageId = null;
+    const nextVal = String(ev && ev.target ? ev.target.value : overlay.querySelector("#aa-scan-source")?.value || "");
+    ms.sourceText = nextVal;
+    if (ms.targetMessageId !== null) {
+      ms.targetMessageId = null;
+      ms.targetChatKey = null;
       syncScanReprocessUi();
     }
   });
@@ -10186,20 +10171,20 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
     const t = ev.target;
     if (!t) return;
     if (t.id === "aa-scan-reprocess") {
-      state.scanReprocessChecked = Boolean(t.checked);
+      ms.reprocessChecked = Boolean(t.checked);
       return;
     }
     if (t.classList && t.classList.contains("aa-scan-chk")) {
       const idx = Number(t.getAttribute("data-aa-scan-idx"));
-      if (state.scanCandidates[idx]) {
-        state.scanCandidates[idx].checked = Boolean(t.checked);
+      if (ms.candidates[idx]) {
+        ms.candidates[idx].checked = Boolean(t.checked);
         updateScanApplyBtnCount();
       }
       return;
     }
     if (t.classList && t.classList.contains("aa-scan-opt-select")) {
       const idx = Number(t.getAttribute("data-aa-scan-idx"));
-      const item = state.scanCandidates[idx];
+      const item = ms.candidates[idx];
       if (!item || !Array.isArray(item.options)) return;
       const picked = item.options.find((o) => o.id === t.value);
       if (!picked) return;
@@ -10208,9 +10193,9 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       item.replace = picked.replace;
       item.isRegex = Boolean(picked.isRegex);
       item.ruleName = picked.name;
-      const curRaw = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      const curRaw = getEffectiveScanSource();
       const cleaned = curRaw ? prepareTextForAiScan(curRaw, rt.config, Math.max(curRaw.length + 100, AI_SCAN_MAX_CHARS)).text : "";
-      item.occurrences = countRuleMatchesInText(cleaned, item.find, item.isRegex) || 1;
+      item.occurrences = countRuleMatchesInText(cleaned, item.find, item.isRegex);
       const scanBox = overlay.querySelector("#aa-scan-results");
       const prevPane = scanBox && scanBox.querySelector ? scanBox.querySelector(".aa-scroll-pane") : null;
       const prevScrollTop = prevPane && typeof prevPane.scrollTop === "number" ? prevPane.scrollTop : 0;
@@ -10227,13 +10212,13 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
     const t = ev.target;
     if (!t || !t.classList) return;
     const idx = Number(t.getAttribute("data-aa-scan-idx"));
-    const item = state.scanCandidates[idx];
+    const item = ms.candidates[idx];
     if (!item) return;
     if (t.classList.contains("aa-scan-find")) {
       item.find = String(t.value || "").trim();
       item.isRegex = isSlashRegexSyntax(item.find);
       item.ruleName = "";
-      const curRaw = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      const curRaw = getEffectiveScanSource();
       const cleaned = curRaw ? prepareTextForAiScan(curRaw, rt.config, Math.max(curRaw.length + 100, AI_SCAN_MAX_CHARS)).text : "";
       if (!item.isRegex) {
         item.sourceWord = item.find;
@@ -10263,7 +10248,7 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
   });
   const handle_ai_scan_select_all = async (action, btn, ev) => {
     const flag = action === "ai-scan-select-all";
-    state.scanCandidates.forEach((c) => {
+    ms.candidates.forEach((c) => {
       c.checked = flag;
     });
     renderScanCandidates();
@@ -10280,10 +10265,14 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       return;
     },
     "ai-scan-to-quarantine": async (btn, ev) => {
-      const selected = state.scanCandidates.filter((c) => c.checked);
-      const targetBatch = selected.length > 0 ? selected : state.scanCandidates;
+      if (ms.running) {
+        setScanStatus("warn", "后台 AI 扫描正在进行中，请等待本次扫描完成后再操作候选。", { persist: false });
+        return;
+      }
+      const selected = ms.candidates.filter((c) => c.checked);
+      const targetBatch = selected.length > 0 ? selected : ms.candidates;
       if (targetBatch.length === 0) return;
-      const srcText = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      const srcText = getEffectiveScanSource();
       const currentPool = loadPatrolPool(configStore);
       const merged = mergeCandidatesIntoPatrolPool(currentPool, targetBatch, srcText, { onlyChecked: false });
       const savedRes = savePatrolPool(merged.items, configStore);
@@ -10313,22 +10302,14 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       return;
     },
     "ai-scan-cancel": async (btn, ev) => {
-      state.scanGeneration++;
-      if (state.scanAbortController) {
-        try {
-          state.scanAbortController.abort();
-        } catch {
-        }
-        state.scanAbortController = null;
-      }
-      setScanRunningState(false, "已取消当前 AI 扫描。", "muted");
+      rt.cancelManualScan({ statusMsg: "已取消当前 AI 扫描。", statusTone: "muted" });
       return;
     },
     "ai-scan-all-narrow": async (btn, ev) => {
-      const curRaw = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      const curRaw = getEffectiveScanSource();
       const cleaned = curRaw ? prepareTextForAiScan(curRaw, rt.config, Math.max(curRaw.length + 100, AI_SCAN_MAX_CHARS)).text : "";
       const narrowOrder = ["both-lookaround", "lookahead", "lookbehind", "whole-after", "whole-before"];
-      for (const item of state.scanCandidates) {
+      for (const item of ms.candidates) {
         if (!Array.isArray(item.options) || item.options.length === 0) continue;
         let picked = null;
         for (const pref of narrowOrder) {
@@ -10341,7 +10322,7 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
         item.replace = picked.replace;
         item.isRegex = Boolean(picked.isRegex);
         item.ruleName = picked.name;
-        item.occurrences = countRuleMatchesInText(cleaned, item.find, item.isRegex) || 1;
+        item.occurrences = countRuleMatchesInText(cleaned, item.find, item.isRegex);
       }
       renderScanCandidates();
       return;
@@ -10349,14 +10330,24 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
     "ai-scan-select-all": (btn, ev) => handle_ai_scan_select_all("ai-scan-select-all", btn, ev),
     "ai-scan-select-none": (btn, ev) => handle_ai_scan_select_all("ai-scan-select-none", btn, ev),
     "ai-scan-apply": async (btn, ev) => {
-      const selected = state.scanCandidates.filter((c) => c.checked);
+      if (ms.running) {
+        setScanStatus("warn", "后台 AI 扫描正在进行中，请等待本次扫描完成后再入库。", { persist: false });
+        return;
+      }
+      const selected = ms.candidates.filter((c) => c.checked);
       if (selected.length === 0) {
         setScanStatus("warn", "请先勾选至少 1 条候选短语。");
         return;
       }
       const targetScheme = views.resolveActiveScheme();
-      const targetMsgId = typeof state.scanTargetMessageId === "number" && state.scanTargetMessageId >= 0 ? state.scanTargetMessageId : null;
-      const shouldRewash = Boolean(state.scanReprocessChecked && targetMsgId !== null);
+      const curChatKey = typeof rt.ensureCurrentChatContext === "function" ? rt.ensureCurrentChatContext() || rt.getCurrentChatKey?.() || null : null;
+      const targetSameChat = typeof rt.isSameChatKey === "function" ? rt.isSameChatKey(ms.targetChatKey ?? null, curChatKey) : true;
+      if (!targetSameChat && ms.targetMessageId !== null) {
+        ms.targetMessageId = null;
+        ms.targetChatKey = null;
+      }
+      const targetMsgId = typeof ms.targetMessageId === "number" && ms.targetMessageId >= 0 ? ms.targetMessageId : null;
+      const shouldRewash = Boolean(ms.reprocessChecked && targetMsgId !== null);
       let applyRes = null;
       const saveRes = mutateConfig((latest) => {
         applyRes = applyScannedCandidatesToConfig(latest, selected, targetScheme.id);
@@ -10365,7 +10356,7 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       const addedCount = applyRes ? applyRes.added.length : 0;
       const skippedCount = applyRes ? applyRes.skipped.length : 0;
       const addedUidSet = new Set(applyRes && Array.isArray(applyRes.addedUids) ? applyRes.addedUids : []);
-      state.scanCandidates = state.scanCandidates.filter((c) => !addedUidSet.has(c.uid));
+      ms.candidates = ms.candidates.filter((c) => !addedUidSet.has(c.uid));
       renderHeaderAndTabs();
       views.renderCustomList();
       views.renderHistory();
@@ -10407,7 +10398,7 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       return;
     },
     "ai-scan-copy-prompt": async (btn, ev) => {
-      let rawSource = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      let rawSource = getEffectiveScanSource();
       if (!rawSource.trim()) {
         const latest = await loadLatestIntoScanBox();
         if (!latest) return;
@@ -10435,8 +10426,12 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
       return;
     },
     "ai-scan-parse-manual": async (btn, ev) => {
+      if (ms.running) {
+        setScanStatus("warn", "后台 AI 扫描正在进行中，请等待本次扫描完成后再解析手动 JSON。", { persist: false });
+        return;
+      }
       const rawJson = String(overlay.querySelector("#aa-scan-manual-json")?.value || "").trim();
-      const rawSource = String(overlay.querySelector("#aa-scan-source")?.value || "");
+      const rawSource = getEffectiveScanSource();
       if (!rawSource.trim()) {
         setScanStatus("warn", "请先载入或粘贴对应正文，再解析外部 AI 返回的 JSON（用于反查防幻觉）。");
         return;
@@ -10450,6 +10445,7 @@ ${String(rawReply || "（空）").slice(0, 2e3)}${skipLines}`;
         setScanStatus("warn", "剥离保护区后无可供反查的正文内容。");
         return;
       }
+      ms.sourceText = rawSource;
       populateCandidatesFromReply(rawJson, cleanedForCheck, "[手动粘贴 JSON] ");
       if (state.activeTab === "settings") {
         state.activeTab = "ai";
@@ -11786,6 +11782,9 @@ ${m.content}`);
         bgPatrolState.chatEpoch++;
         clearBgPatrol({ abortOnly: true });
         rt.cancelQuarantineReview({ silent: true });
+        if (typeof rt.cancelManualScan === "function") {
+          rt.cancelManualScan({ silent: true, clearResults: true });
+        }
         const res = mutateConfig(() => DEFAULT_CONFIG);
         clearPatrolPool(configStore);
         state.editingQuarantineId = null;
@@ -11830,8 +11829,8 @@ function openTavernPanel(rt, initialTab = "general") {
     closePanel
   } = rt;
   const doc = getUiDocument();
-  if (!doc) return;
-  closePanel();
+  if (!doc) return false;
+  closePanel({ reopening: true });
   syncConfigFromStorage();
   const state = {
     activeTab: initialTab,
@@ -11861,14 +11860,7 @@ function openTavernPanel(rt, initialTab = "general") {
     modelFilterKeyword: "",
     modelsFetchAbort: null,
     expandedAiGroups: /* @__PURE__ */ new Set(),
-    scanGeneration: 0,
     scanSourceSeq: 0,
-    scanAbortController: null,
-    scanRunning: false,
-    scanTargetMessageId: null,
-    scanCandidates: [],
-    scanReprocessChecked: true,
-    scanCandidateSeq: 0,
     pendingPatrolConfirm: false,
     mistakeInputTimer: null,
     expandedLogMessageId: null,
@@ -11990,6 +11982,28 @@ function openTavernPanel(rt, initialTab = "general") {
       patrolCntEl.textContent = patrolCnt > 0 ? `+${patrolCnt}` : "";
       patrolCntEl.title = rt.quarantineReviewState && rt.quarantineReviewState.running ? "AI 挑选正在后台进行中" : "";
     }
+    const scanCntEl = overlay.querySelector("#aa-tab-scan-cnt");
+    if (scanCntEl) {
+      const ms = rt.manualScanState;
+      const isScanRunning = Boolean(ms && ms.running);
+      const scanCandCnt = ms && Array.isArray(ms.candidates) ? ms.candidates.length : 0;
+      if (isScanRunning) {
+        scanCntEl.style.display = "inline-flex";
+        scanCntEl.textContent = "扫描中";
+        scanCntEl.classList.add("running");
+        scanCntEl.title = "AI 手动扫描正在后台进行中";
+      } else if (scanCandCnt > 0) {
+        scanCntEl.style.display = "inline-flex";
+        scanCntEl.textContent = String(scanCandCnt);
+        scanCntEl.classList.remove("running");
+        scanCntEl.title = `有 ${scanCandCnt} 条已扫描候选待处理`;
+      } else {
+        scanCntEl.style.display = "none";
+        scanCntEl.textContent = "";
+        scanCntEl.classList.remove("running");
+        scanCntEl.title = "";
+      }
+    }
     const settingsBtn = overlay.querySelector("#aa-btn-settings");
     if (settingsBtn) {
       settingsBtn.classList.toggle("active", state.activeTab === "settings");
@@ -12056,6 +12070,13 @@ function openTavernPanel(rt, initialTab = "general") {
     setupAiTab(ctx),
     setupSettingsTab(ctx)
   ];
+  rt.activePanelSyncHistory = () => {
+    if (!overlay.isConnected) return;
+    views.renderHistory();
+    if (typeof views.renderMistakeRecentHits === "function") {
+      views.renderMistakeRecentHits();
+    }
+  };
   rt.activePanelSyncScanner = () => {
     const activeEl = doc.activeElement;
     const isEditingScanner = Boolean(
@@ -12081,9 +12102,19 @@ function openTavernPanel(rt, initialTab = "general") {
       flashSaved();
     }
   };
+  rt.activePanelSyncManualScan = (opts = null) => {
+    if (!overlay.isConnected) return;
+    renderHeaderAndTabs();
+    if (typeof views.syncManualScanUi === "function") {
+      views.syncManualScanUi(opts || {});
+    }
+  };
   views.syncGeneralInputs();
   views.syncScannerInputs();
   views.renderPromptItems();
+  if (typeof views.hydrateManualScanFromRuntime === "function") {
+    views.hydrateManualScanFromRuntime();
+  }
   renderAll();
   let panelSyncingFromStorage = false;
   rt.activePanelSyncUi = () => {
@@ -12114,11 +12145,7 @@ function openTavernPanel(rt, initialTab = "general") {
   }
   views.runUpdateCheck(false);
   const closePanelByUser = () => {
-    const keepBgReview = Boolean(rt.quarantineReviewState && rt.quarantineReviewState.running);
     closePanel();
-    if (keepBgReview && typeof rt.notify === "function") {
-      rt.notify("info", "AI 挑选已转入后台继续运行，完成后会自动保存并通知");
-    }
   };
   overlay.addEventListener("click", async (ev) => {
     if (ev.target === overlay) {
@@ -12212,18 +12239,11 @@ function openTavernPanel(rt, initialTab = "general") {
   }
   rt.panelCleanup = () => {
     rt.activePanelSyncUi = null;
+    rt.activePanelSyncHistory = null;
     rt.activePanelSyncScanner = null;
     rt.activePanelSyncPatrol = null;
-    rt.activeScanInvalidateOnSwipe = null;
-    state.scanGeneration++;
+    rt.activePanelSyncManualScan = null;
     state.scanSourceSeq++;
-    if (state.scanAbortController) {
-      try {
-        state.scanAbortController.abort();
-      } catch {
-      }
-      state.scanAbortController = null;
-    }
     if (state.modelsFetchAbort) {
       try {
         state.modelsFetchAbort.abort();
@@ -12253,6 +12273,749 @@ function openTavernPanel(rt, initialTab = "general") {
       }
     }
   };
+  return true;
+}
+
+// tavern-helper/src/ui/capsule.js
+var DEFAULT_TOP = 56;
+var DEFAULT_LEFT = 16;
+var VIEWPORT_MARGIN = 8;
+var DRAG_THRESHOLD_PX = 5;
+var FADE_OUT_MS = 220;
+var CAPSULE_CSS = `
+#${CAPSULE_ID} {
+  position: fixed !important;
+  z-index: 2147482900 !important;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 9px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #edf2f7;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.25;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+}
+#${CAPSULE_ID}.is-visible {
+  display: inline-flex;
+  opacity: 1;
+  transform: scale(1);
+}
+#${CAPSULE_ID}.is-fading {
+  display: inline-flex;
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+}
+#${CAPSULE_ID}.is-dragging {
+  cursor: grabbing;
+  transition: none !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(91, 140, 255, 0.32);
+}
+#${CAPSULE_ID}.is-done {
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(52, 211, 153, 0.16);
+}
+#${CAPSULE_ID}.is-error {
+  border-color: rgba(248, 113, 113, 0.52);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(248, 113, 113, 0.18);
+}
+#${CAPSULE_ID} .aa-cap-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+#${CAPSULE_ID} .aa-cap-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(91, 140, 255, 0.28);
+  border-top-color: #60a5fa;
+  border-right-color: #818cf8;
+  animation: aaCapsuleSpin 0.8s linear infinite;
+  box-sizing: border-box;
+}
+@keyframes aaCapsuleSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#${CAPSULE_ID} .aa-cap-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: rgba(52, 211, 153, 0.2);
+  color: #34d399;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: aaCapsulePop 0.2s ease-out;
+}
+#${CAPSULE_ID} .aa-cap-err {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: rgba(248, 113, 113, 0.2);
+  color: #f87171;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: aaCapsulePop 0.2s ease-out;
+}
+@keyframes aaCapsulePop {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+#${CAPSULE_ID} .aa-cap-text {
+  font-weight: 600;
+  color: #eef2f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+#${CAPSULE_ID} .aa-cap-extra {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(91, 140, 255, 0.2);
+  color: #bfdbfe;
+  border: 1px solid rgba(91, 140, 255, 0.32);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#${CAPSULE_ID} .aa-cap-cancel {
+  appearance: none;
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+#${CAPSULE_ID} .aa-cap-cancel:hover {
+  background: rgba(248, 113, 113, 0.28);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fff;
+}
+#${CAPSULE_ID} .aa-cap-dismiss {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  border-radius: 999px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+#${CAPSULE_ID} .aa-cap-dismiss:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+`;
+var CHECK_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+var ERROR_SVG = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+function readSavedPosition(storage) {
+  if (!storage || typeof storage.getItem !== "function") return null;
+  try {
+    const raw = storage.getItem(CAPSULE_POS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && Number.isFinite(Number(parsed.left)) && Number.isFinite(Number(parsed.top))) {
+      return {
+        left: Math.round(Number(parsed.left)),
+        top: Math.round(Number(parsed.top))
+      };
+    }
+  } catch {
+  }
+  return null;
+}
+function writeSavedPosition(storage, pos) {
+  if (!storage || typeof storage.setItem !== "function" || !pos) return;
+  try {
+    storage.setItem(
+      CAPSULE_POS_KEY,
+      JSON.stringify({ left: Math.round(pos.left), top: Math.round(pos.top) })
+    );
+  } catch {
+  }
+}
+function createFloatingCapsule({
+  storage = null,
+  isEnabled = () => true,
+  getActiveTasks = () => [],
+  onCancelTask = () => {
+  },
+  onOpenTab = () => {
+  },
+  doneDurationMs = CAPSULE_DONE_DURATION_MS,
+  errorDurationMs = CAPSULE_ERROR_DURATION_MS,
+  fadeOutMs = FADE_OUT_MS
+} = {}) {
+  let rootEl = null;
+  let styleEl = null;
+  let mountedDoc = null;
+  let mountedWin = null;
+  let panelOpen = false;
+  let destroyed = false;
+  let transient = null;
+  let hideTimer = null;
+  let fadeTimer = null;
+  let savedPos = readSavedPosition(storage);
+  let currentPos = null;
+  let currentDisplayedTaskType = null;
+  let currentDisplayedTab = "ai";
+  let dragState = null;
+  let lastDragEndAt = 0;
+  let lastPointerDownAt = 0;
+  let listenedWin = null;
+  const clearTimers = () => {
+    if (hideTimer !== null) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    if (fadeTimer !== null) {
+      clearTimeout(fadeTimer);
+      fadeTimer = null;
+    }
+  };
+  const getViewportMetrics = () => {
+    const win = mountedWin || mountedDoc && mountedDoc.defaultView || (typeof window !== "undefined" ? window : null);
+    if (!win) return { width: 1280, height: 720, offsetLeft: 0, offsetTop: 0 };
+    const vv = win.visualViewport;
+    const width = Number(vv ? vv.width : win.innerWidth) || 1280;
+    const height = Number(vv ? vv.height : win.innerHeight) || 720;
+    const offsetLeft = Number(vv ? vv.offsetLeft : 0) || 0;
+    const offsetTop = Number(vv ? vv.offsetTop : 0) || 0;
+    return { width, height, offsetLeft, offsetTop };
+  };
+  const getCapsuleSize = () => {
+    if (rootEl && typeof rootEl.getBoundingClientRect === "function") {
+      const rect = rootEl.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        return { width: rect.width, height: rect.height };
+      }
+    }
+    const w = rootEl && Number(rootEl.offsetWidth) > 0 ? Number(rootEl.offsetWidth) : 180;
+    const h = rootEl && Number(rootEl.offsetHeight) > 0 ? Number(rootEl.offsetHeight) : 34;
+    return { width: w, height: h };
+  };
+  const clampPosition = (left, top) => {
+    const vp = getViewportMetrics();
+    const sz = getCapsuleSize();
+    const minLeft = vp.offsetLeft + VIEWPORT_MARGIN;
+    const minTop = vp.offsetTop + VIEWPORT_MARGIN;
+    const maxLeft = Math.max(minLeft, vp.offsetLeft + vp.width - sz.width - VIEWPORT_MARGIN);
+    const maxTop = Math.max(minTop, vp.offsetTop + vp.height - sz.height - VIEWPORT_MARGIN);
+    return {
+      left: Math.round(Math.min(Math.max(left, minLeft), maxLeft)),
+      top: Math.round(Math.min(Math.max(top, minTop), maxTop))
+    };
+  };
+  const applyPositionToDom = (pos) => {
+    if (!rootEl || !pos) return;
+    currentPos = pos;
+    if (rootEl.style) {
+      if (typeof rootEl.style.setProperty === "function") {
+        rootEl.style.setProperty("left", `${pos.left}px`, "important");
+        rootEl.style.setProperty("top", `${pos.top}px`, "important");
+        rootEl.style.setProperty("right", "auto", "important");
+        rootEl.style.setProperty("bottom", "auto", "important");
+      } else {
+        rootEl.style.left = `${pos.left}px`;
+        rootEl.style.top = `${pos.top}px`;
+      }
+    }
+  };
+  const resolveAndApplyPosition = () => {
+    const base = savedPos || { left: DEFAULT_LEFT, top: DEFAULT_TOP };
+    const clamped = clampPosition(base.left, base.top);
+    applyPositionToDom(clamped);
+  };
+  const detachDragListeners = () => {
+    if (!mountedWin) return;
+    try {
+      mountedWin.removeEventListener("pointermove", onDragMove);
+      mountedWin.removeEventListener("pointerup", onDragEnd);
+      mountedWin.removeEventListener("pointercancel", onDragEnd);
+      mountedWin.removeEventListener("mousemove", onDragMove);
+      mountedWin.removeEventListener("mouseup", onDragEnd);
+      mountedWin.removeEventListener("touchmove", onDragMove);
+      mountedWin.removeEventListener("touchend", onDragEnd);
+      mountedWin.removeEventListener("touchcancel", onDragEnd);
+    } catch {
+    }
+  };
+  const abortDrag = () => {
+    const active = dragState;
+    dragState = null;
+    detachDragListeners();
+    if (rootEl) {
+      rootEl.classList.remove("is-dragging");
+      if (active && active.pointerId !== void 0 && typeof rootEl.releasePointerCapture === "function") {
+        try {
+          rootEl.releasePointerCapture(active.pointerId);
+        } catch {
+        }
+      }
+    }
+  };
+  const hideImmediately = () => {
+    clearTimers();
+    abortDrag();
+    transient = null;
+    lastDragEndAt = 0;
+    if (!rootEl) return;
+    rootEl.classList.remove("is-visible", "is-fading", "is-done", "is-error", "is-dragging");
+    if (rootEl.style) rootEl.style.display = "none";
+  };
+  const startFadeOutAndHide = () => {
+    if (!rootEl || destroyed) return;
+    if (dragState) {
+      dragState.pendingFadeOut = true;
+      return;
+    }
+    clearTimers();
+    rootEl.classList.remove("is-visible", "is-dragging");
+    rootEl.classList.add("is-fading");
+    fadeTimer = setTimeout(() => {
+      fadeTimer = null;
+      transient = null;
+      if (!rootEl || destroyed) return;
+      rootEl.classList.remove("is-fading", "is-done", "is-error");
+      if (rootEl.style) rootEl.style.display = "none";
+    }, Math.max(0, Number(fadeOutMs) || 0));
+  };
+  const getPointerCoords = (ev) => {
+    if (!ev) return null;
+    if (ev.touches && ev.touches.length > 0) {
+      return { x: Number(ev.touches[0].clientX) || 0, y: Number(ev.touches[0].clientY) || 0 };
+    }
+    if (Number.isFinite(Number(ev.clientX)) && Number.isFinite(Number(ev.clientY))) {
+      return { x: Number(ev.clientX), y: Number(ev.clientY) };
+    }
+    return null;
+  };
+  const onDragMove = (ev) => {
+    if (!dragState || !rootEl || destroyed) return;
+    if (dragState.pointerId !== void 0 && ev.pointerId !== void 0 && ev.pointerId !== dragState.pointerId) {
+      return;
+    }
+    const pt = getPointerCoords(ev);
+    if (!pt) return;
+    const dx = pt.x - dragState.startX;
+    const dy = pt.y - dragState.startY;
+    if (!dragState.moved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      dragState.moved = true;
+      rootEl.classList.add("is-dragging");
+    }
+    if (typeof ev.preventDefault === "function") ev.preventDefault();
+    const clamped = clampPosition(dragState.originLeft + dx, dragState.originTop + dy);
+    applyPositionToDom(clamped);
+  };
+  const onDragEnd = (ev) => {
+    if (!dragState) return;
+    if (dragState.pointerId !== void 0 && ev && ev.pointerId !== void 0 && ev.pointerId !== dragState.pointerId) {
+      return;
+    }
+    const wasMoved = dragState.moved;
+    const pointerId = dragState.pointerId;
+    const shouldFadeOut = Boolean(dragState.pendingFadeOut);
+    dragState = null;
+    detachDragListeners();
+    if (rootEl) {
+      rootEl.classList.remove("is-dragging");
+      if (pointerId !== void 0 && typeof rootEl.releasePointerCapture === "function") {
+        try {
+          rootEl.releasePointerCapture(pointerId);
+        } catch {
+        }
+      }
+    }
+    if (wasMoved && currentPos) {
+      savedPos = { left: currentPos.left, top: currentPos.top };
+      writeSavedPosition(storage, savedPos);
+      lastDragEndAt = Date.now();
+    }
+    if (shouldFadeOut && !destroyed && (getActiveTasks() || []).length === 0) {
+      startFadeOutAndHide();
+    }
+  };
+  const onViewportResize = () => {
+    if (destroyed || dragState || !rootEl || !rootEl.isConnected) return;
+    if (rootEl.classList.contains("is-visible") || rootEl.classList.contains("is-fading")) {
+      resolveAndApplyPosition();
+    }
+  };
+  const detachWinListeners = () => {
+    if (!listenedWin) return;
+    const prev = listenedWin;
+    listenedWin = null;
+    try {
+      prev.removeEventListener("resize", onViewportResize);
+      if (prev.visualViewport) {
+        prev.visualViewport.removeEventListener("resize", onViewportResize);
+        prev.visualViewport.removeEventListener("scroll", onViewportResize);
+      }
+    } catch {
+    }
+  };
+  const attachWinListeners = (win) => {
+    if (!win || listenedWin === win) return;
+    detachWinListeners();
+    listenedWin = win;
+    try {
+      win.addEventListener("resize", onViewportResize);
+      if (win.visualViewport) {
+        win.visualViewport.addEventListener("resize", onViewportResize);
+        win.visualViewport.addEventListener("scroll", onViewportResize);
+      }
+    } catch {
+    }
+  };
+  const ensureMounted = () => {
+    if (destroyed) return false;
+    const doc = getUiDocument();
+    if (!doc) return false;
+    if (rootEl && rootEl.isConnected && mountedDoc === doc) return true;
+    abortDrag();
+    detachWinListeners();
+    if (rootEl && typeof rootEl.remove === "function") {
+      try {
+        rootEl.remove();
+      } catch {
+      }
+    }
+    if (styleEl && typeof styleEl.remove === "function") {
+      try {
+        styleEl.remove();
+      } catch {
+      }
+    }
+    rootEl = null;
+    styleEl = null;
+    try {
+      const stale = typeof doc.getElementById === "function" ? doc.getElementById(CAPSULE_ID) : null;
+      if (stale && typeof stale.remove === "function") stale.remove();
+      const staleStyle = typeof doc.getElementById === "function" ? doc.getElementById(`${CAPSULE_ID}-style`) : null;
+      if (staleStyle && typeof staleStyle.remove === "function") staleStyle.remove();
+    } catch {
+    }
+    const mountRoot = doc.documentElement || doc.body;
+    if (!mountRoot || typeof doc.createElement !== "function") return false;
+    const st = doc.createElement("style");
+    st.id = `${CAPSULE_ID}-style`;
+    st.textContent = CAPSULE_CSS;
+    const el = doc.createElement("div");
+    el.id = CAPSULE_ID;
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.setAttribute("title", "拖动可调整位置；点击打开对应面板");
+    el.innerHTML = '<span class="aa-cap-icon" data-aa-capsule-icon></span><span class="aa-cap-text" data-aa-capsule-text></span><span class="aa-cap-extra" data-aa-capsule-extra style="display:none;"></span><button type="button" class="aa-cap-cancel" data-aa-capsule-cancel title="取消当前任务">取消</button><button type="button" class="aa-cap-dismiss" data-aa-capsule-dismiss style="display:none;" title="关闭提示">×</button>';
+    const startDrag = (ev) => {
+      if (destroyed || !rootEl || dragState) return;
+      const now = Date.now();
+      if (ev.type === "pointerdown") {
+        lastPointerDownAt = now;
+      } else if ((ev.type === "mousedown" || ev.type === "touchstart") && now - lastPointerDownAt < 400) {
+        return;
+      }
+      if (ev.button !== void 0 && ev.button !== 0 && ev.type !== "touchstart") return;
+      const target = ev.target;
+      if (target && typeof target.closest === "function" && (target.closest("[data-aa-capsule-cancel]") || target.closest("[data-aa-capsule-dismiss]"))) {
+        return;
+      }
+      const pt = getPointerCoords(ev);
+      if (!pt) return;
+      const origin = currentPos || clampPosition((savedPos || {}).left ?? DEFAULT_LEFT, (savedPos || {}).top ?? DEFAULT_TOP);
+      dragState = {
+        pointerId: ev.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        originLeft: origin.left,
+        originTop: origin.top,
+        moved: false,
+        pendingFadeOut: false
+      };
+      if (ev.pointerId !== void 0 && typeof rootEl.setPointerCapture === "function") {
+        try {
+          rootEl.setPointerCapture(ev.pointerId);
+        } catch {
+        }
+      }
+      if (mountedWin) {
+        if (ev.type === "pointerdown") {
+          mountedWin.addEventListener("pointermove", onDragMove);
+          mountedWin.addEventListener("pointerup", onDragEnd);
+          mountedWin.addEventListener("pointercancel", onDragEnd);
+        } else if (ev.type === "mousedown") {
+          mountedWin.addEventListener("mousemove", onDragMove);
+          mountedWin.addEventListener("mouseup", onDragEnd);
+        } else if (ev.type === "touchstart") {
+          mountedWin.addEventListener("touchmove", onDragMove, { passive: false });
+          mountedWin.addEventListener("touchend", onDragEnd);
+          mountedWin.addEventListener("touchcancel", onDragEnd);
+        }
+      }
+    };
+    const uiWin = doc.defaultView || (typeof window !== "undefined" ? window : null);
+    el.addEventListener("pointerdown", startDrag);
+    el.addEventListener("mousedown", startDrag);
+    el.addEventListener("touchstart", startDrag, { passive: false });
+    el.addEventListener("click", (ev) => {
+      if (destroyed) return;
+      const target = ev.target;
+      const cancelBtn = target && typeof target.closest === "function" ? target.closest("[data-aa-capsule-cancel]") : null;
+      if (cancelBtn) {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        if (currentDisplayedTaskType) {
+          onCancelTask(currentDisplayedTaskType);
+        }
+        return;
+      }
+      const dismissBtn = target && typeof target.closest === "function" ? target.closest("[data-aa-capsule-dismiss]") : null;
+      if (dismissBtn) {
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        transient = null;
+        startFadeOutAndHide();
+        return;
+      }
+      if (lastDragEndAt > 0 && Date.now() - lastDragEndAt < 350) {
+        lastDragEndAt = 0;
+        return;
+      }
+      lastDragEndAt = 0;
+      onOpenTab(currentDisplayedTab || "ai");
+    });
+    mountRoot.appendChild(st);
+    mountRoot.appendChild(el);
+    styleEl = st;
+    rootEl = el;
+    mountedDoc = doc;
+    mountedWin = uiWin;
+    attachWinListeners(mountedWin);
+    return true;
+  };
+  const renderDomState = ({ mode, text, extraText = "", showCancel = false, showDismiss = false, taskType = null, tab = "ai" }) => {
+    if (!ensureMounted()) return;
+    currentDisplayedTaskType = taskType;
+    currentDisplayedTab = tab;
+    const iconEl = rootEl.querySelector ? rootEl.querySelector("[data-aa-capsule-icon]") : null;
+    const textEl = rootEl.querySelector ? rootEl.querySelector("[data-aa-capsule-text]") : null;
+    const extraEl = rootEl.querySelector ? rootEl.querySelector("[data-aa-capsule-extra]") : null;
+    const cancelEl = rootEl.querySelector ? rootEl.querySelector("[data-aa-capsule-cancel]") : null;
+    const dismissEl = rootEl.querySelector ? rootEl.querySelector("[data-aa-capsule-dismiss]") : null;
+    if (iconEl) {
+      if (mode === "running") {
+        iconEl.innerHTML = '<span class="aa-cap-spinner"></span>';
+      } else if (mode === "done") {
+        iconEl.innerHTML = `<span class="aa-cap-check">${CHECK_SVG}</span>`;
+      } else if (mode === "error") {
+        iconEl.innerHTML = `<span class="aa-cap-err">${ERROR_SVG}</span>`;
+      }
+    }
+    if (textEl) textEl.textContent = text;
+    if (extraEl) {
+      if (extraText) {
+        extraEl.textContent = extraText;
+        if (extraEl.style) extraEl.style.display = "inline-flex";
+      } else {
+        extraEl.textContent = "";
+        if (extraEl.style) extraEl.style.display = "none";
+      }
+    }
+    if (cancelEl && cancelEl.style) {
+      cancelEl.style.display = showCancel ? "" : "none";
+    }
+    if (dismissEl && dismissEl.style) {
+      dismissEl.style.display = showDismiss ? "inline-flex" : "none";
+    }
+    rootEl.classList.remove("is-fading", "is-done", "is-error");
+    if (mode === "done") rootEl.classList.add("is-done");
+    if (mode === "error") rootEl.classList.add("is-error");
+    if (rootEl.style) rootEl.style.display = "inline-flex";
+    if (dragState && currentPos) {
+      applyPositionToDom(clampPosition(currentPos.left, currentPos.top));
+    } else {
+      resolveAndApplyPosition();
+    }
+    rootEl.classList.add("is-visible");
+  };
+  const sync = () => {
+    if (destroyed) return;
+    if (!isEnabled()) {
+      hideImmediately();
+      return;
+    }
+    if (panelOpen) {
+      hideImmediately();
+      return;
+    }
+    const active = getActiveTasks() || [];
+    if (active.length > 0) {
+      clearTimers();
+      transient = null;
+      const primary = active[0];
+      const extraText = active.length > 1 ? `+${active.length - 1}` : "";
+      renderDomState({
+        mode: "running",
+        text: primary.runningLabel || "杀古风进行中…",
+        extraText,
+        showCancel: true,
+        showDismiss: false,
+        taskType: primary.type,
+        tab: primary.tab || "ai"
+      });
+      return;
+    }
+    if (transient) {
+      renderDomState({
+        mode: transient.status,
+        text: transient.label,
+        extraText: "",
+        showCancel: false,
+        showDismiss: true,
+        taskType: null,
+        tab: transient.tab || "ai"
+      });
+      return;
+    }
+    hideImmediately();
+  };
+  const notifyTaskFinished = ({ taskType, outcome, label = "", tab = "ai", sticky = false } = {}) => {
+    if (destroyed) return;
+    if (!isEnabled()) {
+      hideImmediately();
+      return;
+    }
+    const active = getActiveTasks() || [];
+    if (active.length > 0) {
+      sync();
+      return;
+    }
+    if (panelOpen) {
+      hideImmediately();
+      return;
+    }
+    if (outcome === "cancelled" || outcome === "silent-end") {
+      transient = null;
+      if (rootEl && rootEl.classList.contains("is-visible")) {
+        startFadeOutAndHide();
+      } else {
+        hideImmediately();
+      }
+      return;
+    }
+    if (outcome === "done") {
+      clearTimers();
+      const isSticky = Boolean(sticky);
+      transient = { status: "done", taskType, label: label || "已完成", tab, sticky: isSticky };
+      sync();
+      if (!isSticky) {
+        hideTimer = setTimeout(() => {
+          hideTimer = null;
+          startFadeOutAndHide();
+        }, Math.max(0, Number(doneDurationMs) || 0));
+      }
+      return;
+    }
+    if (outcome === "error") {
+      clearTimers();
+      const isSticky = Boolean(sticky);
+      transient = { status: "error", taskType, label: label || "运行失败", tab, sticky: isSticky };
+      sync();
+      if (!isSticky) {
+        hideTimer = setTimeout(() => {
+          hideTimer = null;
+          startFadeOutAndHide();
+        }, Math.max(0, Number(errorDurationMs) || 0));
+      }
+    }
+  };
+  const setPanelOpen = (open) => {
+    panelOpen = Boolean(open);
+    if (panelOpen) {
+      hideImmediately();
+    } else {
+      sync();
+    }
+  };
+  const getState = () => ({
+    enabled: Boolean(isEnabled()),
+    panelOpen,
+    visible: Boolean(rootEl && rootEl.classList.contains("is-visible")),
+    fading: Boolean(rootEl && rootEl.classList.contains("is-fading")),
+    sticky: Boolean(transient && transient.sticky),
+    mode: !rootEl || !rootEl.classList.contains("is-visible") && !rootEl.classList.contains("is-fading") ? "idle" : rootEl.classList.contains("is-done") ? "done" : rootEl.classList.contains("is-error") ? "error" : "running",
+    taskType: currentDisplayedTaskType,
+    position: currentPos ? { ...currentPos } : null,
+    savedPosition: savedPos ? { ...savedPos } : null
+  });
+  const destroy = () => {
+    if (destroyed) return;
+    destroyed = true;
+    clearTimers();
+    abortDrag();
+    detachWinListeners();
+    if (rootEl && typeof rootEl.remove === "function") {
+      try {
+        rootEl.remove();
+      } catch {
+      }
+    }
+    if (styleEl && typeof styleEl.remove === "function") {
+      try {
+        styleEl.remove();
+      } catch {
+      }
+    }
+    rootEl = null;
+    styleEl = null;
+    mountedDoc = null;
+    mountedWin = null;
+  };
+  return {
+    sync,
+    notifyTaskFinished,
+    setPanelOpen,
+    getState,
+    destroy
+  };
 }
 
 // tavern-helper/src/runtime.js
@@ -12279,10 +13042,12 @@ function initTavernHelper(customEnv = null) {
     try {
       const staleDoc = getUiDocument();
       if (staleDoc && typeof staleDoc.querySelectorAll === "function") {
-        staleDoc.querySelectorAll(`#${PANEL_ID}`).forEach((el) => el.remove());
+        staleDoc.querySelectorAll(`#${PANEL_ID}, #${CAPSULE_ID}, #${CAPSULE_ID}-style`).forEach((el) => el.remove());
       } else if (staleDoc && typeof staleDoc.getElementById === "function") {
-        const stalePanel = staleDoc.getElementById(PANEL_ID);
-        if (stalePanel) stalePanel.remove();
+        for (const id of [PANEL_ID, CAPSULE_ID, `${CAPSULE_ID}-style`]) {
+          const staleEl = staleDoc.getElementById(id);
+          if (staleEl) staleEl.remove();
+        }
       }
     } catch {
     }
@@ -12293,14 +13058,16 @@ function initTavernHelper(customEnv = null) {
   let lastConfigRaw = initLoaded.raw;
   let configLoadCorrupted = !initLoaded.ok && initLoaded.reason === "parse-error";
   let activePanelSyncUi = null;
+  let activePanelSyncHistory = null;
   let activePanelSyncScanner = null;
   let activePanelSyncPatrol = null;
-  let activeScanInvalidateOnSwipe = null;
+  let activePanelSyncManualScan = null;
   let dismissedScannerPromptRev = 0;
   const bgPatrolState = {
     chatEpoch: 0,
     timerId: null,
     inFlight: false,
+    capsuleActive: false,
     abortCtrl: null
   };
   const quarantineReviewState = {
@@ -12311,6 +13078,24 @@ function initTavernHelper(customEnv = null) {
     statusTone: "",
     targetCount: 0
   };
+  const manualScanState = {
+    running: false,
+    capsuleActive: false,
+    gen: 0,
+    abortCtrl: null,
+    sourceText: "",
+    targetMessageId: null,
+    targetChatKey: null,
+    reprocessChecked: true,
+    candidates: [],
+    candidateSeq: 0,
+    statusMsg: "",
+    statusTone: "",
+    debugInfo: null,
+    sourceHint: "",
+    targetInvalidatedNote: ""
+  };
+  let floatingCapsule = null;
   const notifyPanelQuarantineSync = (opts = null) => {
     if (typeof activePanelSyncPatrol === "function") {
       try {
@@ -12319,9 +13104,21 @@ function initTavernHelper(customEnv = null) {
       }
     }
   };
+  const notifyPanelManualScanSync = (opts = null) => {
+    if (typeof activePanelSyncManualScan === "function") {
+      try {
+        activePanelSyncManualScan(opts);
+      } catch {
+      }
+    }
+  };
   const setQuarantineStatus = (msg = "", tone = "") => {
     quarantineReviewState.statusMsg = String(msg || "");
     quarantineReviewState.statusTone = tone || "";
+  };
+  const setManualScanStatus = (msg = "", tone = "") => {
+    manualScanState.statusMsg = String(msg || "");
+    manualScanState.statusTone = tone || "";
   };
   const cancelQuarantineReview = ({
     silent = false,
@@ -12345,9 +13142,72 @@ function initTavernHelper(customEnv = null) {
       setQuarantineStatus(statusMsg, statusTone);
       notifyPanelQuarantineSync();
     }
+    if (wasRunning && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: "quarantine-review",
+        outcome: silent ? "silent-end" : "cancelled",
+        tab: "custom"
+      });
+    }
     return wasRunning;
   };
-  const clearBgPatrol = ({ abortOnly = false } = {}) => {
+  const cancelManualScan = ({
+    silent = false,
+    clearResults = false,
+    statusMsg = "已取消当前 AI 扫描。",
+    statusTone = "muted"
+  } = {}) => {
+    const wasRunning = Boolean(manualScanState.running);
+    const wasCapsuleActive = Boolean(manualScanState.capsuleActive);
+    manualScanState.gen++;
+    manualScanState.running = false;
+    manualScanState.capsuleActive = false;
+    manualScanState.targetInvalidatedNote = "";
+    if (manualScanState.abortCtrl) {
+      try {
+        manualScanState.abortCtrl.abort();
+      } catch {
+      }
+      manualScanState.abortCtrl = null;
+    }
+    if (clearResults) {
+      manualScanState.sourceText = "";
+      manualScanState.targetMessageId = null;
+      manualScanState.targetChatKey = null;
+      manualScanState.candidates = [];
+      manualScanState.debugInfo = null;
+      manualScanState.sourceHint = "";
+      setManualScanStatus("", "");
+    } else if (silent) {
+      if (wasRunning) setManualScanStatus("", "");
+    } else if (wasRunning) {
+      setManualScanStatus(statusMsg, statusTone);
+    }
+    if (!silent || clearResults) {
+      notifyPanelManualScanSync({ syncSource: clearResults, syncResults: clearResults });
+    }
+    if ((wasRunning || wasCapsuleActive) && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: "manual-scan",
+        outcome: silent || !wasCapsuleActive ? "silent-end" : "cancelled",
+        tab: "ai"
+      });
+    }
+    return wasRunning;
+  };
+  const detachManualScanTargetOnFloorChange = (swipedMessageId) => {
+    const isChatChanged = swipedMessageId === null;
+    if (manualScanState.targetMessageId !== null && (isChatChanged || manualScanState.targetMessageId === swipedMessageId)) {
+      manualScanState.targetMessageId = null;
+      manualScanState.targetChatKey = null;
+      if (manualScanState.running) {
+        manualScanState.targetInvalidatedNote = isChatChanged ? "（期间已切换对话，已自动取消补洗绑定）" : "（期间楼层已切换，已自动取消补洗绑定）";
+      }
+      notifyPanelManualScanSync({ syncReprocess: true });
+    }
+  };
+  const clearBgPatrol = ({ abortOnly = false, notifyCapsuleOutcome = null } = {}) => {
+    const wasCapsuleActive = Boolean(bgPatrolState.inFlight && bgPatrolState.capsuleActive);
     if (bgPatrolState.timerId !== null) {
       clearTimeout(bgPatrolState.timerId);
       bgPatrolState.timerId = null;
@@ -12360,6 +13220,14 @@ function initTavernHelper(customEnv = null) {
       bgPatrolState.abortCtrl = null;
     }
     bgPatrolState.inFlight = false;
+    bgPatrolState.capsuleActive = false;
+    if (wasCapsuleActive && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: "bg-patrol",
+        outcome: notifyCapsuleOutcome || "silent-end",
+        tab: "custom"
+      });
+    }
     if (!abortOnly && typeof activePanelSyncPatrol === "function") {
       try {
         activePanelSyncPatrol();
@@ -12367,6 +13235,39 @@ function initTavernHelper(customEnv = null) {
       }
     }
   };
+  const getActiveCapsuleTasks = () => {
+    const list = [];
+    if (manualScanState.running && manualScanState.capsuleActive) {
+      list.push({ type: "manual-scan", runningLabel: "AI 扫描中…", tab: "ai" });
+    }
+    if (quarantineReviewState.running) {
+      list.push({ type: "quarantine-review", runningLabel: "AI 挑选中…", tab: "custom" });
+    }
+    if (bgPatrolState.inFlight && bgPatrolState.capsuleActive) {
+      list.push({ type: "bg-patrol", runningLabel: "AI 巡检中…", tab: "custom" });
+    }
+    return list;
+  };
+  floatingCapsule = createFloatingCapsule({
+    storage: configStore,
+    isEnabled: () => Boolean(config.showCapsule),
+    getActiveTasks: getActiveCapsuleTasks,
+    onCancelTask: (taskType) => {
+      if (taskType === "manual-scan") {
+        cancelManualScan({ statusMsg: "已取消本次 AI 扫描。", statusTone: "muted" });
+      } else if (taskType === "quarantine-review") {
+        cancelQuarantineReview();
+      } else if (taskType === "bg-patrol") {
+        clearBgPatrol({ notifyCapsuleOutcome: "cancelled" });
+      }
+    },
+    onOpenTab: (tab) => {
+      openPanel(tab || "ai");
+    },
+    doneDurationMs: customEnv && Number.isFinite(Number(customEnv.capsuleDoneDurationMs)) ? Math.max(0, Number(customEnv.capsuleDoneDurationMs)) : CAPSULE_DONE_DURATION_MS,
+    errorDurationMs: customEnv && Number.isFinite(Number(customEnv.capsuleErrorDurationMs)) ? Math.max(0, Number(customEnv.capsuleErrorDurationMs)) : CAPSULE_ERROR_DURATION_MS,
+    fadeOutMs: customEnv && Number.isFinite(Number(customEnv.capsuleFadeOutMs)) ? Math.max(0, Number(customEnv.capsuleFadeOutMs)) : void 0
+  });
   const isHostGeneratingNow = () => {
     try {
       if (typeof env.isGenerating === "function" && env.isGenerating()) return true;
@@ -12384,8 +13285,75 @@ function initTavernHelper(customEnv = null) {
   const cleanups = [];
   let destroyed = false;
   let revertingVarsDepth = 0;
+  let revertingLast = false;
+  let processingLatest = false;
   let lastUpdateInfo = null;
   let apiRef = null;
+  let chatSessionEpoch = 0;
+  const hasHostChatIdentityApi = Boolean(
+    typeof env.getCurrentChatId === "function" || env.SillyTavern && typeof env.SillyTavern.getContext === "function"
+  );
+  const getCurrentChatKey = () => {
+    try {
+      let rawId = null;
+      if (typeof env.getCurrentChatId === "function") {
+        const res = env.getCurrentChatId();
+        if (typeof res === "string" && res.trim()) rawId = res.trim();
+      }
+      const ctx = env.SillyTavern && typeof env.SillyTavern.getContext === "function" ? env.SillyTavern.getContext() : null;
+      if (ctx && typeof ctx === "object") {
+        if (!rawId && typeof ctx.getCurrentChatId === "function") {
+          const res = ctx.getCurrentChatId();
+          if (typeof res === "string" && res.trim()) rawId = res.trim();
+        }
+        if (!rawId && typeof ctx.chatId === "string" && ctx.chatId.trim()) {
+          rawId = ctx.chatId.trim();
+        }
+        if (rawId) {
+          const scopeTag = ctx.groupId !== void 0 && ctx.groupId !== null && String(ctx.groupId).trim() !== "" ? `g:${String(ctx.groupId).trim()}` : ctx.characterId !== void 0 && ctx.characterId !== null && String(ctx.characterId).trim() !== "" ? `c:${String(ctx.characterId).trim()}` : "";
+          return scopeTag ? `${scopeTag}|${rawId}` : rawId;
+        }
+      }
+      return rawId || null;
+    } catch {
+      return null;
+    }
+  };
+  let activeChatKey = getCurrentChatKey();
+  const isSameChatKey = (savedKey, currentKey) => {
+    const a = typeof savedKey === "string" && savedKey.trim() ? savedKey.trim() : null;
+    const b = typeof currentKey === "string" && currentKey.trim() ? currentKey.trim() : null;
+    return a === b;
+  };
+  const extractSwipeId = (msg) => msg && typeof msg.swipe_id === "number" && !Number.isNaN(msg.swipe_id) ? msg.swipe_id : null;
+  const isSameSwipeId = (savedSwipeId, currentSwipeId) => {
+    const a = typeof savedSwipeId === "number" && !Number.isNaN(savedSwipeId) ? savedSwipeId : null;
+    const b = typeof currentSwipeId === "number" && !Number.isNaN(currentSwipeId) ? currentSwipeId : null;
+    return a === b;
+  };
+  const isChatContextStale = (startEpoch, startChatKey) => {
+    if (destroyed || chatSessionEpoch !== startEpoch) return true;
+    return !isSameChatKey(startChatKey, getCurrentChatKey());
+  };
+  const readFloorSwipeId = async (messageId) => {
+    if (typeof messageId !== "number" || Number.isNaN(messageId) || messageId < 0) return null;
+    if (typeof env.getChatMessages !== "function") return null;
+    try {
+      const list = await Promise.resolve(env.getChatMessages(messageId));
+      const msg = Array.isArray(list) ? list[0] : null;
+      return extractSwipeId(msg);
+    } catch {
+      return null;
+    }
+  };
+  const notifyPanelHistorySync = () => {
+    if (typeof activePanelSyncHistory === "function") {
+      try {
+        activePanelSyncHistory();
+      } catch {
+      }
+    }
+  };
   const sessionStore = customEnv ? customEnv.sessionStorage || null : getSessionStorage();
   const useMemoryHandoff = !customEnv;
   const deepCloneFallback = (val, seen = /* @__PURE__ */ new WeakMap(), depth = 0) => {
@@ -12451,11 +13419,14 @@ function initTavernHelper(customEnv = null) {
   };
   const isVarDetail = (d) => Boolean(d && typeof d.varPath === "string" && /^(?:mvu|msg|chat)(?:#\d+)?(?:[.\[(]|$)/.test(d.varPath));
   const buildSessionSnapshot = (limit = MAX_FLOOR_CACHE, includeVarBackups = true) => ({
-    version: 1,
+    version: 2,
+    chatKey: activeChatKey || null,
     savedAt: Date.now(),
     historyList: historyList.filter((h) => typeof h.rawText === "string" && typeof h.newText === "string" || h.entryType === "variables").slice(0, Math.min(limit, MAX_HISTORY_RECORDS)).map((h) => {
       const snapEntry = {
         messageId: h.messageId,
+        chatKey: typeof h.chatKey === "string" ? h.chatKey : activeChatKey || null,
+        swipeId: typeof h.swipeId === "number" && !Number.isNaN(h.swipeId) ? h.swipeId : null,
         entryType: h.entryType || (typeof h.rawText === "string" ? "message" : "variables"),
         rawText: typeof h.rawText === "string" ? h.rawText : null,
         newText: typeof h.newText === "string" ? h.newText : null,
@@ -12476,6 +13447,72 @@ function initTavernHelper(customEnv = null) {
     rawOrigins: [...rawOriginMap.entries()].slice(-limit),
     reverted: [...revertedSignatures.entries()].slice(-limit)
   });
+  const clearPersistedSessionState = () => {
+    if (useMemoryHandoff) {
+      try {
+        delete g[SESSION_HANDOFF_KEY];
+      } catch {
+        g[SESSION_HANDOFF_KEY] = null;
+      }
+    }
+    if (!sessionStore) return;
+    try {
+      if (typeof sessionStore.removeItem === "function") {
+        sessionStore.removeItem(SESSION_STATE_KEY);
+      } else if (typeof sessionStore.setItem === "function") {
+        sessionStore.setItem(
+          SESSION_STATE_KEY,
+          JSON.stringify({
+            version: 2,
+            chatKey: activeChatKey || null,
+            savedAt: Date.now(),
+            historyList: [],
+            rawOrigins: [],
+            reverted: []
+          })
+        );
+      }
+    } catch {
+    }
+  };
+  const resetChatSessionState = (nextChatKey = void 0) => {
+    chatSessionEpoch++;
+    bgPatrolState.chatEpoch++;
+    activeChatKey = nextChatKey !== void 0 ? nextChatKey || null : getCurrentChatKey();
+    historyList.length = 0;
+    rawOriginMap.clear();
+    revertedSignatures.clear();
+    clearPersistedSessionState();
+    notifyPanelHistorySync();
+  };
+  const ensureCurrentChatContext = () => {
+    const curKey = getCurrentChatKey();
+    if (!curKey) {
+      if (activeChatKey) {
+        resetChatSessionState(null);
+        clearBgPatrol();
+        detachManualScanTargetOnFloorChange(null);
+      }
+      return null;
+    }
+    if (activeChatKey && curKey !== activeChatKey) {
+      resetChatSessionState(curKey);
+      clearBgPatrol();
+      detachManualScanTargetOnFloorChange(null);
+      return activeChatKey;
+    }
+    if (!activeChatKey) {
+      const hasMismatchedCached = historyList.some((h) => !isSameChatKey(h && h.chatKey, curKey)) || [...rawOriginMap.values()].some((v) => !isSameChatKey(v && v.chatKey, curKey));
+      if (hasMismatchedCached) {
+        resetChatSessionState(curKey);
+        clearBgPatrol();
+        detachManualScanTargetOnFloorChange(null);
+      } else {
+        activeChatKey = curKey;
+      }
+    }
+    return activeChatKey;
+  };
   const persistSessionState = () => {
     if (useMemoryHandoff) {
       try {
@@ -12512,9 +13549,16 @@ function initTavernHelper(customEnv = null) {
       }
     }
     if (!snap || typeof snap !== "object") return;
+    const curKey = getCurrentChatKey();
+    if (hasHostChatIdentityApi && !curKey) return;
+    const snapChatKey = typeof snap.chatKey === "string" && snap.chatKey.trim() ? snap.chatKey.trim() : null;
+    if (!isSameChatKey(snapChatKey, curKey)) return;
+    if (curKey) activeChatKey = curKey;
     if (Array.isArray(snap.historyList)) {
       for (const h of snap.historyList) {
         if (!h || typeof h.messageId !== "number") continue;
+        const entryChatKey = typeof h.chatKey === "string" && h.chatKey.trim() ? h.chatKey.trim() : snapChatKey;
+        if (!isSameChatKey(entryChatKey, curKey)) continue;
         const hasMsg = typeof h.rawText === "string" && typeof h.newText === "string";
         const isVarOnly = h.entryType === "variables";
         if (!hasMsg && !isVarOnly) continue;
@@ -12527,6 +13571,8 @@ function initTavernHelper(customEnv = null) {
         const hits = Array.isArray(h.hits) ? h.hits : [];
         historyList.push({
           messageId: h.messageId,
+          chatKey: entryChatKey,
+          swipeId: typeof h.swipeId === "number" && !Number.isNaN(h.swipeId) ? h.swipeId : null,
           entryType: isVarOnly ? "variables" : "message",
           rawText: hasMsg ? h.rawText : null,
           newText: hasMsg ? h.newText : null,
@@ -12546,7 +13592,14 @@ function initTavernHelper(customEnv = null) {
     if (Array.isArray(snap.rawOrigins)) {
       for (const item of snap.rawOrigins.slice(-MAX_FLOOR_CACHE)) {
         if (Array.isArray(item) && typeof item[0] === "number" && item[1] && typeof item[1].rawText === "string" && typeof item[1].lastWrittenText === "string") {
-          rawOriginMap.set(item[0], { rawText: item[1].rawText, lastWrittenText: item[1].lastWrittenText });
+          const itemChatKey = typeof item[1].chatKey === "string" && item[1].chatKey.trim() ? item[1].chatKey.trim() : snapChatKey;
+          if (!isSameChatKey(itemChatKey, curKey)) continue;
+          rawOriginMap.set(item[0], {
+            rawText: item[1].rawText,
+            lastWrittenText: item[1].lastWrittenText,
+            chatKey: itemChatKey,
+            swipeId: typeof item[1].swipeId === "number" && !Number.isNaN(item[1].swipeId) ? item[1].swipeId : null
+          });
         }
       }
       while (rawOriginMap.size > MAX_FLOOR_CACHE) {
@@ -12590,6 +13643,7 @@ function initTavernHelper(customEnv = null) {
       config = normalizeConfig(parsed);
       lastConfigRaw = raw;
       configLoadCorrupted = false;
+      if (floatingCapsule && !destroyed) floatingCapsule.sync();
       if (typeof activePanelSyncUi === "function") activePanelSyncUi();
       return true;
     } catch {
@@ -12609,6 +13663,7 @@ function initTavernHelper(customEnv = null) {
     if (res.saved || !rollbackOnWriteError) {
       config = res.config;
     }
+    if (floatingCapsule && !destroyed) floatingCapsule.sync();
     if (res.saved) {
       lastConfigRaw = res.raw;
       configLoadCorrupted = false;
@@ -12620,17 +13675,19 @@ function initTavernHelper(customEnv = null) {
     }
     return res;
   };
-  const trackRawOrigin = (messageId, rawText, lastWrittenText) => {
+  const trackRawOrigin = (messageId, rawText, lastWrittenText, { chatKey = activeChatKey, swipeId = null } = {}) => {
     if (rawOriginMap.has(messageId)) {
-      const prev = rawOriginMap.get(messageId);
       rawOriginMap.delete(messageId);
-      rawOriginMap.set(messageId, { rawText: prev.rawText, lastWrittenText });
-    } else {
-      rawOriginMap.set(messageId, { rawText, lastWrittenText });
-      while (rawOriginMap.size > MAX_FLOOR_CACHE) {
-        const oldestKey = rawOriginMap.keys().next().value;
-        rawOriginMap.delete(oldestKey);
-      }
+    }
+    rawOriginMap.set(messageId, {
+      rawText,
+      lastWrittenText,
+      chatKey: typeof chatKey === "string" && chatKey.trim() ? chatKey.trim() : null,
+      swipeId: typeof swipeId === "number" && !Number.isNaN(swipeId) ? swipeId : null
+    });
+    while (rawOriginMap.size > MAX_FLOOR_CACHE) {
+      const oldestKey = rawOriginMap.keys().next().value;
+      rawOriginMap.delete(oldestKey);
     }
     persistSessionState();
   };
@@ -12664,6 +13721,8 @@ function initTavernHelper(customEnv = null) {
       const varHits = Array.isArray(prev.varHits) ? prev.varHits : [];
       historyList[idx] = {
         messageId,
+        chatKey: prev.chatKey ?? (activeChatKey || null),
+        swipeId: prev.swipeId ?? null,
         entryType: "variables",
         rawText: null,
         newText: null,
@@ -12682,9 +13741,13 @@ function initTavernHelper(customEnv = null) {
   };
   let mvuApi = env.Mvu && typeof env.Mvu === "object" ? env.Mvu : null;
   let mvuHooked = false;
-  const mergeVariableHistory = (messageId, varRes) => {
+  const mergeVariableHistory = (messageId, varRes, { chatKey = activeChatKey, swipeId = null } = {}) => {
     if (!varRes || !varRes.changed) return;
-    const existingIdx = historyList.findIndex((x) => x.messageId === messageId);
+    const normChatKey = typeof chatKey === "string" && chatKey.trim() ? chatKey.trim() : null;
+    const normSwipeId = typeof swipeId === "number" && !Number.isNaN(swipeId) ? swipeId : null;
+    const existingIdx = historyList.findIndex(
+      (x) => x.messageId === messageId && isSameChatKey(x.chatKey || null, normChatKey) && isSameSwipeId(x.swipeId ?? null, normSwipeId)
+    );
     if (existingIdx >= 0) {
       const prev = historyList[existingIdx];
       const textDetails = Array.isArray(prev.details) ? prev.details.filter((d) => !isVarDetail(d)) : [];
@@ -12700,6 +13763,8 @@ function initTavernHelper(customEnv = null) {
       historyList.splice(existingIdx, 1);
       historyList.unshift({
         ...prev,
+        chatKey: normChatKey,
+        swipeId: normSwipeId,
         textHitCount,
         textHits,
         varHitCount,
@@ -12713,6 +13778,8 @@ function initTavernHelper(customEnv = null) {
     } else {
       historyList.unshift({
         messageId,
+        chatKey: normChatKey,
+        swipeId: normSwipeId,
         entryType: "variables",
         rawText: null,
         newText: null,
@@ -12731,38 +13798,48 @@ function initTavernHelper(customEnv = null) {
     persistSessionState();
   };
   const recordHistory = (entry) => {
-    const existingIdx = historyList.findIndex((x) => x.messageId === entry.messageId);
-    if (existingIdx >= 0) {
-      const prev = historyList[existingIdx];
+    const normChatKey = typeof entry.chatKey === "string" && entry.chatKey.trim() ? entry.chatKey.trim() : activeChatKey || null;
+    const normSwipeId = typeof entry.swipeId === "number" && !Number.isNaN(entry.swipeId) ? entry.swipeId : null;
+    const isSameOrigin = Boolean(entry.sameOrigin);
+    const cleanEntry = { ...entry, chatKey: normChatKey, swipeId: normSwipeId };
+    delete cleanEntry.sameOrigin;
+    const existingIdx = historyList.findIndex((x) => x.messageId === cleanEntry.messageId);
+    const prev = existingIdx >= 0 ? historyList[existingIdx] : null;
+    const prevSameChat = Boolean(prev && isSameChatKey(prev.chatKey || null, normChatKey));
+    const canMergePrev = Boolean(
+      prev && prevSameChat && isSameSwipeId(prev.swipeId ?? null, normSwipeId) && (prev.entryType === "variables" || isSameOrigin)
+    );
+    if (canMergePrev) {
       const prevVarDetails = Array.isArray(prev.details) ? prev.details.filter(isVarDetail) : [];
       const prevVarHitCount = typeof prev.varHitCount === "number" ? prev.varHitCount : prevVarDetails.length;
       const prevVarHits = Array.isArray(prev.varHits) && prev.varHits.length > 0 ? prev.varHits : typeof prev.rawText !== "string" ? prev.hits : [];
-      const textHitCount = entry.hitCount;
-      const textHits = Array.isArray(entry.hits) ? entry.hits : [];
-      const mergedBackups = mergeVarBackups(prev.varBackups, entry.varBackups);
+      const textHitCount = cleanEntry.hitCount;
+      const textHits = Array.isArray(cleanEntry.hits) ? cleanEntry.hits : [];
+      const mergedBackups = mergeVarBackups(prev.varBackups, cleanEntry.varBackups);
       historyList.splice(existingIdx, 1);
       historyList.unshift({
-        ...entry,
+        ...cleanEntry,
         entryType: "message",
-        rawText: typeof prev.rawText === "string" ? prev.rawText : entry.rawText,
+        rawText: typeof prev.rawText === "string" && isSameOrigin ? prev.rawText : cleanEntry.rawText,
         textHitCount,
         textHits,
         varHitCount: prevVarHitCount,
         varHits: prevVarHits,
         hitCount: textHitCount + prevVarHitCount,
         hits: combineHits(textHits, prevVarHits),
-        details: [...entry.details || [], ...prevVarDetails],
+        details: [...cleanEntry.details || [], ...prevVarDetails],
         varBackups: mergedBackups
       });
     } else {
+      if (existingIdx >= 0) historyList.splice(existingIdx, 1);
       historyList.unshift({
-        ...entry,
+        ...cleanEntry,
         entryType: "message",
-        textHitCount: entry.hitCount,
-        textHits: Array.isArray(entry.hits) ? entry.hits : [],
+        textHitCount: cleanEntry.hitCount,
+        textHits: Array.isArray(cleanEntry.hits) ? cleanEntry.hits : [],
         varHitCount: 0,
         varHits: [],
-        varBackups: Array.isArray(entry.varBackups) ? entry.varBackups : []
+        varBackups: Array.isArray(cleanEntry.varBackups) ? cleanEntry.varBackups : []
       });
     }
     if (historyList.length > MAX_HISTORY_RECORDS) historyList.length = MAX_HISTORY_RECORDS;
@@ -12791,6 +13868,7 @@ function initTavernHelper(customEnv = null) {
   }
   async function sanitizeVariablesNow({
     messageId,
+    swipeId = void 0,
     force = true,
     silent = false,
     skipRefresh = false,
@@ -12798,10 +13876,15 @@ function initTavernHelper(customEnv = null) {
     includeChatVars = void 0
   } = {}) {
     if (destroyed) return { changed: false, reason: "destroyed", hitCount: 0, hits: [], details: [], backups: [] };
+    if (revertingVarsDepth > 0) return { changed: false, reason: "reentrant", hitCount: 0, hits: [], details: [], backups: [] };
+    ensureCurrentChatContext();
     syncConfigFromStorage();
     if (!force && !config.enabled) {
       return { changed: false, reason: "disabled", hitCount: 0, hits: [], details: [], backups: [] };
     }
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
     const shouldScanChatVars = includeChatVars !== void 0 ? Boolean(includeChatVars) : Boolean(config.sanitizeChatVariables);
     if (!mvuApi && !customEnv) {
       const latestMvu = resolveTavernEnv().Mvu;
@@ -12832,6 +13915,9 @@ function initTavernHelper(customEnv = null) {
       }
     }
     const targetId = await resolveTargetMessageId(messageId);
+    if (isStaleChat()) {
+      return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+    }
     const floorCandidates = [];
     if (targetId >= 0) floorCandidates.push(targetId);
     if (messageId === void 0 && lastMsgId >= 0 && lastMsgId !== targetId) {
@@ -12844,6 +13930,11 @@ function initTavernHelper(customEnv = null) {
     }
     for (const k of lockKeys) sanitizingKeys.add(k);
     try {
+      const effectiveMessageId = targetId >= 0 ? targetId : lastMsgId;
+      const floorSwipeId = swipeId !== void 0 ? swipeId : effectiveMessageId >= 0 ? await readFloorSwipeId(effectiveMessageId) : null;
+      if (isStaleChat()) {
+        return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+      }
       const engineCfg = { ...config, enabled: true };
       const backups = [];
       const details = [];
@@ -12852,16 +13943,25 @@ function initTavernHelper(customEnv = null) {
       let hitCount = 0;
       const multiFloor = floorCandidates.length > 1;
       for (const fid of floorCandidates) {
+        if (isStaleChat()) {
+          return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+        }
         const mvuPrefix = multiFloor ? `mvu#${fid}` : "mvu";
         const msgPrefix = multiFloor ? `msg#${fid}` : "msg";
         let floorChangedByMvu = false;
         if (hasMvu) {
           try {
             const prevMvu = await Promise.resolve(mvuApi.getMvuData({ type: "message", message_id: fid }));
+            if (isStaleChat()) {
+              return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+            }
             if (prevMvu && typeof prevMvu === "object") {
               const snapshot = clonePlainData(prevMvu);
               const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: mvuPrefix });
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: "message", message_id: fid }));
                 backups.push({ kind: "mvu-message", messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -12878,11 +13978,17 @@ function initTavernHelper(customEnv = null) {
         if (hasVars) {
           try {
             const prevMsgVars = await Promise.resolve(env.getVariables({ type: "message", message_id: fid }));
+            if (isStaleChat()) {
+              return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+            }
             if (prevMsgVars && typeof prevMsgVars === "object") {
               const snapshot = clonePlainData(prevMsgVars);
               const varOpts = floorChangedByMvu ? { pathPrefix: msgPrefix, skipKeys: MVU_SKIP_VAR_KEYS } : { pathPrefix: msgPrefix };
               const res = sanitizeVariableTree(prevMsgVars, engineCfg, varOpts);
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(env.replaceVariables(res.data, { type: "message", message_id: fid }));
                 backups.push({ kind: "vars-message", messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -12898,11 +14004,17 @@ function initTavernHelper(customEnv = null) {
         if (!floorChangedByMvu && !floorChangedByVars && hasChatMsgData) {
           try {
             const msgList = await Promise.resolve(env.getChatMessages(fid));
+            if (isStaleChat()) {
+              return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+            }
             const msgObj = Array.isArray(msgList) ? msgList[0] : null;
             if (msgObj && msgObj.data && typeof msgObj.data === "object") {
               const snapshot = clonePlainData(msgObj.data);
               const res = sanitizeVariableTree(msgObj.data, engineCfg, { pathPrefix: msgPrefix });
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(env.setChatMessages([{ message_id: fid, data: res.data }], { refresh: "none" }));
                 backups.push({ kind: "chatmsg-data", messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -12915,17 +14027,17 @@ function initTavernHelper(customEnv = null) {
           }
         }
       }
-      if (hasVars && shouldScanChatVars) {
+      if (hasVars && shouldScanChatVars && !isStaleChat()) {
         const holdsChatLock = lockKeys.includes("vars:chat");
         const acquiredLocalChatLock = !holdsChatLock && !sanitizingKeys.has("vars:chat");
         if (holdsChatLock || acquiredLocalChatLock) {
           if (acquiredLocalChatLock) sanitizingKeys.add("vars:chat");
           try {
             const prevChatVars = await Promise.resolve(env.getVariables({ type: "chat" }));
-            if (prevChatVars && typeof prevChatVars === "object") {
+            if (!isStaleChat() && prevChatVars && typeof prevChatVars === "object") {
               const snapshot = clonePlainData(prevChatVars);
               const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: "chat" });
-              if (res.changed) {
+              if (res.changed && !isStaleChat()) {
                 await Promise.resolve(env.replaceVariables(res.data, { type: "chat" }));
                 backups.push({ kind: "vars-chat", snapshot });
                 hitCount += res.hitCount;
@@ -12939,12 +14051,14 @@ function initTavernHelper(customEnv = null) {
           }
         }
       }
+      if (isStaleChat()) {
+        return { changed: false, reason: "chat-changed", hitCount: 0, hits: [], details: [], backups: [] };
+      }
       const changed = backups.length > 0;
       const hits = hitMapToArray(hitMap);
-      const effectiveMessageId = targetId >= 0 ? targetId : lastMsgId;
       const result = { changed, messageId: effectiveMessageId, hitCount, hits, details, backups };
       if (changed) {
-        if (!skipRefresh) {
+        if (!skipRefresh && !isStaleChat()) {
           const refreshIds = touchedMessageIds.size > 0 ? [...touchedMessageIds] : effectiveMessageId >= 0 ? [effectiveMessageId] : [];
           if (refreshIds.length > 0) {
             try {
@@ -12955,8 +14069,8 @@ function initTavernHelper(customEnv = null) {
             }
           }
         }
-        if (recordUndo) {
-          mergeVariableHistory(effectiveMessageId, result);
+        if (recordUndo && !isStaleChat()) {
+          mergeVariableHistory(effectiveMessageId, result, { chatKey: startChatKey, swipeId: floorSwipeId });
         }
         if (!silent) {
           notify("success", `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
@@ -12971,37 +14085,52 @@ function initTavernHelper(customEnv = null) {
   }
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
     if (destroyed) return { changed: false, reason: "destroyed" };
+    ensureCurrentChatContext();
     syncConfigFromStorage();
     if (!force && !config.enabled) return { changed: false, reason: "disabled" };
     if (typeof messageId !== "number" || Number.isNaN(messageId) || messageId < 0) {
       return { changed: false, reason: "invalid-id" };
     }
     if (processingIds.has(messageId)) return { changed: false, reason: "reentrant" };
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
     processingIds.add(messageId);
     try {
       const list = await Promise.resolve(env.getChatMessages(messageId));
+      if (isStaleChat()) return { changed: false, reason: "chat-changed" };
       if (!Array.isArray(list) || list.length === 0) return { changed: false, reason: "not-found" };
       const msg = list[0];
       if (!msg || msg.role !== "assistant" || typeof msg.message !== "string" || !msg.message) {
         return { changed: false, reason: "not-assistant" };
       }
       const originalMessage = msg.message;
+      const currentSwipeId = extractSwipeId(msg);
       if (!force && revertedSignatures.get(messageId) === originalMessage) {
         return { changed: false, reason: "reverted-by-user" };
       }
       const origin = rawOriginMap.get(messageId);
-      const canReprocessFromRaw = Boolean(reprocessFromRaw && origin && originalMessage === origin.lastWrittenText);
+      const isSameOrigin = Boolean(
+        origin && isSameChatKey(origin.chatKey, startChatKey) && isSameSwipeId(origin.swipeId, currentSwipeId) && originalMessage === origin.lastWrittenText
+      );
+      const canReprocessFromRaw = Boolean(reprocessFromRaw && isSameOrigin);
       const baseText = canReprocessFromRaw ? origin.rawText : originalMessage;
+      if (origin && !isSameOrigin) {
+        rawOriginMap.delete(messageId);
+        persistSessionState();
+      }
       const res = applyAntiArchaic(baseText, { ...config, enabled: true });
       if (canReprocessFromRaw) {
         let textChanged = false;
         let restoredToRaw = false;
         if (res.text !== originalMessage) {
+          if (isStaleChat()) return { changed: false, reason: "chat-changed" };
           textChanged = true;
           await Promise.resolve(
             env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: "affected" })
           );
-          trackRawOrigin(messageId, baseText, res.text);
+          if (isStaleChat()) return { changed: false, reason: "chat-changed" };
+          trackRawOrigin(messageId, baseText, res.text, { chatKey: startChatKey, swipeId: currentSwipeId });
           if (!res.changed) {
             restoredToRaw = true;
             clearTextHistory(messageId);
@@ -13011,6 +14140,9 @@ function initTavernHelper(customEnv = null) {
             revertedSignatures.delete(messageId);
             recordHistory({
               messageId,
+              chatKey: startChatKey,
+              swipeId: currentSwipeId,
+              sameOrigin: true,
               rawText: baseText,
               newText: res.text,
               hitCount: res.hitCount,
@@ -13020,7 +14152,8 @@ function initTavernHelper(customEnv = null) {
             });
           }
         }
-        const varRes2 = config.sanitizeVariables ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true }) : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+        const varRes2 = config.sanitizeVariables && !isStaleChat() ? await sanitizeVariablesNow({ messageId, swipeId: currentSwipeId, force: true, silent: true, skipRefresh: false, recordUndo: true }) : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+        if (isStaleChat()) return { changed: false, reason: "chat-changed" };
         if (restoredToRaw) {
           notify(
             "success",
@@ -13040,14 +14173,20 @@ function initTavernHelper(customEnv = null) {
         return { changed: false, fromRaw: true, hitCount: res.hitCount, hits: res.hits, details: res.details, varChanged: false, messageId };
       }
       if (res.changed) {
+        if (isStaleChat()) return { changed: false, reason: "chat-changed" };
         await Promise.resolve(
           env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: "affected" })
         );
+        if (isStaleChat()) return { changed: false, reason: "chat-changed" };
         revertedSignatures.delete(messageId);
-        trackRawOrigin(messageId, originalMessage, res.text);
+        const canonicalRawText = isSameOrigin ? origin.rawText : originalMessage;
+        trackRawOrigin(messageId, canonicalRawText, res.text, { chatKey: startChatKey, swipeId: currentSwipeId });
         recordHistory({
           messageId,
-          rawText: originalMessage,
+          chatKey: startChatKey,
+          swipeId: currentSwipeId,
+          sameOrigin: isSameOrigin,
+          rawText: canonicalRawText,
           newText: res.text,
           hitCount: res.hitCount,
           hits: res.hits,
@@ -13055,7 +14194,8 @@ function initTavernHelper(customEnv = null) {
           timestamp: Date.now()
         });
       }
-      const varRes = config.sanitizeVariables ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true }) : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+      const varRes = config.sanitizeVariables && !isStaleChat() ? await sanitizeVariablesNow({ messageId, swipeId: currentSwipeId, force: true, silent: true, skipRefresh: false, recordUndo: true }) : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+      if (isStaleChat()) return { changed: false, reason: "chat-changed" };
       if (!res.changed && !varRes.changed) {
         return { changed: false, hitCount: 0, hits: [], details: [], varChanged: false };
       }
@@ -13079,6 +14219,10 @@ function initTavernHelper(customEnv = null) {
     }
   }
   async function findLatestAssistantMessage() {
+    ensureCurrentChatContext();
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
     let lastId = -1;
     if (typeof env.getLastMessageId === "function") {
       lastId = await Promise.resolve(env.getLastMessageId());
@@ -13088,9 +14232,11 @@ function initTavernHelper(customEnv = null) {
         lastId = tail[0].message_id;
       }
     }
+    if (isStaleChat()) return null;
     if (typeof lastId !== "number" || lastId < 0) return null;
     for (let id = lastId; id >= Math.max(0, lastId - 8); id--) {
       const list = await Promise.resolve(env.getChatMessages(id));
+      if (isStaleChat()) return null;
       if (Array.isArray(list) && list[0] && list[0].role === "assistant") {
         return { messageId: id, message: list[0].message || "" };
       }
@@ -13098,40 +14244,123 @@ function initTavernHelper(customEnv = null) {
     return null;
   }
   async function processLatestAssistant() {
-    const latest = await findLatestAssistantMessage();
-    if (!latest) {
-      notify("warning", "最近楼层中未找到 AI 回复");
-      return { changed: false, reason: "no-assistant" };
+    if (destroyed) return { changed: false, reason: "destroyed" };
+    if (processingLatest) return { changed: false, reason: "reentrant" };
+    processingLatest = true;
+    try {
+      ensureCurrentChatContext();
+      const startEpoch = chatSessionEpoch;
+      const startChatKey = getCurrentChatKey();
+      const latest = await findLatestAssistantMessage();
+      if (isChatContextStale(startEpoch, startChatKey)) {
+        return { changed: false, reason: "chat-changed" };
+      }
+      if (!latest) {
+        notify("warning", "最近楼层中未找到 AI 回复");
+        return { changed: false, reason: "no-assistant" };
+      }
+      const res = await processMessage(latest.messageId, { force: true, reprocessFromRaw: true });
+      if (res.reason === "chat-changed") {
+        return res;
+      }
+      if (!res.changed) {
+        notify("info", res.fromRaw ? `第 ${latest.messageId} 楼按最新配置重配后结果无变化` : `第 ${latest.messageId} 楼未命中任何古风词`);
+      }
+      return res;
+    } finally {
+      processingLatest = false;
     }
-    const res = await processMessage(latest.messageId, { force: true, reprocessFromRaw: true });
-    if (!res.changed) {
-      notify("info", res.fromRaw ? `第 ${latest.messageId} 楼按最新配置重配后结果无变化` : `第 ${latest.messageId} 楼未命中任何古风词`);
-    }
-    return res;
   }
   async function revertLast() {
-    if (historyList.length === 0) {
-      notify("warning", "当前会话暂无可撤回的替换记录");
-      return { reverted: false };
-    }
-    const last = historyList[0];
-    const hasRawText = typeof last.rawText === "string";
-    const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
-    const lockId = typeof last.messageId === "number" && last.messageId >= 0 ? last.messageId : null;
+    if (destroyed) return { reverted: false, reason: "destroyed" };
+    if (revertingLast) return { reverted: false, reason: "reentrant" };
+    revertingLast = true;
     const affectedIds = /* @__PURE__ */ new Set();
-    if (lockId !== null) affectedIds.add(lockId);
-    if (hasVarBackups) {
-      for (const b of last.varBackups) {
-        if (b && typeof b.messageId === "number" && b.messageId >= 0) {
-          affectedIds.add(b.messageId);
+    const acquiredMsgLocks = [];
+    const acquiredVarLocks = [];
+    let incrementedVarsDepth = false;
+    try {
+      ensureCurrentChatContext();
+      if (historyList.length === 0) {
+        notify("warning", "当前会话暂无可撤回的替换记录");
+        return { reverted: false };
+      }
+      const startEpoch = chatSessionEpoch;
+      const startChatKey = getCurrentChatKey();
+      const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
+      const last = historyList[0];
+      if (!isSameChatKey(last.chatKey || null, startChatKey)) {
+        historyList.length = 0;
+        persistSessionState();
+        notifyPanelHistorySync();
+        notify("warning", "已切换聊天存档，无法撤回上一对话的替换记录");
+        return { reverted: false, reason: "chat-changed" };
+      }
+      const hasRawText = typeof last.rawText === "string";
+      const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
+      const lockId = typeof last.messageId === "number" && last.messageId >= 0 ? last.messageId : null;
+      if (lockId !== null) affectedIds.add(lockId);
+      const neededVarLocks = /* @__PURE__ */ new Set();
+      if (hasVarBackups) {
+        for (const b of last.varBackups) {
+          if (!b) continue;
+          if (typeof b.messageId === "number" && b.messageId >= 0) {
+            affectedIds.add(b.messageId);
+            neededVarLocks.add(`vars:${b.messageId}`);
+          } else if (b.kind === "vars-chat") {
+            neededVarLocks.add("vars:chat");
+          }
         }
       }
-    }
-    for (const id of affectedIds) processingIds.add(id);
-    if (hasVarBackups) revertingVarsDepth++;
-    try {
+      if ([...affectedIds].some((id) => processingIds.has(id)) || [...neededVarLocks].some((k) => sanitizingKeys.has(k))) {
+        return { reverted: false, reason: "reentrant" };
+      }
+      for (const id of affectedIds) {
+        processingIds.add(id);
+        acquiredMsgLocks.push(id);
+      }
+      for (const k of neededVarLocks) {
+        sanitizingKeys.add(k);
+        acquiredVarLocks.push(k);
+      }
+      if (hasRawText && lockId !== null) {
+        const checkList = await Promise.resolve(env.getChatMessages(lockId));
+        if (isStaleChat()) {
+          return { reverted: false, reason: "chat-changed" };
+        }
+        const curMsg = Array.isArray(checkList) ? checkList[0] : null;
+        const curSwipeId = extractSwipeId(curMsg);
+        const mismatch = !curMsg || curMsg.role !== "assistant" || typeof curMsg.message !== "string" || typeof last.newText === "string" && curMsg.message !== last.newText || !isSameSwipeId(last.swipeId ?? null, curSwipeId);
+        if (mismatch) {
+          const idx = historyList.indexOf(last);
+          if (idx >= 0) historyList.splice(idx, 1);
+          persistSessionState();
+          notifyPanelHistorySync();
+          notify("warning", `第 ${lockId} 楼正文已变动或已切换分支/存档，为防覆盖当前内容已取消撤回`);
+          return { reverted: false, reason: "content-mismatch", messageId: lockId };
+        }
+      } else if (hasVarBackups && lockId !== null && typeof last.swipeId === "number" && !Number.isNaN(last.swipeId)) {
+        const curSwipeId = await readFloorSwipeId(lockId);
+        if (isStaleChat()) {
+          return { reverted: false, reason: "chat-changed" };
+        }
+        if (!isSameSwipeId(last.swipeId, curSwipeId)) {
+          const idx = historyList.indexOf(last);
+          if (idx >= 0) historyList.splice(idx, 1);
+          persistSessionState();
+          notifyPanelHistorySync();
+          notify("warning", `第 ${lockId} 楼已切换分支/存档，为防覆盖当前分支变量已取消撤回`);
+          return { reverted: false, reason: "content-mismatch", messageId: lockId };
+        }
+      }
+      if (hasVarBackups) {
+        revertingVarsDepth++;
+        incrementedVarsDepth = true;
+      }
+      if (isStaleChat()) return { reverted: false, reason: "chat-changed" };
       if (hasVarBackups) {
         for (let i = last.varBackups.length - 1; i >= 0; i--) {
+          if (isStaleChat()) return { reverted: false, reason: "chat-changed" };
           const b = last.varBackups[i];
           if (!b) continue;
           if (b.kind === "mvu-message" && mvuApi && typeof mvuApi.replaceMvuData === "function") {
@@ -13145,14 +14374,15 @@ function initTavernHelper(customEnv = null) {
           }
         }
       }
+      if (isStaleChat()) return { reverted: false, reason: "chat-changed" };
       if (hasRawText && lockId !== null) {
         trackRevertedSignature(lockId, last.rawText);
-        trackRawOrigin(lockId, last.rawText, last.rawText);
+        trackRawOrigin(lockId, last.rawText, last.rawText, { chatKey: startChatKey, swipeId: last.swipeId ?? null });
         await Promise.resolve(
           env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: "affected" })
         );
         const extraRefreshIds = [...affectedIds].filter((id) => id !== lockId);
-        if (extraRefreshIds.length > 0 && typeof env.setChatMessages === "function") {
+        if (!isStaleChat() && extraRefreshIds.length > 0 && typeof env.setChatMessages === "function") {
           try {
             await Promise.resolve(
               env.setChatMessages(extraRefreshIds.map((id) => ({ message_id: id })), { refresh: "affected" })
@@ -13164,13 +14394,16 @@ function initTavernHelper(customEnv = null) {
         const refreshIds = [...affectedIds];
         if (refreshIds.length === 0) {
           const fallbackTarget = await resolveTargetMessageId();
-          if (fallbackTarget >= 0) {
+          if (!isStaleChat() && fallbackTarget >= 0) {
             affectedIds.add(fallbackTarget);
-            processingIds.add(fallbackTarget);
+            if (!processingIds.has(fallbackTarget)) {
+              processingIds.add(fallbackTarget);
+              acquiredMsgLocks.push(fallbackTarget);
+            }
             refreshIds.push(fallbackTarget);
           }
         }
-        if (refreshIds.length > 0) {
+        if (!isStaleChat() && refreshIds.length > 0) {
           try {
             await Promise.resolve(
               env.setChatMessages(refreshIds.map((id) => ({ message_id: id })), { refresh: "affected" })
@@ -13179,9 +14412,11 @@ function initTavernHelper(customEnv = null) {
           }
         }
       }
-      const idx = historyList.indexOf(last);
-      if (idx >= 0) historyList.splice(idx, 1);
-      persistSessionState();
+      if (!isStaleChat()) {
+        const idx = historyList.indexOf(last);
+        if (idx >= 0) historyList.splice(idx, 1);
+        persistSessionState();
+      }
       const label = lockId !== null ? `第 ${lockId} 楼` : "当前聊天";
       if (hasRawText && hasVarBackups) {
         notify("success", `已撤回${label}的杀古风替换与变量修改`);
@@ -13192,8 +14427,10 @@ function initTavernHelper(customEnv = null) {
       }
       return { reverted: true, messageId: last.messageId, varsReverted: hasVarBackups };
     } finally {
-      if (hasVarBackups) revertingVarsDepth = Math.max(0, revertingVarsDepth - 1);
-      for (const id of affectedIds) processingIds.delete(id);
+      if (incrementedVarsDepth) revertingVarsDepth = Math.max(0, revertingVarsDepth - 1);
+      for (const k of acquiredVarLocks) sanitizingKeys.delete(k);
+      for (const id of acquiredMsgLocks) processingIds.delete(id);
+      revertingLast = false;
     }
   }
   function registerListener(eventType, handler) {
@@ -13213,6 +14450,9 @@ function initTavernHelper(customEnv = null) {
       mvuHooked = true;
       registerListener(mvu.events.VARIABLE_UPDATE_ENDED, async (variables) => {
         if (destroyed || revertingVarsDepth > 0) return;
+        ensureCurrentChatContext();
+        const startEpoch = chatSessionEpoch;
+        const startChatKey = getCurrentChatKey();
         syncConfigFromStorage();
         if (!config.enabled || !config.sanitizeVariables) return;
         if (!variables || typeof variables !== "object") return;
@@ -13220,11 +14460,17 @@ function initTavernHelper(customEnv = null) {
         const res = sanitizeVariableTreeInPlace(variables, { ...config, enabled: true }, { pathPrefix: "mvu" });
         if (!res.changed) return;
         const targetId = await resolveTargetMessageId();
-        if (destroyed) return;
-        mergeVariableHistory(targetId, {
-          ...res,
-          backups: targetId >= 0 ? [{ kind: "mvu-message", messageId: targetId, snapshot: prevSnapshot }] : []
-        });
+        if (isChatContextStale(startEpoch, startChatKey)) return;
+        const floorSwipeId = targetId >= 0 ? await readFloorSwipeId(targetId) : null;
+        if (isChatContextStale(startEpoch, startChatKey)) return;
+        mergeVariableHistory(
+          targetId,
+          {
+            ...res,
+            backups: targetId >= 0 ? [{ kind: "mvu-message", messageId: targetId, snapshot: prevSnapshot }] : []
+          },
+          { chatKey: startChatKey, swipeId: floorSwipeId }
+        );
         notify("info", `已同步净化 MVU 变量 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
       });
     }
@@ -13257,10 +14503,14 @@ function initTavernHelper(customEnv = null) {
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     bgPatrolState.abortCtrl = ctrl;
     bgPatrolState.inFlight = true;
+    bgPatrolState.capsuleActive = false;
     let timeoutHandle = null;
+    let patrolOutcome = "silent-end";
+    let patrolFoundCount = 0;
+    const isPatrolStale = () => destroyed || expectedEpoch !== bgPatrolState.chatEpoch || bgPatrolState.abortCtrl !== ctrl || !bgPatrolState.inFlight || Boolean(ctrl && ctrl.signal && ctrl.signal.aborted);
     try {
       const msgs = await Promise.resolve(env.getChatMessages(messageId));
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
+      if (isPatrolStale()) return;
       const msg = Array.isArray(msgs) ? msgs[0] : msgs;
       if (!msg || msg.role !== "assistant" || typeof msg.message !== "string") return;
       const rawText = msg.message;
@@ -13270,6 +14520,9 @@ function initTavernHelper(customEnv = null) {
       const promptItems = loadScannerPromptItems(configStore);
       const compiled = compileAiScanMessages(promptItems, { text: prepared.text, extraNote: s.extraNote });
       if (!compiled.ok || compiled.messages.length === 0) return;
+      if (isPatrolStale()) return;
+      bgPatrolState.capsuleActive = true;
+      if (floatingCapsule) floatingCapsule.sync();
       const scanPromise = requestAiArchaicScan({
         env,
         settings: s,
@@ -13293,21 +14546,21 @@ function initTavernHelper(customEnv = null) {
       scanPromise.catch(() => {
       });
       const res = await Promise.race([scanPromise, timeoutPromise]);
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) return;
+      if (isPatrolStale()) return;
       const recheckMsgs = await Promise.resolve(env.getChatMessages(messageId));
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) return;
+      if (isPatrolStale()) return;
       const recheck = Array.isArray(recheckMsgs) ? recheckMsgs[0] : recheckMsgs;
       if (!recheck || recheck.message !== rawText) return;
       const parsed = parseAndValidateAiScanCandidates(res.text, prepared.text, config);
       if (!parsed.ok) return;
       const validChecked = parsed.candidates.filter((c) => c && c.checked);
+      patrolFoundCount = validChecked.length;
       if (validChecked.length > 0) {
         const currentPool = loadPatrolPool(configStore);
         const merged = mergeCandidatesIntoPatrolPool(currentPool, validChecked, prepared.text, { onlyChecked: true });
         savePatrolPool(merged.items, configStore);
       }
+      patrolOutcome = "done";
       if (typeof activePanelSyncPatrol === "function") {
         try {
           activePanelSyncPatrol();
@@ -13315,11 +14568,23 @@ function initTavernHelper(customEnv = null) {
         }
       }
     } catch {
+      patrolOutcome = "silent-end";
     } finally {
       if (timeoutHandle !== null) clearTimeout(timeoutHandle);
       if (bgPatrolState.abortCtrl === ctrl) {
+        const wasCapsuleActive = Boolean(bgPatrolState.capsuleActive);
         bgPatrolState.abortCtrl = null;
         bgPatrolState.inFlight = false;
+        bgPatrolState.capsuleActive = false;
+        if (wasCapsuleActive && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "bg-patrol",
+            outcome: patrolOutcome,
+            label: patrolFoundCount > 0 ? `巡检发现 ${patrolFoundCount} 条` : "AI 巡检完成",
+            tab: "custom",
+            sticky: patrolOutcome === "done" && patrolFoundCount > 0
+          });
+        }
       }
     }
   };
@@ -13339,29 +14604,33 @@ function initTavernHelper(customEnv = null) {
     }, delay);
   };
   registerListener(env.tavern_events.MESSAGE_RECEIVED, async (messageId) => {
-    if (typeof messageId === "number") {
-      await processMessage(messageId);
-      scheduleBgPatrol(messageId);
-    }
+    if (destroyed || typeof messageId !== "number") return;
+    ensureCurrentChatContext();
+    const startEpoch = chatSessionEpoch;
+    const startKey = getCurrentChatKey();
+    await processMessage(messageId);
+    if (isChatContextStale(startEpoch, startKey)) return;
+    scheduleBgPatrol(messageId);
   });
   if (env.tavern_events.MESSAGE_SWIPED) {
     registerListener(env.tavern_events.MESSAGE_SWIPED, async (messageId) => {
-      if (typeof activeScanInvalidateOnSwipe === "function") {
-        activeScanInvalidateOnSwipe(messageId);
-      }
+      if (destroyed) return;
+      ensureCurrentChatContext();
+      const startEpoch = chatSessionEpoch;
+      const startKey = getCurrentChatKey();
+      detachManualScanTargetOnFloorChange(messageId);
       clearBgPatrol({ abortOnly: true });
       syncConfigFromStorage();
       if (config.handleSwipe && typeof messageId === "number") await processMessage(messageId);
+      if (isChatContextStale(startEpoch, startKey)) return;
       if (typeof messageId === "number") scheduleBgPatrol(messageId);
     });
   }
   if (env.tavern_events.CHAT_CHANGED) {
     registerListener(env.tavern_events.CHAT_CHANGED, () => {
-      bgPatrolState.chatEpoch++;
+      resetChatSessionState(getCurrentChatKey());
       clearBgPatrol();
-      if (typeof activeScanInvalidateOnSwipe === "function") {
-        activeScanInvalidateOnSwipe(null);
-      }
+      detachManualScanTargetOnFloorChange(null);
     });
   }
   const resolveCurrentScriptId = () => {
@@ -13522,7 +14791,7 @@ function initTavernHelper(customEnv = null) {
     return Boolean(scan.anyChanged);
   }
   let panelCleanup = null;
-  function closePanel() {
+  function closePanel({ reopening = false } = {}) {
     if (panelCleanup) {
       try {
         panelCleanup();
@@ -13531,13 +14800,261 @@ function initTavernHelper(customEnv = null) {
       panelCleanup = null;
     }
     const doc = getUiDocument();
-    if (!doc) return;
-    const old = doc.getElementById(PANEL_ID);
-    if (old) old.remove();
+    if (doc) {
+      const old = doc.getElementById(PANEL_ID);
+      if (old) old.remove();
+    }
+    if (!reopening && floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(false);
+    }
   }
+  const startManualScan = async ({
+    fromLatest = false,
+    sourceText = "",
+    targetMessageId = null,
+    settingsOverride = null,
+    promptItemsOverride = null
+  } = {}) => {
+    if (destroyed) return { ok: false, reason: "destroyed" };
+    if (manualScanState.running) return { ok: false, reason: "already-running" };
+    if (quarantineReviewState.running) {
+      const msg = "待审隔离区「AI 挑选」正在后台进行中，请稍候或先到「自定义」页取消挑选后再扫描。";
+      setManualScanStatus(msg, "warn");
+      notifyPanelManualScanSync();
+      return { ok: false, reason: "review-running", error: msg };
+    }
+    syncConfigFromStorage();
+    const settings = settingsOverride || loadScannerSettings(configStore);
+    const promptItems = Array.isArray(promptItemsOverride) && promptItemsOverride.length > 0 ? promptItemsOverride : loadScannerPromptItems(configStore);
+    const myGen = ++manualScanState.gen;
+    if (manualScanState.abortCtrl) {
+      try {
+        manualScanState.abortCtrl.abort();
+      } catch {
+      }
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    manualScanState.abortCtrl = controller;
+    manualScanState.running = true;
+    manualScanState.capsuleActive = false;
+    manualScanState.targetInvalidatedNote = "";
+    setManualScanStatus(
+      fromLatest ? "正在读取最新 1 楼 AI 正文并准备扫描…" : "正在准备正文并请求 AI 扫描…",
+      "info"
+    );
+    notifyPanelManualScanSync();
+    let timedOut = false;
+    let timeoutHandle = null;
+    let capsuleStarted = false;
+    try {
+      const prevBoundChatKey = manualScanState.targetChatKey;
+      const curChatKey = ensureCurrentChatContext() || getCurrentChatKey() || null;
+      let rawSource = String(sourceText || "");
+      let boundMessageId = !fromLatest && typeof targetMessageId === "number" && targetMessageId >= 0 && isSameChatKey(prevBoundChatKey, curChatKey) ? targetMessageId : null;
+      if (fromLatest) {
+        const latest = await findLatestAssistantMessage();
+        if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: "stale" };
+        if (!latest || !String(latest.message || "").trim()) {
+          manualScanState.running = false;
+          manualScanState.capsuleActive = false;
+          manualScanState.abortCtrl = null;
+          setManualScanStatus("最近楼层中未找到非空 AI 正文，可在下方直接粘贴正文扫描。", "warn");
+          notifyPanelManualScanSync();
+          return { ok: false, reason: "no-latest" };
+        }
+        rawSource = latest.message;
+        boundMessageId = latest.messageId;
+      }
+      manualScanState.sourceText = rawSource;
+      manualScanState.targetMessageId = boundMessageId;
+      manualScanState.targetChatKey = boundMessageId !== null ? ensureCurrentChatContext() || getCurrentChatKey() || null : null;
+      if (!rawSource.trim()) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus("请先点「一键扫描最新 1 楼 AI 正文」，或在下方粘贴一段正文。", "warn");
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: "empty" };
+      }
+      const prepared = prepareCleanedTextForAiScan(rawSource, config);
+      if (!prepared.text) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus("剥离代码块、思维链与排除块后无可供扫描的正文内容。", "warn");
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: "cleaned-empty" };
+      }
+      const compiled = compileAiScanMessages(promptItems, {
+        text: prepared.text,
+        extraNote: settings.extraNote
+      });
+      if (!compiled.ok) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus(`${compiled.error}（请点右上角 🔧 调整提示词条目）`, "warn");
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: "prompt-invalid", error: compiled.error };
+      }
+      const effortHint = settings.reasoningEffort === "low" ? " · 低思考" : settings.reasoningEffort === "medium" ? " · 中思考" : settings.reasoningEffort === "high" ? " · 高思考" : "";
+      const viaHint = settings.mode === "tavern" ? "酒馆当前 API" : `外部接口（${settings.model || "未填模型"}${effortHint}）`;
+      const preCleanNote = prepared.preCleanedCount > 0 ? `（已预清洗已有规则命中 ${prepared.preCleanedCount} 处）` : "";
+      setManualScanStatus(
+        `正在调用 ${viaHint} 扫描 ${prepared.cleanedLength} 字正文${preCleanNote}${prepared.truncated ? "（超长已自动截断）" : ""}（可关闭窗口，后台自动完成）…`,
+        "info"
+      );
+      capsuleStarted = true;
+      manualScanState.capsuleActive = true;
+      notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+      if (floatingCapsule) floatingCapsule.sync();
+      const scanPromise = requestAiArchaicScan({
+        env,
+        settings,
+        messages: compiled.messages,
+        fetchImpl: customEnv && typeof customEnv.fetch === "function" ? customEnv.fetch : null,
+        signal: controller ? controller.signal : null
+      });
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          timedOut = true;
+          if (controller) {
+            try {
+              controller.abort();
+            } catch {
+            }
+          }
+          const err = new Error(`请求超时（超过 ${Math.round(AI_SCAN_TIMEOUT_MS / 1e3)} 秒），已自动中止等待。`);
+          err.name = "TimeoutError";
+          reject(err);
+        }, AI_SCAN_TIMEOUT_MS);
+      });
+      scanPromise.catch(() => {
+      });
+      const res = await Promise.race([scanPromise, timeoutPromise]);
+      if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: "stale" };
+      manualScanState.running = false;
+      manualScanState.capsuleActive = false;
+      manualScanState.abortCtrl = null;
+      syncConfigFromStorage();
+      const truncHint = prepared.truncated ? "（仅扫前段）" : "";
+      const sourceHint = `[${viaHint}${truncHint}] `;
+      const parsed = parseAndValidateAiScanCandidates(res.text, prepared.text, config);
+      manualScanState.sourceHint = sourceHint;
+      manualScanState.debugInfo = {
+        cleanedLength: prepared.cleanedLength,
+        truncated: Boolean(prepared.truncated),
+        preCleanedCount: prepared.preCleanedCount || 0,
+        rawReply: res.text,
+        skipped: parsed.skipped || []
+      };
+      const invalidNote = manualScanState.targetInvalidatedNote || "";
+      manualScanState.targetInvalidatedNote = "";
+      if (!parsed.ok) {
+        manualScanState.candidates = [];
+        const errMsg = `解析 AI 扫描结果失败：${parsed.error}`;
+        setManualScanStatus(errMsg, "err");
+        notifyPanelManualScanSync({ syncResults: true });
+        if (floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "manual-scan",
+            outcome: "error",
+            label: "AI 扫描解析失败",
+            tab: "ai"
+          });
+        }
+        return { ok: false, reason: "parse-error", error: errMsg };
+      }
+      manualScanState.candidates = parsed.candidates.map((c) => ({
+        ...c,
+        uid: `sc_${++manualScanState.candidateSeq}`
+      }));
+      const skipNote = parsed.skipped.length > 0 ? `，已自动过滤 ${parsed.skipped.length} 条幻觉/短词/白名单/重复项` : "";
+      let summaryMsg = "";
+      if (manualScanState.candidates.length === 0) {
+        summaryMsg = `${sourceHint}扫描完成：未发现需要新增的漏网古风短语${skipNote}${invalidNote}（可展开下方「查看本次扫描详情」核对 AI 原始返回）。`;
+      } else {
+        const defaultChecked = manualScanState.candidates.filter((c) => c.checked).length;
+        summaryMsg = `${sourceHint}扫描完成：筛选出 ${manualScanState.candidates.length} 条候选（默认勾选 ${defaultChecked} 条高置信短语${skipNote}）${invalidNote}。`;
+      }
+      setManualScanStatus(summaryMsg, "ok");
+      notifyPanelManualScanSync({ syncResults: true });
+      if (floatingCapsule && !destroyed) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: "manual-scan",
+          outcome: "done",
+          label: manualScanState.candidates.length > 0 ? `扫出 ${manualScanState.candidates.length} 条候选` : "AI 扫描完成",
+          tab: "ai",
+          sticky: manualScanState.candidates.length > 0
+        });
+      }
+      return { ok: true, candidatesCount: manualScanState.candidates.length, summaryMsg };
+    } catch (e) {
+      if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: "stale" };
+      manualScanState.running = false;
+      manualScanState.capsuleActive = false;
+      manualScanState.abortCtrl = null;
+      manualScanState.targetInvalidatedNote = "";
+      if (timedOut || e && e.name === "TimeoutError") {
+        const msg = e && e.message ? e.message : "扫描请求超时，请检查接口状态后重试。";
+        setManualScanStatus(msg, "err");
+        notifyPanelManualScanSync();
+        if (capsuleStarted && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "manual-scan",
+            outcome: "error",
+            label: "AI 扫描超时",
+            tab: "ai"
+          });
+        }
+        return { ok: false, reason: "timeout", error: msg };
+      }
+      if (e && e.name === "AbortError") {
+        setManualScanStatus("已取消本次 AI 扫描。", "muted");
+        notifyPanelManualScanSync();
+        if (capsuleStarted && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "manual-scan",
+            outcome: "cancelled",
+            tab: "ai"
+          });
+        }
+        return { ok: false, reason: "aborted" };
+      }
+      const errMsg = `扫描失败：${e && e.message ? e.message : String(e)}`;
+      setManualScanStatus(errMsg, "err");
+      notifyPanelManualScanSync();
+      if (capsuleStarted && floatingCapsule && !destroyed) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: "manual-scan",
+          outcome: "error",
+          label: "AI 扫描失败",
+          tab: "ai"
+        });
+      }
+      return { ok: false, reason: "error", error: errMsg };
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (myGen === manualScanState.gen) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        if (manualScanState.abortCtrl === controller) {
+          manualScanState.abortCtrl = null;
+        }
+      }
+    }
+  };
   const startQuarantineReview = async ({ settingsOverride = null } = {}) => {
     if (destroyed) return { ok: false, reason: "destroyed" };
     if (quarantineReviewState.running) return { ok: false, reason: "already-running" };
+    if (manualScanState.running) {
+      setQuarantineStatus("「AI 调教」手动扫描正在后台进行中，请稍候或先取消扫描后再使用 AI 挑选", "warn");
+      notifyPanelQuarantineSync();
+      return { ok: false, reason: "scan-running" };
+    }
     const initialPool = loadPatrolPool(configStore);
     const targetItems = initialPool.filter((it) => !it.unchecked);
     if (targetItems.length === 0) {
@@ -13568,6 +15085,7 @@ function initTavernHelper(customEnv = null) {
       "info"
     );
     notifyPanelQuarantineSync();
+    if (floatingCapsule) floatingCapsule.sync();
     const reviewTimeoutMs = AI_SCAN_TIMEOUT_MS;
     let timedOut = false;
     let timeoutHandle = null;
@@ -13605,6 +15123,14 @@ function initTavernHelper(customEnv = null) {
         setQuarantineStatus(failMsg, "err");
         notifyPanelQuarantineSync();
         notify("warning", failMsg);
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "quarantine-review",
+            outcome: "error",
+            label: "AI 挑选失败",
+            tab: "custom"
+          });
+        }
         return { ok: false, reason: "parse-error", error: failMsg };
       }
       syncConfigFromStorage();
@@ -13622,6 +15148,14 @@ function initTavernHelper(customEnv = null) {
           setQuarantineStatus(errMsg, "err");
           notifyPanelQuarantineSync();
           notify("error", errMsg);
+          if (floatingCapsule) {
+            floatingCapsule.notifyTaskFinished({
+              taskType: "quarantine-review",
+              outcome: "error",
+              label: "AI 挑选写入失败",
+              tab: "custom"
+            });
+          }
           return { ok: false, reason: "save-error", error: errMsg };
         }
       }
@@ -13644,6 +15178,15 @@ function initTavernHelper(customEnv = null) {
       setQuarantineStatus(summaryMsg, onlySkippedOrEmpty ? "warn" : "ok");
       notifyPanelQuarantineSync({ flash: applied.poolChanged || st.droppedCount > 0 });
       notify(onlySkippedOrEmpty ? "warning" : "success", summaryMsg);
+      if (floatingCapsule) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: "quarantine-review",
+          outcome: "done",
+          label: "AI 挑选完成",
+          tab: "custom",
+          sticky: true
+        });
+      }
       return { ok: true, summaryMsg, stats: st };
     } catch (e) {
       if (myGen !== quarantineReviewState.gen || destroyed) return { ok: false, reason: "stale" };
@@ -13655,17 +15198,40 @@ function initTavernHelper(customEnv = null) {
         setQuarantineStatus(timeoutMsg, "err");
         notifyPanelQuarantineSync();
         notify("warning", timeoutMsg);
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "quarantine-review",
+            outcome: "error",
+            label: "AI 挑选超时",
+            tab: "custom"
+          });
+        }
         return { ok: false, reason: "timeout", error: timeoutMsg };
       }
       if (e && e.name === "AbortError") {
         setQuarantineStatus("已取消 AI 挑选，隔离区词条保持原状", "warn");
         notifyPanelQuarantineSync();
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: "quarantine-review",
+            outcome: "cancelled",
+            tab: "custom"
+          });
+        }
         return { ok: false, reason: "aborted" };
       }
       const errMsg = `AI 挑选失败：${e && e.message ? e.message : String(e)}`;
       setQuarantineStatus(errMsg, "err");
       notifyPanelQuarantineSync();
       notify("error", errMsg);
+      if (floatingCapsule) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: "quarantine-review",
+          outcome: "error",
+          label: "AI 挑选失败",
+          tab: "custom"
+        });
+      }
       return { ok: false, reason: "error", error: errMsg };
     } finally {
       if (timeoutHandle) {
@@ -13685,6 +15251,7 @@ function initTavernHelper(customEnv = null) {
     configStore,
     bgPatrolState,
     quarantineReviewState,
+    manualScanState,
     historyList,
     get api() {
       return apiRef;
@@ -13710,6 +15277,12 @@ function initTavernHelper(customEnv = null) {
     set activePanelSyncUi(v) {
       activePanelSyncUi = v;
     },
+    get activePanelSyncHistory() {
+      return activePanelSyncHistory;
+    },
+    set activePanelSyncHistory(v) {
+      activePanelSyncHistory = v;
+    },
     get activePanelSyncScanner() {
       return activePanelSyncScanner;
     },
@@ -13722,11 +15295,11 @@ function initTavernHelper(customEnv = null) {
     set activePanelSyncPatrol(v) {
       activePanelSyncPatrol = v;
     },
-    get activeScanInvalidateOnSwipe() {
-      return activeScanInvalidateOnSwipe;
+    get activePanelSyncManualScan() {
+      return activePanelSyncManualScan;
     },
-    set activeScanInvalidateOnSwipe(v) {
-      activeScanInvalidateOnSwipe = v;
+    set activePanelSyncManualScan(v) {
+      activePanelSyncManualScan = v;
     },
     get dismissedScannerPromptRev() {
       return dismissedScannerPromptRev;
@@ -13744,6 +15317,9 @@ function initTavernHelper(customEnv = null) {
     setQuarantineStatus,
     startQuarantineReview,
     cancelQuarantineReview,
+    setManualScanStatus,
+    startManualScan,
+    cancelManualScan,
     persistSessionState,
     notify,
     syncConfigFromStorage,
@@ -13753,6 +15329,9 @@ function initTavernHelper(customEnv = null) {
     findLatestAssistantMessage,
     processLatestAssistant,
     revertLast,
+    getCurrentChatKey,
+    ensureCurrentChatContext,
+    isSameChatKey,
     fetchTextWithTimeout,
     scanHostScopes,
     persistScriptUpdate,
@@ -13761,7 +15340,15 @@ function initTavernHelper(customEnv = null) {
     openPanel
   };
   function openPanel(initialTab = "general") {
-    return openTavernPanel(panelRuntimeBridge, initialTab);
+    ensureCurrentChatContext();
+    if (floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(true);
+    }
+    const opened = openTavernPanel(panelRuntimeBridge, initialTab);
+    if (!opened && floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(false);
+    }
+    return opened;
   }
   try {
     if (typeof env.appendInexistentScriptButtons === "function") {
@@ -13839,14 +15426,26 @@ function initTavernHelper(customEnv = null) {
       statusMsg: quarantineReviewState.statusMsg,
       statusTone: quarantineReviewState.statusTone
     }),
+    getManualScanState: () => ({
+      running: manualScanState.running,
+      sourceText: manualScanState.sourceText,
+      targetMessageId: manualScanState.targetMessageId,
+      candidatesCount: manualScanState.candidates.length,
+      statusMsg: manualScanState.statusMsg,
+      statusTone: manualScanState.statusTone
+    }),
+    getCapsuleState: () => floatingCapsule ? floatingCapsule.getState() : null,
     destroy() {
       if (destroyed) return;
       persistSessionState();
       destroyed = true;
+      chatSessionEpoch++;
+      if (floatingCapsule) floatingCapsule.destroy();
       bgPatrolState.chatEpoch++;
       clearBgPatrol({ abortOnly: true });
       cancelQuarantineReview({ silent: true });
-      closePanel();
+      cancelManualScan({ silent: true, clearResults: true });
+      closePanel({ reopening: true });
       while (cleanups.length > 0) {
         const fn = cleanups.pop();
         try {

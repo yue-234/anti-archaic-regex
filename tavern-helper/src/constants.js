@@ -20,6 +20,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   skipThinkBlock: false,
   handleSwipe: true,
   showToast: true,
+  showCapsule: true,
   sanitizeVariables: false,
   sanitizeChatVariables: false,
   whitelist: [],
@@ -108,6 +109,14 @@ export const UPDATE_CACHE_TTL_MS = 5 * 60 * 1000;
 export const BUTTON_NAME = '古法杀古风';
 
 export const PANEL_ID = 'anti-archaic-helper-modal';
+
+export const CAPSULE_ID = 'anti-archaic-helper-capsule';
+
+export const CAPSULE_POS_KEY = 'anti_archaic_capsule_pos_v1';
+
+export const CAPSULE_DONE_DURATION_MS = 5000;
+
+export const CAPSULE_ERROR_DURATION_MS = 5000;
 
 export const GLOBAL_KEY = '__ANTI_ARCHAIC_HELPER__';
 

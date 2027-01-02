@@ -11,6 +11,27 @@
 
 ---
 
+## [v1.3.12] - 2027-01-02
+
+> 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；彻底根治「重配最新回复」与「撤回上次替换」跨存档/切分支/手改正文串写旧文章的严重 Bug，支持「AI 调教」手动扫描后台运行并新增外部可拖拽悬浮状态胶囊（附设置页「运行状态胶囊」开关）。
+
+### 修复跨存档 / 切分支重配与撤回串文严重缺陷
+- **彻底根治「重配最新回复」与「撤回上次替换」跨存档/切分支/手改正文时串写旧文章的严重 Bug**（[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)、[tavern-helper/src/env.js](tavern-helper/src/env.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/tab-general.js](tavern-helper/src/ui/tab-general.js)）：
+  - 修复 `trackRawOrigin` 与 `recordHistory` 在楼层号碰撞时错误沿用旧 `prev.rawText` 的缓存毒化漏洞：当新存档、新 Swipe 分支、删楼重生成或用户手工改写正文后的同一楼层被处理时，不再把上个档的原文与新档改后正文绑定成“同源基准”，彻底消除点击「重配最新回复」把上个档文章覆写进当前档的问题。
+  - 引入聊天存档唯一指纹（`chatKey`，结合 `getCurrentChatId` / `SillyTavern.getContext()` 角色与群聊上下文）与 `swipe_id` 校验：`CHAT_CHANGED` 切换对话时立即清空内存中的楼层原文缓存、替换历史与 `sessionStorage` 会话快照并实时同步刷新已打开面板的记录区；同时在读写入口增加 `ensureCurrentChatContext()` 自动纠偏，即使宿主漏发切档事件也能瞬间隔离。
+  - 跨档重载或页面刷新恢复 `sessionStorage` 快照时强制比对 `chatKey`，不匹配直接丢弃；`processMessage`、`processLatestAssistant`、`sanitizeVariablesNow` 与 `revertLast` 全链路加入 `chatSessionEpoch` 异步切档竞态守卫，且「撤回上次替换」写入前强制重读校验目标楼层内容与 `swipe_id` 一致性并防连点重入，避免覆盖已变动楼层或跨档串写；同步补齐 [tests/02-helper-core.test.js](tests/02-helper-core.test.js) 12 项端到端回归测试。
+
+### 「AI 调教」手动扫描支持后台运行 & 新增外部可拖拽状态胶囊指示器
+- **「AI 调教」手动扫描下沉至运行时支持后台继续运行**（[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)、[tavern-helper/src/ui/panel.js](tavern-helper/src/ui/panel.js)、[tavern-helper/src/ui/tab-ai.js](tavern-helper/src/ui/tab-ai.js)、[tavern-helper/src/ui/tab-custom.js](tavern-helper/src/ui/tab-custom.js)、[tavern-helper/src/ui/tab-settings.js](tavern-helper/src/ui/tab-settings.js)）：
+  - 手动扫描任务状态、取消控制器、原正文、目标楼层、候选列表、调试详情与状态文案整体上提至运行时 `manualScanState`，关闭设置面板不再中断请求；后台扫描期间遇到 `Swipe` 或切换聊天对话时不再粗暴中止请求浪费额度，改为温和解绑旧楼补洗目标防止串楼。
+  - 重新打开面板时自动完整还原原正文、扫描候选列表、调试详情及运行态，确保切窄环视/整词或手改规则时命中数与上下文片段准确无损；「AI 调教」标签同步新增 `扫描中` / 待处理候选数角标（[tavern-helper/src/ui/panel-template.js](tavern-helper/src/ui/panel-template.js)、[tavern-helper/src/ui/panel.css](tavern-helper/src/ui/panel.css)）。
+- **新增外部可拖拽悬浮状态胶囊指示器**（[tavern-helper/src/ui/capsule.js](tavern-helper/src/ui/capsule.js)、[tavern-helper/src/constants.js](tavern-helper/src/constants.js)、[tavern-helper/src/runtime.js](tavern-helper/src/runtime.js)）：
+  - 统一接管三大耗时 AI 后台任务（**AI 手动扫描**、**AI 挑选**、**AI 后台自动巡检**）：未运行时完全不显示；打开设置面板时自动隐藏、关闭面板后立即现身；运行中左侧展示旋转圆盘、右侧支持一键「取消」真中止当前任务（多任务并发时按优先级展示并附 `+1` 轻提示，取消高优后无缝切至剩余任务）。
+  - 运行完毕左侧圆盘平滑切换为绿色 `✓`：有待处理成果（手动扫描扫出候选、AI 挑选完成、后台巡检发现新词）时常驻不自动消失，右侧切为小 `×` 可随时手动关闭，点击胶囊本体直接打开面板跳转对应页处理；无待处理项（0 漏网词/0 发现）与用户主动任务失败红 `✕` 停留 5 秒后原地淡出消失，后台自动巡检失败继续遵守静默原则直接收起不打扰。
+  - 支持桌面鼠标与手机触屏自由拖动并持久化保存新位置（`anti_archaic_capsule_pos_v1`），后续显示、完成态切换与淡出均严格按新位置执行并自动约束在视口安全区内；并在右上角 🔧 设置页「高级运行选项」新增**「运行状态胶囊」**开关（`showCapsule`，默认开启，支持配置导入导出预览与实时启停）；同步补齐 [tests/05-helper-two-step-and-ai.test.js](tests/05-helper-two-step-and-ai.test.js) 全链路回归测试。
+
+---
+
 ## [v1.3.11] - 2026-12-29
 
 > 维护版本更新（Patch）：内置 **298 条**正则规则集零变动；经跨模型（Gemini Neon / Helium / DeepSeek-V4.1-Flash）6,086 字超长文 18 场加赛复核，内置一审默认提示词切换为抗长文过载与跨模型泛化更稳的 S8 冠军 / S9 0.2 分亚军——**「语料池引力拔除流」**（`DEFAULT_SCANNER_PROMPT_REV: 5 → 6`），未手动修改过旧默认提示词的用户升级后自动静默切换。

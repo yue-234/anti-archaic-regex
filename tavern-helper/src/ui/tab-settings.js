@@ -1498,6 +1498,9 @@ export function setupSettingsTab(ctx) {
     bgPatrolState.chatEpoch++;
     clearBgPatrol({ abortOnly: true });
     rt.cancelQuarantineReview({ silent: true });
+    if (typeof rt.cancelManualScan === 'function') {
+      rt.cancelManualScan({ silent: true, clearResults: true });
+    }
     const res = mutateConfig(() => DEFAULT_CONFIG);
     clearPatrolPool(configStore);
     state.editingQuarantineId = null;

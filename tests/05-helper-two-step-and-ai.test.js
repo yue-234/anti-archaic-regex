@@ -1245,19 +1245,33 @@ function registerTests(test) {
       assert.strictEqual(rt.getConfig().customRules.some(r => r.find === '/(?<=我)归(?=时)/g' && r.isRegex === true), true);
       assert.strictEqual(chatMsgs.get(3).message.includes('我回来时正逢春雨，归来见旧友'), true, '补洗应精准替换「我归时」且绝不误杀同句「归来」');
 
-      // 模拟第 2 次扫描挂起期间触发 Swipe，必须调用 stopGenerationById 且旧回调不污染候选区
+      // 模拟第 2 次扫描挂起期间触发 Swipe：支持后台运行后不再粗暴中止请求，改为温和解绑 targetMessageId 防误补洗，且手动取消仍能调用 stopGenerationById
       const pendingPromise = clickAction('ai-scan-latest');
       await new Promise(r => setTimeout(r, 10));
       for (const fn of eventMap.get('msg_swiped') || []) {
         await fn(3);
       }
-      assert.ok(getById('#aa-scan-status').textContent.includes('Swipe'), 'Swipe 后应提示自动取消旧楼层扫描');
-      assert.strictEqual(uiStoppedIds.length, 1, 'Swipe 取消时应同步通知宿主 stopGenerationById');
+      assert.strictEqual(rt.getManualScanState().running, true, 'Swipe 后后台扫描应继续跑完不浪费额度');
+      assert.strictEqual(rt.getManualScanState().targetMessageId, null, 'Swipe 后应立即解绑旧楼层补洗目标防止串楼');
+      assert.strictEqual(uiStoppedIds.length, 0, 'Swipe 不再粗暴中止进行中的手动扫描');
       if (resolvePendingScan) {
         resolvePendingScan('[{"word":"正逢","replace":"正好遇到","context":"正逢春雨","narrow":false}]');
       }
       await pendingPromise;
-      assert.strictEqual(getById('#aa-scan-results').innerHTML.includes('正逢'), false, '被 Swipe 取消的旧扫描回调不得污染候选区');
+      assert.strictEqual(getById('#aa-scan-results').innerHTML.includes('正逢'), true, '扫描完成后应正常保留候选词');
+      assert.ok(getById('#aa-scan-status').textContent.includes('已自动取消补洗绑定'), '状态栏应提示已解绑旧楼补洗');
+      assert.strictEqual(getById('#aa-scan-results').innerHTML.includes('加入后立即补洗第 3 楼'), false, '解绑后不得再提供补洗旧楼选项');
+
+      // 显式点击「取消扫描」必须调用 stopGenerationById 且过期回调不污染候选区
+      const pendingCancelPromise = clickAction('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 10));
+      await clickAction('ai-scan-cancel');
+      assert.strictEqual(uiStoppedIds.length, 1, '主动取消扫描时应同步通知宿主 stopGenerationById');
+      if (resolvePendingScan) {
+        resolvePendingScan('[{"word":"旧友","replace":"老朋友","context":"归来见旧友","narrow":false}]');
+      }
+      await pendingCancelPromise;
+      assert.strictEqual(getById('#aa-scan-results').innerHTML.includes('老朋友'), false, '被主动取消的旧扫描回调不得污染候选区');
 
       // 手动复制 Prompt 与粘贴 JSON 兜底 + XSS 转义 + CHAT_CHANGED 后绝不误补洗旧楼层
       await clickAction('ai-scan-load-latest');
@@ -1739,10 +1753,14 @@ function registerTests(test) {
       await clickAction('close');
       assert.strictEqual(stoppedIds.length, stoppedBefore8A, '关面板时绝不得中止进行中的 AI 挑选');
       assert.strictEqual(rt.getQuarantineReviewState().running, true, '关面板后 AI 挑选应继续在后台运行');
-      assert.ok(
+      assert.strictEqual(
         toasts.slice(toastsBeforeClose).some(t => t[0] === 'info' && String(t[1] || '').includes('后台继续运行')),
-        '运行中手动关闭面板应弹出后台继续运行轻提示'
+        false,
+        '已有外部悬浮胶囊无缝接管显示，关面板不再弹重复的后台运行 info Toast'
       );
+      const capAfterClose = rt.getCapsuleState();
+      assert.strictEqual(capAfterClose && capAfterClose.visible, true, '关面板后外部悬浮胶囊应立即现身');
+      assert.strictEqual(capAfterClose && capAfterClose.taskType, 'quarantine-review');
       const toastsBeforeBgDone = toasts.length;
       resolveBgComplete('[{"id":"1","ok":0,"why":"后台自动挑选取消"}]');
       await runBgComplete;
@@ -2689,6 +2707,495 @@ function registerTests(test) {
       assert.strictEqual(rConflict.isRegex, true, '撞同词不同替换整词时必须保留原窄环视');
       assert.strictEqual(rConflict.find, '/(?<=拾)行装(?=拔)/g');
       assert.ok(toasts.some(t => t.level === 'warning' && t.msg.includes('行装 → 行李')));
+    } finally {
+      if (rt) rt.destroy();
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+    }
+  });
+
+  test('28. AI 手动扫描后台运行与外部可拖拽悬浮胶囊（隐藏/显示/拖拽记忆/绿√淡出/取消/并发优先级/巡检静默失败）', async () => {
+    const mod = await import(`${pathToFileURL(path.join(REPO_ROOT, 'dist', 'anti-archaic.js')).href}?t=${Date.now()}_capsule`);
+    const prevDoc = globalThis.document;
+    let rt = null;
+    try {
+      const mem = new Map();
+      const store = {
+        getItem: k => (mem.has(k) ? mem.get(k) : null),
+        setItem: (k, v) => mem.set(k, String(v)),
+        removeItem: k => mem.delete(k)
+      };
+
+      const winListeners = new Map();
+      const mockWin = {
+        innerWidth: 1200,
+        innerHeight: 800,
+        addEventListener: (ev, fn) => {
+          if (!winListeners.has(ev)) winListeners.set(ev, []);
+          winListeners.get(ev).push(fn);
+        },
+        removeEventListener: (ev, fn) => {
+          const arr = winListeners.get(ev);
+          if (!arr) return;
+          const idx = arr.indexOf(fn);
+          if (idx >= 0) arr.splice(idx, 1);
+        },
+        dispatch: (ev, payload = {}) => {
+          for (const fn of [...(winListeners.get(ev) || [])]) fn({ preventDefault() {}, stopPropagation() {}, ...payload });
+        }
+      };
+
+      const panelNodes = new Map();
+      let tabButtons = [];
+      let mountedPanel = null;
+      let mountedCapsule = null;
+      let mountedCapsuleStyle = null;
+      const capsuleChildren = new Map();
+
+      const makeMockNode = (tag, opts = {}) => {
+        const listeners = new Map();
+        const cls = new Set(opts.classes || []);
+        const attrs = { ...(opts.attrs || {}) };
+        let htmlVal = '';
+        const styleObj = {
+          display: '',
+          left: '',
+          top: '',
+          setProperty(k, v) {
+            this[k] = v;
+          }
+        };
+        const node = {
+          tagName: String(tag || 'div').toUpperCase(),
+          id: opts.id || '',
+          value: opts.value ?? '',
+          checked: Boolean(opts.checked),
+          disabled: false,
+          textContent: opts.textContent || '',
+          offsetWidth: 180,
+          offsetHeight: 34,
+          get innerHTML() {
+            return htmlVal;
+          },
+          set innerHTML(v) {
+            htmlVal = String(v || '');
+            if (node.id === 'anti-archaic-helper-capsule') {
+              for (const k of ['[data-aa-capsule-icon]', '[data-aa-capsule-text]', '[data-aa-capsule-extra]', '[data-aa-capsule-cancel]', '[data-aa-capsule-dismiss]']) {
+                if (!capsuleChildren.has(k)) {
+                  const childAttr = k.slice(1, -1);
+                  capsuleChildren.set(k, makeMockNode(childAttr.includes('cancel') || childAttr.includes('dismiss') ? 'button' : 'span', { attrs: { [childAttr]: '' } }));
+                }
+              }
+            }
+          },
+          style: styleObj,
+          isConnected: true,
+          getBoundingClientRect: () => ({ width: 180, height: 34, left: parseInt(styleObj.left, 10) || 0, top: parseInt(styleObj.top, 10) || 0 }),
+          classList: {
+            add: (...a) => a.forEach(x => cls.add(x)),
+            remove: (...a) => a.forEach(x => cls.delete(x)),
+            toggle: (x, f) => (f === undefined ? (cls.has(x) ? cls.delete(x) : cls.add(x)) : f ? cls.add(x) : cls.delete(x)),
+            contains: x => cls.has(x)
+          },
+          getAttribute: k => (k in attrs ? attrs[k] : null),
+          setAttribute: (k, v) => {
+            attrs[k] = String(v);
+          },
+          closest: sel => {
+            if (sel === '[data-aa-action]' && attrs['data-aa-action']) return node;
+            if (sel === '[data-aa-tab]' && attrs['data-aa-tab']) return node;
+            if (sel === '[data-aa-capsule-cancel]' && 'data-aa-capsule-cancel' in attrs) return node;
+            if (sel === '[data-aa-capsule-dismiss]' && 'data-aa-capsule-dismiss' in attrs) return node;
+            return null;
+          },
+          contains: el => el === node,
+          querySelector: sel => {
+            if (node.id === 'anti-archaic-helper-capsule') {
+              return capsuleChildren.get(sel) || null;
+            }
+            if (sel.startsWith('#')) {
+              if (!panelNodes.has(sel)) panelNodes.set(sel, makeMockNode('div', { id: sel.slice(1) }));
+              return panelNodes.get(sel);
+            }
+            return null;
+          },
+          querySelectorAll: sel => {
+            if (sel === '.aa-tab') return tabButtons;
+            return [];
+          },
+          addEventListener: (ev, fn) => {
+            if (!listeners.has(ev)) listeners.set(ev, []);
+            listeners.get(ev).push(fn);
+          },
+          removeEventListener: () => {},
+          dispatch: async (ev, payload = {}) => {
+            const evObj = { preventDefault() {}, stopPropagation() {}, target: node, ...payload };
+            for (const fn of [...(listeners.get(ev) || [])]) await fn(evObj);
+          },
+          remove: () => {
+            node.isConnected = false;
+            if (mountedPanel === node) mountedPanel = null;
+            if (mountedCapsule === node) mountedCapsule = null;
+            if (mountedCapsuleStyle === node) mountedCapsuleStyle = null;
+          }
+        };
+        return node;
+      };
+
+      tabButtons = ['general', 'ai', 'mistake', 'builtin', 'custom', 'io'].map(tab =>
+        makeMockNode('button', { classes: ['aa-tab'], attrs: { 'data-aa-tab': tab } })
+      );
+
+      const getPanelEl = sel => {
+        if (!panelNodes.has(sel)) panelNodes.set(sel, makeMockNode('div', { id: sel.slice(1) }));
+        return panelNodes.get(sel);
+      };
+
+      globalThis.document = {
+        activeElement: null,
+        defaultView: mockWin,
+        getElementById: id => {
+          if (id === 'anti-archaic-helper-modal') return mountedPanel;
+          if (id === 'anti-archaic-helper-capsule') return mountedCapsule;
+          if (id === 'anti-archaic-helper-capsule-style') return mountedCapsuleStyle;
+          return null;
+        },
+        querySelectorAll: () => [],
+        createElement: tag => makeMockNode(tag),
+        documentElement: {
+          appendChild: n => {
+            n.isConnected = true;
+            if (n.id === 'anti-archaic-helper-modal') mountedPanel = n;
+            else if (n.id === 'anti-archaic-helper-capsule') mountedCapsule = n;
+            else if (n.id === 'anti-archaic-helper-capsule-style') mountedCapsuleStyle = n;
+          }
+        }
+      };
+
+      const eventMap = new Map();
+      const pendingCalls = [];
+      const stoppedIds = [];
+      const chatMsgs = new Map([
+        [5, { message_id: 5, role: 'assistant', message: '他踏入客栈，那驿车停在门前，掌柜缓步踱来，又见旧驿车缓缓驶过。' }]
+      ]);
+      let delayGetChatResolve = null;
+      let delayNextGetChat = false;
+
+      rt = mod.initTavernHelper({
+        hasTavernHelper: true,
+        localStorage: store,
+        bgPatrolDebounceMs: 5,
+        bgPatrolMinChars: 5,
+        capsuleDoneDurationMs: 45,
+        capsuleErrorDurationMs: 45,
+        capsuleFadeOutMs: 25,
+        tavern_events: {
+          MESSAGE_RECEIVED: 'm_recv',
+          MESSAGE_SWIPED: 'm_swiped',
+          CHAT_CHANGED: 'c_chg'
+        },
+        eventOn: (ev, fn) => {
+          if (!eventMap.has(ev)) eventMap.set(ev, []);
+          eventMap.get(ev).push(fn);
+          return { stop() {} };
+        },
+        getLastMessageId: () => 5,
+        getChatMessages: range => {
+          if (delayNextGetChat) {
+            delayNextGetChat = false;
+            return new Promise(resolve => {
+              delayGetChatResolve = resolve;
+            });
+          }
+          if (typeof range === 'number') return chatMsgs.has(range) ? [chatMsgs.get(range)] : [];
+          return Array.from(chatMsgs.values());
+        },
+        setChatMessages: async () => {},
+        generateRaw: opts =>
+          new Promise((resolve, reject) => {
+            pendingCalls.push({ opts, resolve, reject });
+          }),
+        stopGenerationById: id => stoppedIds.push(id),
+        toastr: { info() {}, success() {}, warning() {}, error() {} }
+      });
+
+      // 1) 未运行时胶囊不显示；取楼准备期关闭面板后早退（no-latest）绝不得卡死胶囊
+      assert.strictEqual(rt.getCapsuleState().visible, false, '未运行时外部胶囊绝不显示');
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      rt.openPanel('ai');
+      const clickPanel = action =>
+        mountedPanel.dispatch('click', { target: makeMockNode('button', { attrs: { 'data-aa-action': action } }) });
+
+      delayNextGetChat = true;
+      const earlyExitPromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 10));
+      await clickPanel('close');
+      assert.strictEqual(rt.getCapsuleState().visible, false, '尚未正式发出 AI 请求前关面板不得提前亮胶囊');
+      assert.strictEqual(typeof delayGetChatResolve, 'function');
+      delayGetChatResolve([]);
+      await earlyExitPromise;
+      assert.strictEqual(rt.getManualScanState().running, false, '取楼早退后 running 必须复位');
+      assert.strictEqual(rt.getCapsuleState().visible, false, '取楼早退后胶囊绝不得永久卡死转圈');
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      // 2) 打开面板启动手动扫描：面板打开期间胶囊必须隐藏；关闭面板后不中断，胶囊立刻现身
+      rt.openPanel('ai');
+
+      const scan1Promise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      assert.strictEqual(rt.getManualScanState().running, true, '手动扫描应已进入运行态');
+      assert.strictEqual(rt.getCapsuleState().visible, false, '面板打开期间外部胶囊必须保持隐藏');
+      assert.strictEqual(getPanelEl('#aa-tab-scan-cnt').textContent, '扫描中', 'AI 调教 Tab 应显示运行中角标');
+      assert.strictEqual(getPanelEl('#aa-scan-source').disabled, true, '后台扫描运行中正文输入框应锁定防止误改');
+
+      await clickPanel('close');
+      assert.strictEqual(rt.getManualScanState().running, true, '关面板后手动扫描不得中断');
+      assert.strictEqual(stoppedIds.length, 0, '关面板绝不得调用 stopGenerationById');
+      assert.strictEqual(rt.getCapsuleState().visible, true, '关面板后外部胶囊应立即显示');
+      assert.strictEqual(rt.getCapsuleState().mode, 'running');
+      assert.strictEqual(rt.getCapsuleState().taskType, 'manual-scan');
+      assert.ok(capsuleChildren.get('[data-aa-capsule-icon]').innerHTML.includes('aa-cap-spinner'), '运行中应显示转圈圆盘');
+      assert.strictEqual(capsuleChildren.get('[data-aa-capsule-cancel]').style.display, '', '运行中应显示右侧取消按钮');
+
+      // 3) 玩家使用 pointer 主路径拖动胶囊到新坐标 (316, 256)，且故意在拖动未松手期间让任务完成变绿✓：绝不得被拉回旧位置！
+      assert.ok(mountedCapsule, '胶囊节点应已挂载');
+      await mountedCapsule.dispatch('pointerdown', { type: 'pointerdown', pointerId: 1, button: 0, clientX: 20, clientY: 60, target: mountedCapsule });
+      mockWin.dispatch('pointermove', { type: 'pointermove', pointerId: 1, clientX: 320, clientY: 260 });
+      assert.deepStrictEqual(rt.getCapsuleState().position, { left: 316, top: 256 }, 'pointermove 应实时将胶囊移动至新坐标');
+
+      // 4) 拖动未松手瞬间完成后台扫描：胶囊必须在拖动位置 (316, 256) 变绿✓且绝不弹回旧位置
+      const scanCall1 = pendingCalls.shift();
+      scanCall1.resolve('[{"word":"驿车","replace":"四轮马车","context":"那驿车停在门前","narrow":false,"reason":"中式旧词"}]');
+      await scan1Promise;
+
+      assert.deepStrictEqual(rt.getCapsuleState().position, { left: 316, top: 256 }, '拖动未松手期间任务完成变绿✓绝不得弹回旧坐标');
+      mockWin.dispatch('pointerup', { type: 'pointerup', pointerId: 1, clientX: 320, clientY: 260 });
+      const movedPos = rt.getCapsuleState().position;
+      assert.deepStrictEqual(movedPos, { left: 316, top: 256 }, '松手后应保持在拖动目标坐标');
+      assert.deepStrictEqual(JSON.parse(store.getItem('anti_archaic_capsule_pos_v1')), { left: 316, top: 256 }, '拖拽松手后应持久化新坐标');
+      // 拖拽松手后紧随的合成 click 必须被 350ms 防误触吞掉，不得误开面板
+      await mountedCapsule.dispatch('click', { target: mountedCapsule });
+      assert.strictEqual(mountedPanel, null, '拖拽松手后立即触发的合成 click 不得误开设置面板');
+
+      const doneState = rt.getCapsuleState();
+      assert.strictEqual(doneState.mode, 'done', '运行完毕胶囊应切为绿色√完成态');
+      assert.strictEqual(doneState.sticky, true, '扫出待处理候选时完成态应常驻不自动消失');
+      assert.deepStrictEqual(doneState.position, { left: 316, top: 256 }, '完成态必须保持在玩家移动后的新位置');
+      assert.ok(capsuleChildren.get('[data-aa-capsule-icon]').innerHTML.includes('aa-cap-check'), '完成态左侧应渲染绿色√');
+      assert.strictEqual(capsuleChildren.get('[data-aa-capsule-cancel]').style.display, 'none', '完成态应隐藏取消按钮');
+      assert.strictEqual(capsuleChildren.get('[data-aa-capsule-dismiss]').style.display, 'inline-flex', '完成态应显示关闭×按钮');
+
+      await new Promise(r => setTimeout(r, 95));
+      assert.strictEqual(rt.getCapsuleState().mode, 'done', '有待处理候选时超过自动淡出时长仍须常驻不消失');
+      assert.strictEqual(rt.getCapsuleState().visible, true);
+
+      // 点右侧×手动关闭常驻胶囊 -> 原地淡出消失
+      await mountedCapsule.dispatch('click', { target: capsuleChildren.get('[data-aa-capsule-dismiss]') });
+      await new Promise(r => setTimeout(r, 40));
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle', '点击右侧×后常驻胶囊应淡出消失');
+      assert.strictEqual(rt.getCapsuleState().visible, false);
+      assert.deepStrictEqual(rt.getCapsuleState().position, { left: 316, top: 256 }, '淡出消失期间不得跳回默认位置');
+
+      // 4B) 无漏网词（0 候选）完成态：不常驻，等待 doneDurationMs 后自动原地淡出消失
+      rt.openPanel('ai');
+      const scanZeroPromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      await clickPanel('close');
+      assert.strictEqual(pendingCalls.length, 1);
+      pendingCalls.shift().resolve('[]');
+      await scanZeroPromise;
+      assert.strictEqual(rt.getCapsuleState().mode, 'done');
+      assert.strictEqual(rt.getCapsuleState().sticky, false, '0 漏网词完成态不应常驻，应按 5s 定时自动淡出');
+      await new Promise(r => setTimeout(r, 95));
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle', '无待处理项完成态超时后应自动淡出消失');
+      assert.deepStrictEqual(rt.getCapsuleState().position, { left: 316, top: 256 }, '自动淡出仍应保持在移动后的新位置');
+
+      // 重新扫出 1 条候选供步骤 5 验证面板恢复
+      rt.openPanel('ai');
+      const scanRestorePromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      await clickPanel('close');
+      assert.strictEqual(pendingCalls.length, 1);
+      pendingCalls.shift().resolve('[{"word":"驿车","replace":"四轮马车","context":"那驿车停在门前","narrow":false,"reason":"中式旧词"}]');
+      await scanRestorePromise;
+      assert.strictEqual(rt.getCapsuleState().sticky, true);
+
+      // 5) 重开面板：自动恢复原文、候选列表、调试详情与 Tab 角标，且切换选项重算命中数精准变化（防 || 1 假阳性）
+      panelNodes.clear();
+      rt.openPanel('general');
+      assert.strictEqual(getPanelEl('#aa-tab-scan-cnt').textContent, '1', 'AI 调教 Tab 应展示待处理候选数量角标');
+      assert.strictEqual(
+        getPanelEl('#aa-scan-source').value,
+        '他踏入客栈，那驿车停在门前，掌柜缓步踱来，又见旧驿车缓缓驶过。',
+        '重开面板必须回填原正文，防止切换窄环视时命中数掉为 0'
+      );
+      assert.ok(getPanelEl('#aa-scan-results').innerHTML.includes('驿车'), '重开面板应保留后台扫出的候选列表');
+      assert.ok(getPanelEl('#aa-scan-results').innerHTML.includes('命中 2 处'), '原正文出现 2 处驿车时整词应精确显示命中 2 处');
+      assert.strictEqual(getPanelEl('#aa-scan-debug-details').style.display, 'block', '重开面板应恢复调试详情');
+
+      const optIds = (getPanelEl('#aa-scan-results').innerHTML.match(/<option value="([^"]+)"/g) || []).map(s => s.match(/value="([^"]+)"/)[1]);
+      assert.strictEqual(optIds.includes('both-lookaround'), true, '候选卡片应包含 both-lookaround 最窄环视选项');
+      const optSel = makeMockNode('select', { classes: ['aa-scan-opt-select'], attrs: { 'data-aa-scan-idx': '0' }, value: 'both-lookaround' });
+      await getPanelEl('#aa-scan-results').dispatch('change', { target: optSel });
+      assert.ok(getPanelEl('#aa-scan-results').innerHTML.includes('命中 1 处'), '切为最窄环视后应从 2 处精准降为 1 处（真实基于回填正文重算）');
+      const optSelBack = makeMockNode('select', { classes: ['aa-scan-opt-select'], attrs: { 'data-aa-scan-idx': '0' }, value: 'direct-word' });
+      await getPanelEl('#aa-scan-results').dispatch('change', { target: optSelBack });
+      assert.ok(getPanelEl('#aa-scan-results').innerHTML.includes('命中 2 处'), '切回整词后应精准恢复为命中 2 处');
+
+      // 6) 再次发起扫描并关闭面板：应直接在记忆坐标 (316, 256) 显示；点击胶囊本体打开面板并精准跳转到 AI 调教 Tab，同时立即隐藏胶囊
+      const scan2Promise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      assert.strictEqual(getPanelEl('#aa-btn-scan-apply').disabled, true, '后台扫描运行期间入库按钮必须保持禁用防覆盖竞态');
+      await clickPanel('close');
+      assert.deepStrictEqual(rt.getCapsuleState().position, { left: 316, top: 256 }, '下次显示应直接出现在玩家上次移动后的位置');
+      await mountedCapsule.dispatch('click', { target: mountedCapsule });
+      assert.ok(mountedPanel && mountedPanel.isConnected, '点击胶囊本体应自动打开设置面板');
+      assert.strictEqual(
+        tabButtons.find(b => b.getAttribute('data-aa-tab') === 'ai').classList.contains('active'),
+        true,
+        '点击手动扫描胶囊本体必须精准激活「AI 调教」Tab'
+      );
+      assert.strictEqual(rt.getCapsuleState().visible, false, '打开面板时胶囊必须立刻隐藏');
+
+      // 6A) 拖拽中途通过外部入口打开面板，必须彻底清理拖拽监听，后续 pointermove/pointerup 绝不得脏写坐标
+      await clickPanel('close');
+      await mountedCapsule.dispatch('pointerdown', { type: 'pointerdown', pointerId: 2, button: 0, clientX: 320, clientY: 260, target: mountedCapsule });
+      mockWin.dispatch('pointermove', { type: 'pointermove', pointerId: 2, clientX: 520, clientY: 460 });
+      rt.openPanel('general');
+      assert.strictEqual(rt.getCapsuleState().visible, false);
+      mockWin.dispatch('pointermove', { type: 'pointermove', pointerId: 2, clientX: 700, clientY: 600 });
+      mockWin.dispatch('pointerup', { type: 'pointerup', pointerId: 2, clientX: 700, clientY: 600 });
+      assert.deepStrictEqual(JSON.parse(store.getItem('anti_archaic_capsule_pos_v1')), { left: 316, top: 256 }, '拖拽中途打开面板必须中止拖拽并解绑监听，不得脏写持久化坐标');
+
+      // 再关面板后点右侧「取消」：真中止请求并收起胶囊
+      await clickPanel('close');
+      assert.strictEqual(rt.getCapsuleState().visible, true);
+      const stoppedBeforeCapCancel = stoppedIds.length;
+      const cancelBtn = capsuleChildren.get('[data-aa-capsule-cancel]');
+      await mountedCapsule.dispatch('click', { target: cancelBtn });
+      assert.strictEqual(stoppedIds.length, stoppedBeforeCapCancel + 1, '点击胶囊右侧取消应真中止宿主请求');
+      assert.strictEqual(rt.getManualScanState().running, false);
+      assert.strictEqual(pendingCalls.length, 1, 'pendingCalls 必须精确存在 1 个在途扫描请求');
+      const scanCall2 = pendingCalls.shift();
+      scanCall2.resolve('[]');
+      await scan2Promise;
+      await new Promise(r => setTimeout(r, 40));
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      // 6B) reset-all 必须中止在途手动扫描、清空旧候选与角标并收起胶囊
+      rt.openPanel('ai');
+      const scanResetPromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      assert.strictEqual(rt.getManualScanState().running, true);
+      const resetBtn = makeMockNode('button', { attrs: { 'data-aa-action': 'reset-all' }, textContent: '恢复出厂默认设置' });
+      await mountedPanel.dispatch('click', { target: resetBtn });
+      await mountedPanel.dispatch('click', { target: resetBtn });
+      assert.strictEqual(rt.getManualScanState().running, false, 'reset-all 必须中止在途手动扫描');
+      assert.strictEqual(rt.getManualScanState().candidatesCount, 0, 'reset-all 必须清空缓存的手动扫描候选');
+      assert.strictEqual(rt.getManualScanState().sourceText, '', 'reset-all 必须清空缓存的扫描正文');
+      assert.strictEqual(pendingCalls.length, 1);
+      pendingCalls.shift().resolve('[]');
+      await scanResetPromise;
+      await clickPanel('close');
+      assert.strictEqual(rt.getCapsuleState().visible, false, 'reset-all 后关闭面板不得亮起胶囊');
+
+      // 7) 并发优先级（AI 挑选 + 后台巡检）与后台巡检静默失败不亮红✕
+      mod.saveScannerSettings({ mode: 'tavern', autoPatrolEnabled: true }, store);
+      mod.savePatrolPool([{ id: 'p_cap_1', sourceWord: '驿车', sourceReplace: '马车', find: '驿车', isRegex: false, snippet: '那驿车停在门前', n: 1 }], store);
+      rt.openPanel('custom');
+      const revPromise = clickPanel('quarantine-ai-review');
+      await new Promise(r => setTimeout(r, 15));
+      await clickPanel('close');
+      // 触发后台巡检并行入场
+      for (const fn of eventMap.get('m_recv') || []) await fn(5);
+      await new Promise(r => setTimeout(r, 20));
+      assert.strictEqual(rt.getQuarantineReviewState().running, true);
+      assert.strictEqual(rt.getBgPatrolState().inFlight, true);
+      assert.strictEqual(rt.getCapsuleState().taskType, 'quarantine-review', '并发时胶囊应优先展示用户主动发起的 AI 挑选');
+      assert.strictEqual(capsuleChildren.get('[data-aa-capsule-extra]').textContent, '+1', '存在第二个后台任务时应展示 +1 轻提示');
+
+      // 取消高优 AI 挑选 -> 无缝切到后台巡检继续转圈
+      await mountedCapsule.dispatch('click', { target: cancelBtn });
+      assert.strictEqual(rt.getQuarantineReviewState().running, false);
+      assert.strictEqual(rt.getCapsuleState().visible, true, '取消高优任务后，剩余后台巡检应无缝接管胶囊');
+      assert.strictEqual(rt.getCapsuleState().taskType, 'bg-patrol');
+      const revCall = pendingCalls.shift();
+      if (revCall) revCall.resolve('[]');
+      await revPromise;
+
+      // 让后台巡检抛错 -> 必须静默收起，绝不亮红✕
+      const patrolCall = pendingCalls.shift();
+      patrolCall.reject(new Error('network boom'));
+      await new Promise(r => setTimeout(r, 10));
+      assert.notStrictEqual(rt.getCapsuleState().mode, 'error', '后台自动巡检失败必须静默收起，不得亮红✕打扰');
+      await new Promise(r => setTimeout(r, 40));
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      // 8) 主动扫描失败 -> 亮红✕，停留后自动淡出消失
+      rt.openPanel('ai');
+      const scanErrPromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      await clickPanel('close');
+      const errCall = pendingCalls.shift();
+      errCall.reject(new Error('500 internal error'));
+      await scanErrPromise;
+      assert.strictEqual(rt.getCapsuleState().mode, 'error', '用户主动发起的扫描失败时胶囊应亮红✕');
+      assert.ok(capsuleChildren.get('[data-aa-capsule-icon]').innerHTML.includes('aa-cap-err'));
+      await new Promise(r => setTimeout(r, 95));
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle', '错误态超时后应自动淡出消失');
+
+      // 8b) 设置页「运行状态胶囊」开关：关闭后运行中与完成态均不显示，重新开启后立即恢复
+      rt.openPanel('settings');
+      const capToggleEl = getPanelEl('#aa-capsule');
+      assert.strictEqual(capToggleEl.checked, true, '运行状态胶囊默认应为开启');
+      capToggleEl.checked = false;
+      await capToggleEl.dispatch('change');
+      assert.strictEqual(rt.getConfig().showCapsule, false, '取消勾选设置开关后 showCapsule 应持久化为 false');
+      assert.strictEqual(rt.getCapsuleState().enabled, false);
+
+      // 关闭胶囊后发起扫描并关面板：运行期间与完成后均不得显示胶囊
+      const mutedScanPromise = clickPanel('ai-scan-latest');
+      await new Promise(r => setTimeout(r, 15));
+      await clickPanel('close');
+      assert.strictEqual(rt.getCapsuleState().visible, false, '关闭运行状态胶囊开关后，运行中不得显示胶囊');
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      // 运行途中通过设置页 UI checkbox 重新开启胶囊开关并关面板 -> 应立刻恢复显示运行态胶囊
+      rt.openPanel('settings');
+      const capToggleReopen = getPanelEl('#aa-capsule');
+      assert.strictEqual(capToggleReopen.checked, false, '重开设置页时 checkbox 应反映关闭态');
+      capToggleReopen.checked = true;
+      await capToggleReopen.dispatch('change');
+      assert.strictEqual(rt.getConfig().showCapsule, true);
+      await clickPanel('close');
+      assert.strictEqual(rt.getCapsuleState().enabled, true);
+      assert.strictEqual(rt.getCapsuleState().visible, true, '通过设置页 checkbox 重新开启后，关面板应立即显示运行中的胶囊');
+      assert.strictEqual(rt.getCapsuleState().mode, 'running');
+
+      // 再次通过 API（模拟跨标签页/外部同步）在面板关闭且胶囊可见时直接关闭开关 -> 应立刻隐藏，任务完成也不弹绿✓
+      rt.setConfig({ showCapsule: false });
+      assert.strictEqual(rt.getCapsuleState().visible, false, '运行中关闭胶囊开关应立即隐藏胶囊');
+      const mutedCall = pendingCalls.shift();
+      mutedCall.resolve(JSON.stringify([{ word: '驿车', replace: '马车', context: '那驿车停在门前', narrow: true }]));
+      await mutedScanPromise;
+      assert.strictEqual(rt.getCapsuleState().visible, false, '关闭胶囊开关后任务完成也不得弹出绿✓胶囊');
+      assert.strictEqual(rt.getCapsuleState().mode, 'idle');
+
+      // 配置导入差异预览应识别 showCapsule 变化
+      const capDiffPreview = mod.previewImportConfigData(
+        JSON.stringify({ schema: mod.CONFIG_SCHEMA, config: { showCapsule: true } }),
+        rt.getConfig()
+      );
+      assert.ok(
+        capDiffPreview.flagChanges.some(f => f.key === 'showCapsule' && f.from === false && f.to === true),
+        '导入差异预览应准确识别 showCapsule 开关变更'
+      );
+
+      // 9) destroy 彻底清理胶囊节点
+      rt.destroy();
+      assert.strictEqual(mountedCapsule, null, 'destroy() 必须彻底移除外部胶囊节点');
+      assert.strictEqual(mountedCapsuleStyle, null, 'destroy() 必须彻底移除胶囊样式节点');
     } finally {
       if (rt) rt.destroy();
       if (prevDoc === undefined) delete globalThis.document;

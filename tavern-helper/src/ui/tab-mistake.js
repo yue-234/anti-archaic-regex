@@ -364,14 +364,25 @@ export function setupMistakeTab(ctx) {
   return;
     },
     'load-latest-mistake': async (btn, ev) => {
+  if (rt.manualScanState && rt.manualScanState.running) {
+    notify('warning', '后台 AI 扫描正在进行中，请稍候再载入最新正文');
+    return;
+  }
   const latest = await findLatestAssistantMessage();
+  if (rt.destroyed || !overlay.isConnected || (rt.manualScanState && rt.manualScanState.running)) return;
   if (!latest || !latest.message) {
     notify('warning', '未找到可载入的最新 AI 楼层');
     return;
   }
   const scanSrcEl = overlay.querySelector('#aa-scan-source');
   if (scanSrcEl) scanSrcEl.value = latest.message;
-  state.scanTargetMessageId = latest.messageId;
+  if (rt.manualScanState) {
+    rt.manualScanState.sourceText = latest.message;
+    rt.manualScanState.targetMessageId = latest.messageId;
+    rt.manualScanState.targetChatKey = typeof rt.ensureCurrentChatContext === 'function'
+      ? (rt.ensureCurrentChatContext() || rt.getCurrentChatKey?.() || null)
+      : null;
+  }
   views.syncScanReprocessUi();
   renderMistakeRecentHits();
   views.setScanStatus(

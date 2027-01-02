@@ -126,6 +126,8 @@ export function setupGeneralTab(ctx) {
     if (thinkEl) thinkEl.checked = rt.config.skipThinkBlock;
     const toastEl = overlay.querySelector('#aa-toast');
     if (toastEl) toastEl.checked = rt.config.showToast;
+    const capsuleEl = overlay.querySelector('#aa-capsule');
+    if (capsuleEl) capsuleEl.checked = rt.config.showCapsule;
     const varEl = overlay.querySelector('#aa-sanitize-vars');
     if (varEl) varEl.checked = rt.config.sanitizeVariables;
     const chatVarEl = overlay.querySelector('#aa-sanitize-chat-vars');
@@ -159,6 +161,7 @@ export function setupGeneralTab(ctx) {
     handleSwipe: Boolean(overlay.querySelector('#aa-swipe')?.checked),
     skipThinkBlock: Boolean(overlay.querySelector('#aa-think')?.checked),
     showToast: Boolean(overlay.querySelector('#aa-toast')?.checked),
+    showCapsule: Boolean(overlay.querySelector('#aa-capsule')?.checked),
     sanitizeVariables: Boolean(overlay.querySelector('#aa-sanitize-vars')?.checked),
     sanitizeChatVariables: Boolean(overlay.querySelector('#aa-sanitize-chat-vars')?.checked),
     whitelist: [...rt.config.whitelist],
@@ -347,6 +350,7 @@ export function setupGeneralTab(ctx) {
     '#aa-swipe': 'handleSwipe',
     '#aa-think': 'skipThinkBlock',
     '#aa-toast': 'showToast',
+    '#aa-capsule': 'showCapsule',
     '#aa-sanitize-vars': 'sanitizeVariables',
     '#aa-sanitize-chat-vars': 'sanitizeChatVariables'
   };
@@ -472,21 +476,28 @@ export function setupGeneralTab(ctx) {
     },
     'run-latest': async (btn, ev) => {
   syncConfigFromStorage();
-  const r = await processLatestAssistant();
-  renderHistory();
-  if (r && r.restoredToRaw) {
-    showActionFeedback(
-      'ok',
-      r.varChanged
-        ? `已重配第 ${r.messageId} 楼：正文已恢复原文，变量净化 ${r.hitCount} 处。`
-        : `已重配第 ${r.messageId} 楼：已按当前配置恢复原文。`
-    );
-  } else if (r && r.changed) {
-    showActionFeedback('ok', `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
-  } else if (r && r.reason === 'no-assistant') {
-    showActionFeedback('warn', '最近楼层中未找到 AI 回复。');
-  } else {
-    showActionFeedback('info', '最新 AI 回复按当前配置无需改动。');
+  btn.disabled = true;
+  try {
+    const r = await processLatestAssistant();
+    renderHistory();
+    if (r && r.reason === 'chat-changed') {
+      showActionFeedback('warn', '操作期间检测到切换存档，已自动取消本次重配以防串文。');
+    } else if (r && r.restoredToRaw) {
+      showActionFeedback(
+        'ok',
+        r.varChanged
+          ? `已重配第 ${r.messageId} 楼：正文已恢复原文，变量净化 ${r.hitCount} 处。`
+          : `已重配第 ${r.messageId} 楼：已按当前配置恢复原文。`
+      );
+    } else if (r && r.changed) {
+      showActionFeedback('ok', `已重配第 ${r.messageId} 楼（共处理 ${r.hitCount} 处替换）。`);
+    } else if (r && r.reason === 'no-assistant') {
+      showActionFeedback('warn', '最近楼层中未找到 AI 回复。');
+    } else {
+      showActionFeedback('info', '最新 AI 回复按当前配置无需改动。');
+    }
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
   }
   return;
     },
@@ -498,6 +509,8 @@ export function setupGeneralTab(ctx) {
     renderHistory();
     if (vRes.changed) {
       showActionFeedback('ok', `已净化变量 ${vRes.hitCount} 处（${formatPairsPreview(vRes.details)}），并刷新状态栏显示。`);
+    } else if (vRes.reason === 'chat-changed') {
+      showActionFeedback('warn', '操作期间检测到切换存档，已自动取消本次变量净化以防串写。');
     } else if (vRes.reason === 'no-variable-api') {
       showActionFeedback('warn', '当前环境未检测到酒馆变量接口，无法读取变量。');
     } else {
@@ -518,12 +531,21 @@ export function setupGeneralTab(ctx) {
   return;
     },
     'revert': async (btn, ev) => {
-  const rev = await revertLast();
-  renderHistory();
-  if (rev && rev.reverted) {
-    showActionFeedback('ok', rev.varsReverted ? '已撤回上次替换与变量修改。' : '已撤回上次替换。');
-  } else {
-    showActionFeedback('warn', '当前会话暂无可撤回的替换记录。');
+  btn.disabled = true;
+  try {
+    const rev = await revertLast();
+    renderHistory();
+    if (rev && rev.reverted) {
+      showActionFeedback('ok', rev.varsReverted ? '已撤回上次替换与变量修改。' : '已撤回上次替换。');
+    } else if (rev && rev.reason === 'content-mismatch') {
+      showActionFeedback('warn', `第 ${rev.messageId} 楼正文已变动或已切换分支/存档，为防覆盖当前内容已取消撤回。`);
+    } else if (rev && rev.reason === 'chat-changed') {
+      showActionFeedback('warn', '已切换聊天存档，无法撤回上一对话的替换记录。');
+    } else {
+      showActionFeedback('warn', '当前会话暂无可撤回的替换记录。');
+    }
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
   }
   return;
     },

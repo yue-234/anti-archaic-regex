@@ -816,6 +816,410 @@ function registerTests(test) {
     runtime.destroy();
     assert.strictEqual((listeners.get('MESSAGE_RECEIVED') || new Set()).size, 0);
   });
+
+  test('跨存档 / 切 Swipe / 手改楼层重配与撤回防串文回归（根治旧档文章覆盖新档）', async () => {
+    const { pathToFileURL } = require('url');
+    const distPath = path.join(REPO_ROOT, 'dist', 'anti-archaic.js');
+    const mod = await import(pathToFileURL(distPath).href);
+
+    const sessionMap = new Map();
+    const sharedSessionStorage = {
+      getItem: k => (sessionMap.has(k) ? sessionMap.get(k) : null),
+      setItem: (k, v) => sessionMap.set(k, String(v)),
+      removeItem: k => sessionMap.delete(k)
+    };
+
+    const chats = {
+      'chat-A': {
+        characterId: 1,
+        messages: [
+          { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档A第八楼】掌柜递出玉佩，伙计拿来毛笔。' }
+        ]
+      },
+      'chat-B': {
+        characterId: 2,
+        messages: [
+          { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档B第八楼】同僚拿着青石与玉佩站在店铺前。' }
+        ]
+      }
+    };
+    let activeChatId = 'chat-A';
+    let setChatLog = [];
+    const listeners = new Map();
+
+    const makeEnv = ({ delayRead = null } = {}) => ({
+      hasTavernHelper: true,
+      tavern_events: {
+        MESSAGE_RECEIVED: 'MESSAGE_RECEIVED',
+        MESSAGE_SWIPED: 'MESSAGE_SWIPED',
+        CHAT_CHANGED: 'CHAT_CHANGED'
+      },
+      SillyTavern: {
+        getContext: () => ({
+          chatId: activeChatId,
+          characterId: chats[activeChatId].characterId,
+          getCurrentChatId: () => activeChatId
+        })
+      },
+      eventOn: (evt, fn) => {
+        if (!listeners.has(evt)) listeners.set(evt, new Set());
+        listeners.get(evt).add(fn);
+        return { stop: () => listeners.get(evt)?.delete(fn) };
+      },
+      eventRemoveListener: (evt, fn) => listeners.get(evt)?.delete(fn),
+      getChatMessages: async id => {
+        if (typeof delayRead === 'function') {
+          await delayRead(id);
+        }
+        const m = chats[activeChatId].messages.find(x => x.message_id === id);
+        return m ? [{ ...m }] : [];
+      },
+      getLastMessageId: () => {
+        const list = chats[activeChatId].messages;
+        return list.length > 0 ? list[list.length - 1].message_id : -1;
+      },
+      setChatMessages: async updates => {
+        for (const u of updates) {
+          setChatLog.push({ chatId: activeChatId, messageId: u.message_id, message: u.message });
+          const target = chats[activeChatId].messages.find(x => x.message_id === u.message_id);
+          if (target && typeof u.message === 'string') target.message = u.message;
+        }
+      },
+      sessionStorage: sharedSessionStorage,
+      toastr: { info() {}, success() {}, warning() {} }
+    });
+
+    const emit = async (evt, payload) => {
+      for (const fn of [...(listeners.get(evt) || [])]) {
+        await fn(payload);
+      }
+    };
+
+    const rt = mod.initTavernHelper(makeEnv());
+
+    // 1. 档 A #8 楼自动处理 -> 切到档 B（触发 CHAT_CHANGED）-> 档 B #8 楼自动处理 -> 改白名单后点重配最新回复
+    await emit('MESSAGE_RECEIVED', 8);
+    assert.ok(chats['chat-A'].messages[0].message.startsWith('【档A第八楼】'), '档A处理正常');
+    assert.ok(chats['chat-A'].messages[0].message.includes('老板') && chats['chat-A'].messages[0].message.includes('吊坠'));
+    assert.strictEqual(rt.getHistory().length, 1);
+
+    activeChatId = 'chat-B';
+    await emit('CHAT_CHANGED', 'chat-B');
+    assert.strictEqual(rt.getHistory().length, 0, 'CHAT_CHANGED 必须清空上个档的替换记录');
+
+    // 在档 B 尚未处理前点撤回，绝不能把档 A #8 楼文章写进档 B #8 楼
+    const revEmpty = await rt.revertLast();
+    assert.strictEqual(revEmpty.reverted, false);
+    assert.strictEqual(chats['chat-B'].messages[0].message, '【档B第八楼】同僚拿着青石与玉佩站在店铺前。');
+
+    // 档 B #8 楼自动处理后再修改白名单点击重配最新回复
+    await emit('MESSAGE_RECEIVED', 8);
+    assert.ok(chats['chat-B'].messages[0].message.startsWith('【档B第八楼】'));
+    assert.ok(chats['chat-B'].messages[0].message.includes('同事') && chats['chat-B'].messages[0].message.includes('吊坠'));
+
+    rt.setConfig({ whitelist: ['玉佩'] });
+    const reB = await rt.processLatestAssistant();
+    assert.strictEqual(reB.changed, true);
+    assert.strictEqual(reB.fromRaw, true);
+    assert.ok(
+      chats['chat-B'].messages[0].message.startsWith('【档B第八楼】'),
+      `重配档B绝不得串入档A正文，实际: ${chats['chat-B'].messages[0].message}`
+    );
+    assert.ok(chats['chat-B'].messages[0].message.includes('玉佩'), '档B白名单重配应恢复档B自己的“玉佩”');
+    assert.ok(!chats['chat-B'].messages[0].message.includes('档A'), '档B绝不得包含档A任何内容');
+
+    // 2. 极端场景：宿主切换 chatId 但漏发 CHAT_CHANGED 事件，连续两次重配也绝不得把旧档文章写入新档
+    rt.setConfig({ whitelist: [] });
+    chats['chat-A'].messages[0].message = '【档A二轮】掌柜收起玉佩。';
+    activeChatId = 'chat-A';
+    // 刻意不 emit('CHAT_CHANGED')
+    const reA1 = await rt.processLatestAssistant();
+    assert.strictEqual(reA1.changed, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A二轮】老板收起吊坠。');
+    rt.setConfig({ whitelist: ['玉佩'] });
+    const reA2 = await rt.processLatestAssistant();
+    assert.strictEqual(reA2.changed, true);
+    assert.strictEqual(reA2.fromRaw, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A二轮】老板收起玉佩。', '漏发 CHAT_CHANGED 时二次重配也必须以档A原文为基准');
+
+    // 3. 同档同楼层切换 Swipe（swipe_id 0 -> 1）自动处理后再点重配，绝不得把 Swipe 0 原文覆盖进 Swipe 1
+    rt.setConfig({ whitelist: [] });
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 1, role: 'assistant', message: '【档A分支1】老夫拿出玉佩。' };
+    await emit('MESSAGE_SWIPED', 8);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A分支1】我拿出吊坠。');
+    rt.setConfig({ whitelist: ['玉佩'] });
+    const reSwipe1 = await rt.processLatestAssistant();
+    assert.strictEqual(reSwipe1.changed, true);
+    assert.strictEqual(reSwipe1.fromRaw, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A分支1】我拿出玉佩。', 'Swipe 1 重配绝不得退回 Swipe 0 正文');
+
+    // 4. 用户手工编辑楼层正文后再连续两次重配，第二次重配必须以手改文为基准，绝不得弹回旧文
+    rt.setConfig({ whitelist: [] });
+    chats['chat-A'].messages[0].message = '【用户手改版】掌柜留下玉佩。';
+    const reEdit1 = await rt.processLatestAssistant();
+    assert.strictEqual(reEdit1.changed, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【用户手改版】老板留下吊坠。');
+    rt.setConfig({ whitelist: ['玉佩'] });
+    const reEdit2 = await rt.processLatestAssistant();
+    assert.strictEqual(reEdit2.changed, true);
+    assert.strictEqual(reEdit2.fromRaw, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【用户手改版】老板留下玉佩。', '手改正文后的二次重配必须基于手改文，绝不得还原到旧文章');
+
+    // 5. 正文已被手改或 swipe_id 缺失/不匹配时点「撤回上次替换」，必须拒绝覆盖以防误毁当前正文
+    chats['chat-A'].messages[0].message = '【用户刚写完的新内容，绝不可被旧撤回覆盖】';
+    const revMismatch = await rt.revertLast();
+    assert.strictEqual(revMismatch.reverted, false);
+    assert.strictEqual(revMismatch.reason, 'content-mismatch');
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【用户刚写完的新内容，绝不可被旧撤回覆盖】');
+
+    // 5b. 记录带 swipe_id=1，当前楼层缺失 swipe_id（单边 null）也必须拦截撤回
+    rt.setConfig({ whitelist: [] });
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 1, role: 'assistant', message: '【单边Swipe校验】掌柜送出玉佩。' };
+    await rt.processLatestAssistant();
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【单边Swipe校验】老板送出吊坠。');
+    delete chats['chat-A'].messages[0].swipe_id;
+    const revSwipeNull = await rt.revertLast();
+    assert.strictEqual(revSwipeNull.reverted, false);
+    assert.strictEqual(revSwipeNull.reason, 'content-mismatch', '单边 swipe_id 缺失不得放行撤回');
+
+    // 6. 跨档重载 sessionStorage 指纹隔离：档 A 落盘后在档 B 初始化不得恢复档 A 快照；切回档 A 初始化仍可无损恢复
+    rt.setConfig({ whitelist: [] });
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档A持久化】掌柜送出玉佩。' };
+    await rt.processLatestAssistant();
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A持久化】老板送出吊坠。');
+    rt.destroy();
+
+    activeChatId = 'chat-B';
+    chats['chat-B'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档B纯净文】你好世界。' };
+    const rtInB = mod.initTavernHelper(makeEnv());
+    assert.strictEqual(rtInB.getHistory().length, 0, '跨档重载绝不得从 sessionStorage 恢复上个档的历史记录');
+    const revInB = await rtInB.revertLast();
+    assert.strictEqual(revInB.reverted, false);
+    assert.strictEqual(chats['chat-B'].messages[0].message, '【档B纯净文】你好世界。');
+    rtInB.destroy();
+
+    // 切回档 A 写入快照后再次同档重载，应无损恢复
+    activeChatId = 'chat-A';
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档A同档重载】掌柜送出玉佩。' };
+    const rtA1 = mod.initTavernHelper(makeEnv());
+    await rtA1.processLatestAssistant();
+    rtA1.destroy();
+
+    const rtA2 = mod.initTavernHelper(makeEnv());
+    assert.strictEqual(rtA2.getHistory().length, 1, '同档重载应无损恢复本轮替换记录');
+    rtA2.setConfig({ whitelist: ['玉佩'] });
+    const reSameChatReload = await rtA2.processLatestAssistant();
+    assert.strictEqual(reSameChatReload.fromRaw, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【档A同档重载】老板送出玉佩。');
+    rtA2.destroy();
+
+    // 7. 异步切档竞态：重配读取挂起期间发生 CHAT_CHANGED，绝不得把档 A 的文章写进档 B
+    activeChatId = 'chat-A';
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档A竞态文】掌柜递出玉佩。' };
+    chats['chat-B'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【档B安全文】保持原样不动。' };
+    setChatLog = [];
+    let releaseRead = null;
+    let readHitCount = 0;
+    const rtRace = mod.initTavernHelper(
+      makeEnv({
+        delayRead: async () => {
+          readHitCount++;
+          // 在 processMessage 读取档A第8楼时挂起，等外部触发切档再返回
+          if (readHitCount === 2) {
+            await new Promise(resolve => {
+              releaseRead = resolve;
+            });
+          }
+        }
+      })
+    );
+    const pendingReprocess = rtRace.processLatestAssistant();
+    await new Promise(r => setTimeout(r, 10));
+    assert.strictEqual(typeof releaseRead, 'function', '应已进入 processMessage 的读取阶段');
+    activeChatId = 'chat-B';
+    await emit('CHAT_CHANGED', 'chat-B');
+    releaseRead();
+    const raceRes = await pendingReprocess;
+    assert.strictEqual(raceRes.changed, false);
+    assert.strictEqual(raceRes.reason, 'chat-changed', '读取期间切档必须立刻中止写入');
+    assert.strictEqual(setChatLog.length, 0, '切档竞态下绝不得调用 setChatMessages 写回任何内容');
+    assert.strictEqual(chats['chat-B'].messages[0].message, '【档B安全文】保持原样不动。');
+    rtRace.destroy();
+
+    // 8. 并发防重入：同时调用两次 revertLast，第二次必须直接返回 reentrant，避免并发双写
+    activeChatId = 'chat-A';
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【并发撤回测试】掌柜递来玉佩。' };
+    let releaseRevRead = null;
+    let holdNextRevRead = false;
+    const rtReent = mod.initTavernHelper(
+      makeEnv({
+        delayRead: async () => {
+          if (holdNextRevRead) {
+            holdNextRevRead = false;
+            await new Promise(resolve => {
+              releaseRevRead = resolve;
+            });
+          }
+        }
+      })
+    );
+    await rtReent.processLatestAssistant();
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【并发撤回测试】老板递来吊坠。');
+    holdNextRevRead = true;
+    const revP1 = rtReent.revertLast();
+    await new Promise(r => setTimeout(r, 10));
+    assert.strictEqual(typeof releaseRevRead, 'function', '第一次撤回必须处于异步读楼挂起态');
+    const revP2 = await rtReent.revertLast();
+    assert.strictEqual(revP2.reverted, false);
+    assert.strictEqual(revP2.reason, 'reentrant', '并发二次调用 revertLast 必须被运行时锁拦截');
+    releaseRevRead();
+    const revRes1 = await revP1;
+    assert.strictEqual(revRes1.reverted, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【并发撤回测试】掌柜递来玉佩。');
+    rtReent.destroy();
+
+    // 9. processMessage 持有楼层锁期间并发调用 revertLast：必须返回 reentrant 且绝不得误删原 processingIds 锁
+    activeChatId = 'chat-A';
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【锁安全测试】掌柜递来玉佩。' };
+    let releaseProcLock = null;
+    let holdNextProcRead = false;
+    const rtLock = mod.initTavernHelper(
+      makeEnv({
+        delayRead: async () => {
+          if (holdNextProcRead) {
+            holdNextProcRead = false;
+            await new Promise(resolve => {
+              releaseProcLock = resolve;
+            });
+          }
+        }
+      })
+    );
+    await rtLock.processMessage(8, { force: true });
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【锁安全测试】老板递来吊坠。');
+    holdNextProcRead = true;
+    const procP1 = rtLock.processMessage(8, { force: true, reprocessFromRaw: true });
+    await new Promise(r => setTimeout(r, 10));
+    const revWhileProc = await rtLock.revertLast();
+    assert.strictEqual(revWhileProc.reverted, false);
+    assert.strictEqual(revWhileProc.reason, 'reentrant', '楼层处理期间并发撤回必须被互斥拦截');
+    const procP2 = await rtLock.processMessage(8, { force: true });
+    assert.strictEqual(procP2.changed, false);
+    assert.strictEqual(procP2.reason, 'reentrant', 'revertLast 冲突早退绝不得误删正在运行的 processingIds 锁');
+    releaseProcLock();
+    await procP1;
+    rtLock.destroy();
+
+    // 10. 带 chatId 宿主上：正文+变量混合记录经重配恢复原文（clearTextHistory）后，同档 revertLast 必须仍能正常撤回变量；且旧版 v1 无指纹快照必须被丢弃
+    activeChatId = 'chat-A';
+    let floorVarsA = { 备注: '掌柜藏着玉佩' };
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【混合降级测试】掌柜递来玉佩。' };
+    const envWithVars = {
+      ...makeEnv(),
+      getVariables: ({ type, message_id }) => (type === 'message' && message_id === 8 ? JSON.parse(JSON.stringify(floorVarsA)) : {}),
+      replaceVariables: (next, { type, message_id }) => {
+        if (type === 'message' && message_id === 8) floorVarsA = JSON.parse(JSON.stringify(next));
+      }
+    };
+    const rtMix = mod.initTavernHelper(envWithVars);
+    rtMix.setConfig({ sanitizeVariables: true, whitelist: [] });
+    await rtMix.processMessage(8, { force: true });
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【混合降级测试】老板递来吊坠。');
+    assert.strictEqual(floorVarsA.备注, '老板藏着吊坠');
+    // 全白名单重配恢复原文 -> clearTextHistory 降级为 variables，必须保留 chatKey
+    rtMix.setConfig({ whitelist: ['掌柜', '玉佩'] });
+    const repMix = await rtMix.processLatestAssistant();
+    assert.strictEqual(repMix.restoredToRaw, true);
+    assert.strictEqual(chats['chat-A'].messages[0].message, '【混合降级测试】掌柜递来玉佩。');
+    const revVarsOnly = await rtMix.revertLast();
+    assert.strictEqual(revVarsOnly.reverted, true, 'clearTextHistory 保留 chatKey 后同档必须可正常撤回变量');
+    assert.strictEqual(revVarsOnly.varsReverted, true);
+    assert.strictEqual(floorVarsA.备注, '掌柜藏着玉佩');
+    rtMix.destroy();
+
+    // 旧版 version:1 无 chatKey 快照在具备 chatId 能力的宿主上必须被直接丢弃
+    sessionMap.set(
+      'anti_archaic_helper_session_v1',
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        historyList: [{ messageId: 8, rawText: '旧v1原文', newText: '旧v1改后', hitCount: 1, hits: [], details: [] }],
+        rawOrigins: [[8, { rawText: '旧v1原文', lastWrittenText: '旧v1改后' }]],
+        reverted: []
+      })
+    );
+    const rtV1Drop = mod.initTavernHelper(makeEnv());
+    assert.strictEqual(rtV1Drop.getHistory().length, 0, '带 chatId 的宿主不得恢复无指纹的旧版 v1 会话快照');
+    rtV1Drop.destroy();
+
+    // 11. 无 getCurrentChatId/SillyTavern 宿主触发带参 CHAT_CHANGED('chat-2') 后，不得误判 chat-changed 锁死
+    const noIdListeners = new Map();
+    const noIdMsgs = [{ message_id: 2, role: 'assistant', message: '掌柜送来玉佩。' }];
+    const rtNoId = mod.initTavernHelper({
+      hasTavernHelper: true,
+      tavern_events: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', CHAT_CHANGED: 'CHAT_CHANGED' },
+      eventOn: (evt, fn) => {
+        if (!noIdListeners.has(evt)) noIdListeners.set(evt, new Set());
+        noIdListeners.get(evt).add(fn);
+        return { stop: () => noIdListeners.get(evt)?.delete(fn) };
+      },
+      getChatMessages: id => noIdMsgs.filter(m => m.message_id === id).map(m => ({ ...m })),
+      getLastMessageId: () => 2,
+      setChatMessages: updates => {
+        for (const u of updates) {
+          const target = noIdMsgs.find(m => m.message_id === u.message_id);
+          if (target && typeof u.message === 'string') target.message = u.message;
+        }
+      },
+      toastr: { info() {}, success() {}, warning() {} }
+    });
+    for (const fn of [...(noIdListeners.get('CHAT_CHANGED') || [])]) await fn('chat-2');
+    const noIdRes = await rtNoId.processLatestAssistant();
+    assert.strictEqual(noIdRes.changed, true, '无 chatId 宿主触发带参 CHAT_CHANGED 后必须正常重配，绝不得永久锁死');
+    assert.strictEqual(noIdMsgs[0].message, '老板送来吊坠。');
+    const noIdRev = await rtNoId.revertLast();
+    assert.strictEqual(noIdRev.reverted, true);
+    assert.strictEqual(noIdMsgs[0].message, '掌柜送来玉佩。');
+    rtNoId.destroy();
+
+    // 12. processMessage 写完正文正进入 sanitizeVariablesNow 挂起阶段时并发调 revertLast：必须先判锁返回 reentrant 且绝不误删历史
+    activeChatId = 'chat-A';
+    chats['chat-A'].messages[0] = { message_id: 8, swipe_id: 0, role: 'assistant', message: '【写后并发测试】掌柜递来玉佩。' };
+    let releaseVarRead = null;
+    let holdVarRead = false;
+    let varData12 = { 描述: '同僚到访' };
+    const rtPostWrite = mod.initTavernHelper({
+      ...makeEnv(),
+      getVariables: async ({ type, message_id }) => {
+        if (type === 'message' && message_id === 8 && holdVarRead) {
+          holdVarRead = false;
+          await new Promise(resolve => {
+            releaseVarRead = resolve;
+          });
+        }
+        return type === 'message' && message_id === 8 ? JSON.parse(JSON.stringify(varData12)) : {};
+      },
+      replaceVariables: (next, { type, message_id }) => {
+        if (type === 'message' && message_id === 8) varData12 = JSON.parse(JSON.stringify(next));
+      }
+    });
+    rtPostWrite.setConfig({ sanitizeVariables: true, whitelist: [] });
+    await rtPostWrite.processMessage(8, { force: true });
+    assert.strictEqual(rtPostWrite.getHistory().length, 1);
+    // 重配改白名单并挂起在写完正文后的 sanitizeVariablesNow 读阶段
+    rtPostWrite.setConfig({ whitelist: ['玉佩'] });
+    holdVarRead = true;
+    const rePostWriteP = rtPostWrite.processLatestAssistant();
+    await new Promise(r => setTimeout(r, 15));
+    assert.strictEqual(typeof releaseVarRead, 'function', '应已挂起在写完正文后的变量净化阶段');
+    const revDuringVar = await rtPostWrite.revertLast();
+    assert.strictEqual(revDuringVar.reverted, false);
+    assert.strictEqual(revDuringVar.reason, 'reentrant', '写后持锁期间并发撤回必须先拦截为 reentrant');
+    assert.strictEqual(rtPostWrite.getHistory().length, 1, '并发撤回被锁拦截绝不得误删历史记录');
+    releaseVarRead();
+    await rePostWriteP;
+    rtPostWrite.destroy();
+  });
 }
 
 module.exports = registerTests;

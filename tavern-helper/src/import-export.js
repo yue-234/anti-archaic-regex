@@ -106,6 +106,7 @@ function parseIncomingPayload(rawInput) {
     'skipThinkBlock',
     'handleSwipe',
     'showToast',
+    'showCapsule',
     'sanitizeVariables',
     'sanitizeChatVariables'
   ];
@@ -645,6 +646,7 @@ export function previewImportConfigData(rawInput, currentConfig = DEFAULT_CONFIG
     ['handleSwipe', '切换 Swipe 自动处理'],
     ['skipThinkBlock', '跳过思考链（含常见思维链标签）'],
     ['showToast', '替换后弹出轻提示'],
+    ['showCapsule', '后台运行状态悬浮胶囊'],
     ['sanitizeVariables', '同步净化楼层变量文本'],
     ['sanitizeChatVariables', '变量净化包含聊天级变量']
   ];
@@ -789,6 +791,7 @@ export function importConfigData(rawInput, currentConfig = DEFAULT_CONFIG, optio
       skipThinkBlock: pickBool('skipThinkBlock'),
       handleSwipe: pickBool('handleSwipe'),
       showToast: pickBool('showToast'),
+      showCapsule: pickBool('showCapsule'),
       sanitizeVariables: pickBool('sanitizeVariables'),
       sanitizeChatVariables: pickBool('sanitizeChatVariables'),
       whitelist: [...cur.whitelist, ...incoming.whitelist],

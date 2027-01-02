@@ -370,6 +370,7 @@ export function normalizeConfig(input) {
     skipThinkBlock: Boolean(src.skipThinkBlock),
     handleSwipe: src.handleSwipe !== false,
     showToast: src.showToast !== false,
+    showCapsule: src.showCapsule !== false,
     sanitizeVariables: Boolean(src.sanitizeVariables),
     sanitizeChatVariables: Boolean(src.sanitizeChatVariables),
     whitelist: toStrArray(src.whitelist),

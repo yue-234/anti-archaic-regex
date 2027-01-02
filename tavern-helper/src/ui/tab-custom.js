@@ -838,7 +838,7 @@ export function setupCustomTab(ctx) {
     },
     'quarantine-ai-review': async (btn, ev) => {
   if (isQuarantineReviewRunning()) return;
-  if (state.scanRunning) {
+  if (rt.manualScanState && rt.manualScanState.running) {
     renderQuarantineBox('AI 扫描正在进行中，请稍候或先取消扫描后再使用 AI 挑选', 'warn');
     return;
   }

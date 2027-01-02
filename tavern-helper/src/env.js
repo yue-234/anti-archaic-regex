@@ -100,6 +100,7 @@ export function resolveTavernEnv(customEnv = null) {
   const getChatMessages = pick('getChatMessages');
   const setChatMessages = pick('setChatMessages');
   const getLastMessageId = pick('getLastMessageId');
+  const getCurrentChatId = pickMethod('getCurrentChatId');
   const generateRaw = pick('generateRaw');
   const getModelList = pickMethod('getModelList');
   const stopGenerationById = pick('stopGenerationById');
@@ -139,6 +140,7 @@ export function resolveTavernEnv(customEnv = null) {
     getChatMessages,
     setChatMessages,
     getLastMessageId,
+    getCurrentChatId,
     generateRaw,
     getModelList,
     stopGenerationById,

@@ -15,6 +15,9 @@ import {
   SESSION_HANDOFF_KEY,
   BUTTON_NAME,
   PANEL_ID,
+  CAPSULE_ID,
+  CAPSULE_DONE_DURATION_MS,
+  CAPSULE_ERROR_DURATION_MS,
   GLOBAL_KEY,
   MAX_HISTORY_RECORDS,
   MAX_FLOOR_CACHE,
@@ -67,6 +70,7 @@ import {
   formatPairsPreview
 } from './env.js';
 import { openTavernPanel } from './ui/panel.js';
+import { createFloatingCapsule } from './ui/capsule.js';
 
 export function initTavernHelper(customEnv = null) {
   const env = resolveTavernEnv(customEnv);
@@ -93,10 +97,12 @@ export function initTavernHelper(customEnv = null) {
     try {
       const staleDoc = getUiDocument();
       if (staleDoc && typeof staleDoc.querySelectorAll === 'function') {
-        staleDoc.querySelectorAll(`#${PANEL_ID}`).forEach(el => el.remove());
+        staleDoc.querySelectorAll(`#${PANEL_ID}, #${CAPSULE_ID}, #${CAPSULE_ID}-style`).forEach(el => el.remove());
       } else if (staleDoc && typeof staleDoc.getElementById === 'function') {
-        const stalePanel = staleDoc.getElementById(PANEL_ID);
-        if (stalePanel) stalePanel.remove();
+        for (const id of [PANEL_ID, CAPSULE_ID, `${CAPSULE_ID}-style`]) {
+          const staleEl = staleDoc.getElementById(id);
+          if (staleEl) staleEl.remove();
+        }
       }
     } catch {
       // ignore
@@ -109,15 +115,17 @@ export function initTavernHelper(customEnv = null) {
   let lastConfigRaw = initLoaded.raw;
   let configLoadCorrupted = !initLoaded.ok && initLoaded.reason === 'parse-error';
   let activePanelSyncUi = null;
+  let activePanelSyncHistory = null;
   let activePanelSyncScanner = null;
   let activePanelSyncPatrol = null;
-  let activeScanInvalidateOnSwipe = null;
+  let activePanelSyncManualScan = null;
   let dismissedScannerPromptRev = 0;
 
   const bgPatrolState = {
     chatEpoch: 0,
     timerId: null,
     inFlight: false,
+    capsuleActive: false,
     abortCtrl: null
   };
 
@@ -130,6 +138,26 @@ export function initTavernHelper(customEnv = null) {
     targetCount: 0
   };
 
+  const manualScanState = {
+    running: false,
+    capsuleActive: false,
+    gen: 0,
+    abortCtrl: null,
+    sourceText: '',
+    targetMessageId: null,
+    targetChatKey: null,
+    reprocessChecked: true,
+    candidates: [],
+    candidateSeq: 0,
+    statusMsg: '',
+    statusTone: '',
+    debugInfo: null,
+    sourceHint: '',
+    targetInvalidatedNote: ''
+  };
+
+  let floatingCapsule = null;
+
   const notifyPanelQuarantineSync = (opts = null) => {
     if (typeof activePanelSyncPatrol === 'function') {
       try {
@@ -140,9 +168,24 @@ export function initTavernHelper(customEnv = null) {
     }
   };
 
+  const notifyPanelManualScanSync = (opts = null) => {
+    if (typeof activePanelSyncManualScan === 'function') {
+      try {
+        activePanelSyncManualScan(opts);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const setQuarantineStatus = (msg = '', tone = '') => {
     quarantineReviewState.statusMsg = String(msg || '');
     quarantineReviewState.statusTone = tone || '';
+  };
+
+  const setManualScanStatus = (msg = '', tone = '') => {
+    manualScanState.statusMsg = String(msg || '');
+    manualScanState.statusTone = tone || '';
   };
 
   const cancelQuarantineReview = ({
@@ -168,10 +211,78 @@ export function initTavernHelper(customEnv = null) {
       setQuarantineStatus(statusMsg, statusTone);
       notifyPanelQuarantineSync();
     }
+    if (wasRunning && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: 'quarantine-review',
+        outcome: silent ? 'silent-end' : 'cancelled',
+        tab: 'custom'
+      });
+    }
     return wasRunning;
   };
 
-  const clearBgPatrol = ({ abortOnly = false } = {}) => {
+  const cancelManualScan = ({
+    silent = false,
+    clearResults = false,
+    statusMsg = '已取消当前 AI 扫描。',
+    statusTone = 'muted'
+  } = {}) => {
+    const wasRunning = Boolean(manualScanState.running);
+    const wasCapsuleActive = Boolean(manualScanState.capsuleActive);
+    manualScanState.gen++;
+    manualScanState.running = false;
+    manualScanState.capsuleActive = false;
+    manualScanState.targetInvalidatedNote = '';
+    if (manualScanState.abortCtrl) {
+      try {
+        manualScanState.abortCtrl.abort();
+      } catch {
+        // ignore
+      }
+      manualScanState.abortCtrl = null;
+    }
+    if (clearResults) {
+      manualScanState.sourceText = '';
+      manualScanState.targetMessageId = null;
+      manualScanState.targetChatKey = null;
+      manualScanState.candidates = [];
+      manualScanState.debugInfo = null;
+      manualScanState.sourceHint = '';
+      setManualScanStatus('', '');
+    } else if (silent) {
+      if (wasRunning) setManualScanStatus('', '');
+    } else if (wasRunning) {
+      setManualScanStatus(statusMsg, statusTone);
+    }
+    if (!silent || clearResults) {
+      notifyPanelManualScanSync({ syncSource: clearResults, syncResults: clearResults });
+    }
+    if ((wasRunning || wasCapsuleActive) && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: 'manual-scan',
+        outcome: silent || !wasCapsuleActive ? 'silent-end' : 'cancelled',
+        tab: 'ai'
+      });
+    }
+    return wasRunning;
+  };
+
+  const detachManualScanTargetOnFloorChange = swipedMessageId => {
+    const isChatChanged = swipedMessageId === null;
+    if (manualScanState.targetMessageId !== null && (isChatChanged || manualScanState.targetMessageId === swipedMessageId)) {
+      manualScanState.targetMessageId = null;
+      manualScanState.targetChatKey = null;
+      if (manualScanState.running) {
+        manualScanState.targetInvalidatedNote = isChatChanged
+          ? '（期间已切换对话，已自动取消补洗绑定）'
+          : '（期间楼层已切换，已自动取消补洗绑定）';
+      }
+      notifyPanelManualScanSync({ syncReprocess: true });
+    }
+  };
+
+  const clearBgPatrol = ({ abortOnly = false, notifyCapsuleOutcome = null } = {}) => {
+    const wasCapsuleActive = Boolean(bgPatrolState.inFlight && bgPatrolState.capsuleActive);
     if (bgPatrolState.timerId !== null) {
       clearTimeout(bgPatrolState.timerId);
       bgPatrolState.timerId = null;
@@ -185,6 +296,14 @@ export function initTavernHelper(customEnv = null) {
       bgPatrolState.abortCtrl = null;
     }
     bgPatrolState.inFlight = false;
+    bgPatrolState.capsuleActive = false;
+    if (wasCapsuleActive && floatingCapsule && !destroyed) {
+      floatingCapsule.notifyTaskFinished({
+        taskType: 'bg-patrol',
+        outcome: notifyCapsuleOutcome || 'silent-end',
+        tab: 'custom'
+      });
+    }
     if (!abortOnly && typeof activePanelSyncPatrol === 'function') {
       try {
         activePanelSyncPatrol();
@@ -193,6 +312,50 @@ export function initTavernHelper(customEnv = null) {
       }
     }
   };
+
+  const getActiveCapsuleTasks = () => {
+    const list = [];
+    if (manualScanState.running && manualScanState.capsuleActive) {
+      list.push({ type: 'manual-scan', runningLabel: 'AI 扫描中…', tab: 'ai' });
+    }
+    if (quarantineReviewState.running) {
+      list.push({ type: 'quarantine-review', runningLabel: 'AI 挑选中…', tab: 'custom' });
+    }
+    if (bgPatrolState.inFlight && bgPatrolState.capsuleActive) {
+      list.push({ type: 'bg-patrol', runningLabel: 'AI 巡检中…', tab: 'custom' });
+    }
+    return list;
+  };
+
+  floatingCapsule = createFloatingCapsule({
+    storage: configStore,
+    isEnabled: () => Boolean(config.showCapsule),
+    getActiveTasks: getActiveCapsuleTasks,
+    onCancelTask: taskType => {
+      if (taskType === 'manual-scan') {
+        cancelManualScan({ statusMsg: '已取消本次 AI 扫描。', statusTone: 'muted' });
+      } else if (taskType === 'quarantine-review') {
+        cancelQuarantineReview();
+      } else if (taskType === 'bg-patrol') {
+        clearBgPatrol({ notifyCapsuleOutcome: 'cancelled' });
+      }
+    },
+    onOpenTab: tab => {
+      openPanel(tab || 'ai');
+    },
+    doneDurationMs:
+      customEnv && Number.isFinite(Number(customEnv.capsuleDoneDurationMs))
+        ? Math.max(0, Number(customEnv.capsuleDoneDurationMs))
+        : CAPSULE_DONE_DURATION_MS,
+    errorDurationMs:
+      customEnv && Number.isFinite(Number(customEnv.capsuleErrorDurationMs))
+        ? Math.max(0, Number(customEnv.capsuleErrorDurationMs))
+        : CAPSULE_ERROR_DURATION_MS,
+    fadeOutMs:
+      customEnv && Number.isFinite(Number(customEnv.capsuleFadeOutMs))
+        ? Math.max(0, Number(customEnv.capsuleFadeOutMs))
+        : undefined
+  });
 
   const isHostGeneratingNow = () => {
     try {
@@ -213,8 +376,95 @@ export function initTavernHelper(customEnv = null) {
   const cleanups = [];
   let destroyed = false;
   let revertingVarsDepth = 0;
+  let revertingLast = false;
+  let processingLatest = false;
   let lastUpdateInfo = null;
   let apiRef = null;
+  let chatSessionEpoch = 0;
+
+  const hasHostChatIdentityApi = Boolean(
+    typeof env.getCurrentChatId === 'function' ||
+    (env.SillyTavern && typeof env.SillyTavern.getContext === 'function')
+  );
+
+  const getCurrentChatKey = () => {
+    try {
+      let rawId = null;
+      if (typeof env.getCurrentChatId === 'function') {
+        const res = env.getCurrentChatId();
+        if (typeof res === 'string' && res.trim()) rawId = res.trim();
+      }
+      const ctx =
+        env.SillyTavern && typeof env.SillyTavern.getContext === 'function'
+          ? env.SillyTavern.getContext()
+          : null;
+      if (ctx && typeof ctx === 'object') {
+        if (!rawId && typeof ctx.getCurrentChatId === 'function') {
+          const res = ctx.getCurrentChatId();
+          if (typeof res === 'string' && res.trim()) rawId = res.trim();
+        }
+        if (!rawId && typeof ctx.chatId === 'string' && ctx.chatId.trim()) {
+          rawId = ctx.chatId.trim();
+        }
+        if (rawId) {
+          const scopeTag =
+            ctx.groupId !== undefined && ctx.groupId !== null && String(ctx.groupId).trim() !== ''
+              ? `g:${String(ctx.groupId).trim()}`
+              : (ctx.characterId !== undefined && ctx.characterId !== null && String(ctx.characterId).trim() !== ''
+                ? `c:${String(ctx.characterId).trim()}`
+                : '');
+          return scopeTag ? `${scopeTag}|${rawId}` : rawId;
+        }
+      }
+      return rawId || null;
+    } catch {
+      return null;
+    }
+  };
+
+  let activeChatKey = getCurrentChatKey();
+
+  const isSameChatKey = (savedKey, currentKey) => {
+    const a = typeof savedKey === 'string' && savedKey.trim() ? savedKey.trim() : null;
+    const b = typeof currentKey === 'string' && currentKey.trim() ? currentKey.trim() : null;
+    return a === b;
+  };
+
+  const extractSwipeId = msg =>
+    msg && typeof msg.swipe_id === 'number' && !Number.isNaN(msg.swipe_id) ? msg.swipe_id : null;
+
+  const isSameSwipeId = (savedSwipeId, currentSwipeId) => {
+    const a = typeof savedSwipeId === 'number' && !Number.isNaN(savedSwipeId) ? savedSwipeId : null;
+    const b = typeof currentSwipeId === 'number' && !Number.isNaN(currentSwipeId) ? currentSwipeId : null;
+    return a === b;
+  };
+
+  const isChatContextStale = (startEpoch, startChatKey) => {
+    if (destroyed || chatSessionEpoch !== startEpoch) return true;
+    return !isSameChatKey(startChatKey, getCurrentChatKey());
+  };
+
+  const readFloorSwipeId = async messageId => {
+    if (typeof messageId !== 'number' || Number.isNaN(messageId) || messageId < 0) return null;
+    if (typeof env.getChatMessages !== 'function') return null;
+    try {
+      const list = await Promise.resolve(env.getChatMessages(messageId));
+      const msg = Array.isArray(list) ? list[0] : null;
+      return extractSwipeId(msg);
+    } catch {
+      return null;
+    }
+  };
+
+  const notifyPanelHistorySync = () => {
+    if (typeof activePanelSyncHistory === 'function') {
+      try {
+        activePanelSyncHistory();
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   const sessionStore = customEnv ? (customEnv.sessionStorage || null) : getSessionStorage();
   const useMemoryHandoff = !customEnv;
@@ -290,7 +540,8 @@ export function initTavernHelper(customEnv = null) {
     Boolean(d && typeof d.varPath === 'string' && /^(?:mvu|msg|chat)(?:#\d+)?(?:[.\[(]|$)/.test(d.varPath));
 
   const buildSessionSnapshot = (limit = MAX_FLOOR_CACHE, includeVarBackups = true) => ({
-    version: 1,
+    version: 2,
+    chatKey: activeChatKey || null,
     savedAt: Date.now(),
     historyList: historyList
       .filter(h => (typeof h.rawText === 'string' && typeof h.newText === 'string') || h.entryType === 'variables')
@@ -298,6 +549,8 @@ export function initTavernHelper(customEnv = null) {
       .map(h => {
         const snapEntry = {
           messageId: h.messageId,
+          chatKey: typeof h.chatKey === 'string' ? h.chatKey : (activeChatKey || null),
+          swipeId: typeof h.swipeId === 'number' && !Number.isNaN(h.swipeId) ? h.swipeId : null,
           entryType: h.entryType || (typeof h.rawText === 'string' ? 'message' : 'variables'),
           rawText: typeof h.rawText === 'string' ? h.rawText : null,
           newText: typeof h.newText === 'string' ? h.newText : null,
@@ -318,6 +571,78 @@ export function initTavernHelper(customEnv = null) {
     rawOrigins: [...rawOriginMap.entries()].slice(-limit),
     reverted: [...revertedSignatures.entries()].slice(-limit)
   });
+
+  const clearPersistedSessionState = () => {
+    if (useMemoryHandoff) {
+      try {
+        delete g[SESSION_HANDOFF_KEY];
+      } catch {
+        g[SESSION_HANDOFF_KEY] = null;
+      }
+    }
+    if (!sessionStore) return;
+    try {
+      if (typeof sessionStore.removeItem === 'function') {
+        sessionStore.removeItem(SESSION_STATE_KEY);
+      } else if (typeof sessionStore.setItem === 'function') {
+        sessionStore.setItem(
+          SESSION_STATE_KEY,
+          JSON.stringify({
+            version: 2,
+            chatKey: activeChatKey || null,
+            savedAt: Date.now(),
+            historyList: [],
+            rawOrigins: [],
+            reverted: []
+          })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const resetChatSessionState = (nextChatKey = undefined) => {
+    chatSessionEpoch++;
+    bgPatrolState.chatEpoch++;
+    activeChatKey = nextChatKey !== undefined ? (nextChatKey || null) : getCurrentChatKey();
+    historyList.length = 0;
+    rawOriginMap.clear();
+    revertedSignatures.clear();
+    clearPersistedSessionState();
+    notifyPanelHistorySync();
+  };
+
+  const ensureCurrentChatContext = () => {
+    const curKey = getCurrentChatKey();
+    if (!curKey) {
+      if (activeChatKey) {
+        resetChatSessionState(null);
+        clearBgPatrol();
+        detachManualScanTargetOnFloorChange(null);
+      }
+      return null;
+    }
+    if (activeChatKey && curKey !== activeChatKey) {
+      resetChatSessionState(curKey);
+      clearBgPatrol();
+      detachManualScanTargetOnFloorChange(null);
+      return activeChatKey;
+    }
+    if (!activeChatKey) {
+      const hasMismatchedCached =
+        historyList.some(h => !isSameChatKey(h && h.chatKey, curKey)) ||
+        [...rawOriginMap.values()].some(v => !isSameChatKey(v && v.chatKey, curKey));
+      if (hasMismatchedCached) {
+        resetChatSessionState(curKey);
+        clearBgPatrol();
+        detachManualScanTargetOnFloorChange(null);
+      } else {
+        activeChatKey = curKey;
+      }
+    }
+    return activeChatKey;
+  };
 
   const persistSessionState = () => {
     if (useMemoryHandoff) {
@@ -358,9 +683,18 @@ export function initTavernHelper(customEnv = null) {
       }
     }
     if (!snap || typeof snap !== 'object') return;
+    const curKey = getCurrentChatKey();
+    // 宿主具备聊天档位识别能力但启动瞬间尚未加载聊天（curKey 为空）时，拒绝恢复任何缓存快照以防跨档闪现/污染
+    if (hasHostChatIdentityApi && !curKey) return;
+    const snapChatKey = typeof snap.chatKey === 'string' && snap.chatKey.trim() ? snap.chatKey.trim() : null;
+    // 严格校验存档指纹：跨存档重载或旧版无指纹快照遇到带 chatId 的真实宿主时一律丢弃，绝不把上个档的原文基准恢复到新档
+    if (!isSameChatKey(snapChatKey, curKey)) return;
+    if (curKey) activeChatKey = curKey;
     if (Array.isArray(snap.historyList)) {
       for (const h of snap.historyList) {
         if (!h || typeof h.messageId !== 'number') continue;
+        const entryChatKey = typeof h.chatKey === 'string' && h.chatKey.trim() ? h.chatKey.trim() : snapChatKey;
+        if (!isSameChatKey(entryChatKey, curKey)) continue;
         const hasMsg = typeof h.rawText === 'string' && typeof h.newText === 'string';
         const isVarOnly = h.entryType === 'variables';
         if (!hasMsg && !isVarOnly) continue;
@@ -375,6 +709,8 @@ export function initTavernHelper(customEnv = null) {
         const hits = Array.isArray(h.hits) ? h.hits : [];
         historyList.push({
           messageId: h.messageId,
+          chatKey: entryChatKey,
+          swipeId: typeof h.swipeId === 'number' && !Number.isNaN(h.swipeId) ? h.swipeId : null,
           entryType: isVarOnly ? 'variables' : 'message',
           rawText: hasMsg ? h.rawText : null,
           newText: hasMsg ? h.newText : null,
@@ -400,7 +736,17 @@ export function initTavernHelper(customEnv = null) {
           typeof item[1].rawText === 'string' &&
           typeof item[1].lastWrittenText === 'string'
         ) {
-          rawOriginMap.set(item[0], { rawText: item[1].rawText, lastWrittenText: item[1].lastWrittenText });
+          const itemChatKey =
+            typeof item[1].chatKey === 'string' && item[1].chatKey.trim()
+              ? item[1].chatKey.trim()
+              : snapChatKey;
+          if (!isSameChatKey(itemChatKey, curKey)) continue;
+          rawOriginMap.set(item[0], {
+            rawText: item[1].rawText,
+            lastWrittenText: item[1].lastWrittenText,
+            chatKey: itemChatKey,
+            swipeId: typeof item[1].swipeId === 'number' && !Number.isNaN(item[1].swipeId) ? item[1].swipeId : null
+          });
         }
       }
       while (rawOriginMap.size > MAX_FLOOR_CACHE) {
@@ -448,6 +794,7 @@ export function initTavernHelper(customEnv = null) {
       config = normalizeConfig(parsed);
       lastConfigRaw = raw;
       configLoadCorrupted = false;
+      if (floatingCapsule && !destroyed) floatingCapsule.sync();
       if (typeof activePanelSyncUi === 'function') activePanelSyncUi();
       return true;
     } catch {
@@ -468,6 +815,7 @@ export function initTavernHelper(customEnv = null) {
     if (res.saved || !rollbackOnWriteError) {
       config = res.config;
     }
+    if (floatingCapsule && !destroyed) floatingCapsule.sync();
     if (res.saved) {
       lastConfigRaw = res.raw;
       configLoadCorrupted = false;
@@ -480,17 +828,20 @@ export function initTavernHelper(customEnv = null) {
     return res;
   };
 
-  const trackRawOrigin = (messageId, rawText, lastWrittenText) => {
+  const trackRawOrigin = (messageId, rawText, lastWrittenText, { chatKey = activeChatKey, swipeId = null } = {}) => {
+    // 绝不无条件沿用 prev.rawText：每次写入必须忠实记录当前调用方确认的基准原文，防止同楼层号跨档/跨 Swipe/删楼重生成时毒化
     if (rawOriginMap.has(messageId)) {
-      const prev = rawOriginMap.get(messageId);
       rawOriginMap.delete(messageId);
-      rawOriginMap.set(messageId, { rawText: prev.rawText, lastWrittenText });
-    } else {
-      rawOriginMap.set(messageId, { rawText, lastWrittenText });
-      while (rawOriginMap.size > MAX_FLOOR_CACHE) {
-        const oldestKey = rawOriginMap.keys().next().value;
-        rawOriginMap.delete(oldestKey);
-      }
+    }
+    rawOriginMap.set(messageId, {
+      rawText,
+      lastWrittenText,
+      chatKey: typeof chatKey === 'string' && chatKey.trim() ? chatKey.trim() : null,
+      swipeId: typeof swipeId === 'number' && !Number.isNaN(swipeId) ? swipeId : null
+    });
+    while (rawOriginMap.size > MAX_FLOOR_CACHE) {
+      const oldestKey = rawOriginMap.keys().next().value;
+      rawOriginMap.delete(oldestKey);
     }
     persistSessionState();
   };
@@ -529,6 +880,8 @@ export function initTavernHelper(customEnv = null) {
       const varHits = Array.isArray(prev.varHits) ? prev.varHits : [];
       historyList[idx] = {
         messageId,
+        chatKey: prev.chatKey ?? (activeChatKey || null),
+        swipeId: prev.swipeId ?? null,
         entryType: 'variables',
         rawText: null,
         newText: null,
@@ -549,9 +902,16 @@ export function initTavernHelper(customEnv = null) {
   let mvuApi = env.Mvu && typeof env.Mvu === 'object' ? env.Mvu : null;
   let mvuHooked = false;
 
-  const mergeVariableHistory = (messageId, varRes) => {
+  const mergeVariableHistory = (messageId, varRes, { chatKey = activeChatKey, swipeId = null } = {}) => {
     if (!varRes || !varRes.changed) return;
-    const existingIdx = historyList.findIndex(x => x.messageId === messageId);
+    const normChatKey = typeof chatKey === 'string' && chatKey.trim() ? chatKey.trim() : null;
+    const normSwipeId = typeof swipeId === 'number' && !Number.isNaN(swipeId) ? swipeId : null;
+    const existingIdx = historyList.findIndex(
+      x =>
+        x.messageId === messageId &&
+        isSameChatKey(x.chatKey || null, normChatKey) &&
+        isSameSwipeId(x.swipeId ?? null, normSwipeId)
+    );
     if (existingIdx >= 0) {
       const prev = historyList[existingIdx];
       const textDetails = Array.isArray(prev.details) ? prev.details.filter(d => !isVarDetail(d)) : [];
@@ -573,6 +933,8 @@ export function initTavernHelper(customEnv = null) {
       historyList.splice(existingIdx, 1);
       historyList.unshift({
         ...prev,
+        chatKey: normChatKey,
+        swipeId: normSwipeId,
         textHitCount,
         textHits,
         varHitCount,
@@ -586,6 +948,8 @@ export function initTavernHelper(customEnv = null) {
     } else {
       historyList.unshift({
         messageId,
+        chatKey: normChatKey,
+        swipeId: normSwipeId,
         entryType: 'variables',
         rawText: null,
         newText: null,
@@ -605,40 +969,57 @@ export function initTavernHelper(customEnv = null) {
   };
 
   const recordHistory = entry => {
-    const existingIdx = historyList.findIndex(x => x.messageId === entry.messageId);
-    if (existingIdx >= 0) {
-      const prev = historyList[existingIdx];
+    const normChatKey =
+      typeof entry.chatKey === 'string' && entry.chatKey.trim()
+        ? entry.chatKey.trim()
+        : (activeChatKey || null);
+    const normSwipeId = typeof entry.swipeId === 'number' && !Number.isNaN(entry.swipeId) ? entry.swipeId : null;
+    const isSameOrigin = Boolean(entry.sameOrigin);
+    const cleanEntry = { ...entry, chatKey: normChatKey, swipeId: normSwipeId };
+    delete cleanEntry.sameOrigin;
+
+    const existingIdx = historyList.findIndex(x => x.messageId === cleanEntry.messageId);
+    const prev = existingIdx >= 0 ? historyList[existingIdx] : null;
+    const prevSameChat = Boolean(prev && isSameChatKey(prev.chatKey || null, normChatKey));
+    const canMergePrev = Boolean(
+      prev &&
+      prevSameChat &&
+      isSameSwipeId(prev.swipeId ?? null, normSwipeId) &&
+      (prev.entryType === 'variables' || isSameOrigin)
+    );
+    if (canMergePrev) {
       const prevVarDetails = Array.isArray(prev.details) ? prev.details.filter(isVarDetail) : [];
       const prevVarHitCount = typeof prev.varHitCount === 'number' ? prev.varHitCount : prevVarDetails.length;
       const prevVarHits = Array.isArray(prev.varHits) && prev.varHits.length > 0
         ? prev.varHits
         : (typeof prev.rawText !== 'string' ? prev.hits : []);
-      const textHitCount = entry.hitCount;
-      const textHits = Array.isArray(entry.hits) ? entry.hits : [];
-      const mergedBackups = mergeVarBackups(prev.varBackups, entry.varBackups);
+      const textHitCount = cleanEntry.hitCount;
+      const textHits = Array.isArray(cleanEntry.hits) ? cleanEntry.hits : [];
+      const mergedBackups = mergeVarBackups(prev.varBackups, cleanEntry.varBackups);
       historyList.splice(existingIdx, 1);
       historyList.unshift({
-        ...entry,
+        ...cleanEntry,
         entryType: 'message',
-        rawText: typeof prev.rawText === 'string' ? prev.rawText : entry.rawText,
+        rawText: typeof prev.rawText === 'string' && isSameOrigin ? prev.rawText : cleanEntry.rawText,
         textHitCount,
         textHits,
         varHitCount: prevVarHitCount,
         varHits: prevVarHits,
         hitCount: textHitCount + prevVarHitCount,
         hits: combineHits(textHits, prevVarHits),
-        details: [...(entry.details || []), ...prevVarDetails],
+        details: [...(cleanEntry.details || []), ...prevVarDetails],
         varBackups: mergedBackups
       });
     } else {
+      if (existingIdx >= 0) historyList.splice(existingIdx, 1);
       historyList.unshift({
-        ...entry,
+        ...cleanEntry,
         entryType: 'message',
-        textHitCount: entry.hitCount,
-        textHits: Array.isArray(entry.hits) ? entry.hits : [],
+        textHitCount: cleanEntry.hitCount,
+        textHits: Array.isArray(cleanEntry.hits) ? cleanEntry.hits : [],
         varHitCount: 0,
         varHits: [],
-        varBackups: Array.isArray(entry.varBackups) ? entry.varBackups : []
+        varBackups: Array.isArray(cleanEntry.varBackups) ? cleanEntry.varBackups : []
       });
     }
     if (historyList.length > MAX_HISTORY_RECORDS) historyList.length = MAX_HISTORY_RECORDS;
@@ -673,6 +1054,7 @@ export function initTavernHelper(customEnv = null) {
    */
   async function sanitizeVariablesNow({
     messageId,
+    swipeId = undefined,
     force = true,
     silent = false,
     skipRefresh = false,
@@ -680,10 +1062,15 @@ export function initTavernHelper(customEnv = null) {
     includeChatVars = undefined
   } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed', hitCount: 0, hits: [], details: [], backups: [] };
+    if (revertingVarsDepth > 0) return { changed: false, reason: 'reentrant', hitCount: 0, hits: [], details: [], backups: [] };
+    ensureCurrentChatContext();
     syncConfigFromStorage();
     if (!force && !config.enabled) {
       return { changed: false, reason: 'disabled', hitCount: 0, hits: [], details: [], backups: [] };
     }
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
     const shouldScanChatVars = includeChatVars !== undefined ? Boolean(includeChatVars) : Boolean(config.sanitizeChatVariables);
 
     if (!mvuApi && !customEnv) {
@@ -722,6 +1109,9 @@ export function initTavernHelper(customEnv = null) {
       }
     }
     const targetId = await resolveTargetMessageId(messageId);
+    if (isStaleChat()) {
+      return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+    }
     const floorCandidates = [];
     if (targetId >= 0) floorCandidates.push(targetId);
     if (messageId === undefined && lastMsgId >= 0 && lastMsgId !== targetId) {
@@ -736,6 +1126,15 @@ export function initTavernHelper(customEnv = null) {
 
     for (const k of lockKeys) sanitizingKeys.add(k);
     try {
+      const effectiveMessageId = targetId >= 0 ? targetId : lastMsgId;
+      // 首次读取/修改变量前先采样同源 swipeId，避免写回期间切分支造成快照错绑
+      const floorSwipeId =
+        swipeId !== undefined
+          ? swipeId
+          : (effectiveMessageId >= 0 ? await readFloorSwipeId(effectiveMessageId) : null);
+      if (isStaleChat()) {
+        return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+      }
       const engineCfg = { ...config, enabled: true };
       const backups = [];
       const details = [];
@@ -745,16 +1144,25 @@ export function initTavernHelper(customEnv = null) {
       const multiFloor = floorCandidates.length > 1;
 
       for (const fid of floorCandidates) {
+        if (isStaleChat()) {
+          return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+        }
         const mvuPrefix = multiFloor ? `mvu#${fid}` : 'mvu';
         const msgPrefix = multiFloor ? `msg#${fid}` : 'msg';
         let floorChangedByMvu = false;
         if (hasMvu) {
           try {
             const prevMvu = await Promise.resolve(mvuApi.getMvuData({ type: 'message', message_id: fid }));
+            if (isStaleChat()) {
+              return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+            }
             if (prevMvu && typeof prevMvu === 'object') {
               const snapshot = clonePlainData(prevMvu);
               const res = sanitizeVariableTree(prevMvu, engineCfg, { pathPrefix: mvuPrefix });
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(mvuApi.replaceMvuData(res.data, { type: 'message', message_id: fid }));
                 backups.push({ kind: 'mvu-message', messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -773,6 +1181,9 @@ export function initTavernHelper(customEnv = null) {
         if (hasVars) {
           try {
             const prevMsgVars = await Promise.resolve(env.getVariables({ type: 'message', message_id: fid }));
+            if (isStaleChat()) {
+              return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+            }
             if (prevMsgVars && typeof prevMsgVars === 'object') {
               const snapshot = clonePlainData(prevMsgVars);
               // 同楼层 MVU 已处理时仅跳过 MVU 专属顶层键，既防双计次又不漏杀同楼层其他平级变量
@@ -781,6 +1192,9 @@ export function initTavernHelper(customEnv = null) {
                 : { pathPrefix: msgPrefix };
               const res = sanitizeVariableTree(prevMsgVars, engineCfg, varOpts);
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(env.replaceVariables(res.data, { type: 'message', message_id: fid }));
                 backups.push({ kind: 'vars-message', messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -798,11 +1212,17 @@ export function initTavernHelper(customEnv = null) {
         if (!floorChangedByMvu && !floorChangedByVars && hasChatMsgData) {
           try {
             const msgList = await Promise.resolve(env.getChatMessages(fid));
+            if (isStaleChat()) {
+              return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+            }
             const msgObj = Array.isArray(msgList) ? msgList[0] : null;
             if (msgObj && msgObj.data && typeof msgObj.data === 'object') {
               const snapshot = clonePlainData(msgObj.data);
               const res = sanitizeVariableTree(msgObj.data, engineCfg, { pathPrefix: msgPrefix });
               if (res.changed) {
+                if (isStaleChat()) {
+                  return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+                }
                 await Promise.resolve(env.setChatMessages([{ message_id: fid, data: res.data }], { refresh: 'none' }));
                 backups.push({ kind: 'chatmsg-data', messageId: fid, snapshot });
                 touchedMessageIds.add(fid);
@@ -817,17 +1237,17 @@ export function initTavernHelper(customEnv = null) {
         }
       }
 
-      if (hasVars && shouldScanChatVars) {
+      if (hasVars && shouldScanChatVars && !isStaleChat()) {
         const holdsChatLock = lockKeys.includes('vars:chat');
         const acquiredLocalChatLock = !holdsChatLock && !sanitizingKeys.has('vars:chat');
         if (holdsChatLock || acquiredLocalChatLock) {
           if (acquiredLocalChatLock) sanitizingKeys.add('vars:chat');
           try {
             const prevChatVars = await Promise.resolve(env.getVariables({ type: 'chat' }));
-            if (prevChatVars && typeof prevChatVars === 'object') {
+            if (!isStaleChat() && prevChatVars && typeof prevChatVars === 'object') {
               const snapshot = clonePlainData(prevChatVars);
               const res = sanitizeVariableTree(prevChatVars, engineCfg, { pathPrefix: 'chat' });
-              if (res.changed) {
+              if (res.changed && !isStaleChat()) {
                 await Promise.resolve(env.replaceVariables(res.data, { type: 'chat' }));
                 backups.push({ kind: 'vars-chat', snapshot });
                 hitCount += res.hitCount;
@@ -843,13 +1263,16 @@ export function initTavernHelper(customEnv = null) {
         }
       }
 
+      if (isStaleChat()) {
+        return { changed: false, reason: 'chat-changed', hitCount: 0, hits: [], details: [], backups: [] };
+      }
+
       const changed = backups.length > 0;
       const hits = hitMapToArray(hitMap);
-      const effectiveMessageId = targetId >= 0 ? targetId : lastMsgId;
       const result = { changed, messageId: effectiveMessageId, hitCount, hits, details, backups };
 
       if (changed) {
-        if (!skipRefresh) {
+        if (!skipRefresh && !isStaleChat()) {
           const refreshIds = touchedMessageIds.size > 0
             ? [...touchedMessageIds]
             : (effectiveMessageId >= 0 ? [effectiveMessageId] : []);
@@ -863,8 +1286,8 @@ export function initTavernHelper(customEnv = null) {
             }
           }
         }
-        if (recordUndo) {
-          mergeVariableHistory(effectiveMessageId, result);
+        if (recordUndo && !isStaleChat()) {
+          mergeVariableHistory(effectiveMessageId, result, { chatKey: startChatKey, swipeId: floorSwipeId });
         }
         if (!silent) {
           notify('success', `已净化变量 ${hitCount} 处（${formatPairsPreview(details)}）并刷新显示`);
@@ -881,6 +1304,7 @@ export function initTavernHelper(customEnv = null) {
 
   async function processMessage(messageId, { force = false, reprocessFromRaw = false } = {}) {
     if (destroyed) return { changed: false, reason: 'destroyed' };
+    ensureCurrentChatContext();
     syncConfigFromStorage();
     if (!force && !config.enabled) return { changed: false, reason: 'disabled' };
     if (typeof messageId !== 'number' || Number.isNaN(messageId) || messageId < 0) {
@@ -888,9 +1312,14 @@ export function initTavernHelper(customEnv = null) {
     }
     if (processingIds.has(messageId)) return { changed: false, reason: 'reentrant' };
 
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
+
     processingIds.add(messageId);
     try {
       const list = await Promise.resolve(env.getChatMessages(messageId));
+      if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
       if (!Array.isArray(list) || list.length === 0) return { changed: false, reason: 'not-found' };
       const msg = list[0];
       if (!msg || msg.role !== 'assistant' || typeof msg.message !== 'string' || !msg.message) {
@@ -898,13 +1327,26 @@ export function initTavernHelper(customEnv = null) {
       }
 
       const originalMessage = msg.message;
+      const currentSwipeId = extractSwipeId(msg);
       if (!force && revertedSignatures.get(messageId) === originalMessage) {
         return { changed: false, reason: 'reverted-by-user' };
       }
 
       const origin = rawOriginMap.get(messageId);
-      const canReprocessFromRaw = Boolean(reprocessFromRaw && origin && originalMessage === origin.lastWrittenText);
+      const isSameOrigin = Boolean(
+        origin &&
+        isSameChatKey(origin.chatKey, startChatKey) &&
+        isSameSwipeId(origin.swipeId, currentSwipeId) &&
+        originalMessage === origin.lastWrittenText
+      );
+      const canReprocessFromRaw = Boolean(reprocessFromRaw && isSameOrigin);
       const baseText = canReprocessFromRaw ? origin.rawText : originalMessage;
+
+      // 当前楼层正文已不是上次写入的结果（切档/切 Swipe/删楼重生成/用户手改），立刻清除过期的旧原文缓存，防止污染
+      if (origin && !isSameOrigin) {
+        rawOriginMap.delete(messageId);
+        persistSessionState();
+      }
 
       const res = applyAntiArchaic(baseText, { ...config, enabled: true });
 
@@ -912,11 +1354,13 @@ export function initTavernHelper(customEnv = null) {
         let textChanged = false;
         let restoredToRaw = false;
         if (res.text !== originalMessage) {
+          if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
           textChanged = true;
           await Promise.resolve(
             env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
           );
-          trackRawOrigin(messageId, baseText, res.text);
+          if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
+          trackRawOrigin(messageId, baseText, res.text, { chatKey: startChatKey, swipeId: currentSwipeId });
           if (!res.changed) {
             restoredToRaw = true;
             clearTextHistory(messageId);
@@ -926,6 +1370,9 @@ export function initTavernHelper(customEnv = null) {
             revertedSignatures.delete(messageId);
             recordHistory({
               messageId,
+              chatKey: startChatKey,
+              swipeId: currentSwipeId,
+              sameOrigin: true,
               rawText: baseText,
               newText: res.text,
               hitCount: res.hitCount,
@@ -936,9 +1383,11 @@ export function initTavernHelper(customEnv = null) {
           }
         }
 
-        const varRes = config.sanitizeVariables
-          ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true })
+        const varRes = config.sanitizeVariables && !isStaleChat()
+          ? await sanitizeVariablesNow({ messageId, swipeId: currentSwipeId, force: true, silent: true, skipRefresh: false, recordUndo: true })
           : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+
+        if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
 
         if (restoredToRaw) {
           notify(
@@ -962,14 +1411,21 @@ export function initTavernHelper(customEnv = null) {
       }
 
       if (res.changed) {
+        if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
         await Promise.resolve(
           env.setChatMessages([{ message_id: messageId, message: res.text }], { refresh: 'affected' })
         );
+        if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
         revertedSignatures.delete(messageId);
-        trackRawOrigin(messageId, originalMessage, res.text);
+        // 仅严格同源二次补洗才延续最初基准原文；全新文章/跨档/切 Swipe/删楼重生成/手改后一律以当前 originalMessage 为新基准
+        const canonicalRawText = isSameOrigin ? origin.rawText : originalMessage;
+        trackRawOrigin(messageId, canonicalRawText, res.text, { chatKey: startChatKey, swipeId: currentSwipeId });
         recordHistory({
           messageId,
-          rawText: originalMessage,
+          chatKey: startChatKey,
+          swipeId: currentSwipeId,
+          sameOrigin: isSameOrigin,
+          rawText: canonicalRawText,
           newText: res.text,
           hitCount: res.hitCount,
           hits: res.hits,
@@ -978,9 +1434,11 @@ export function initTavernHelper(customEnv = null) {
         });
       }
 
-      const varRes = config.sanitizeVariables
-        ? await sanitizeVariablesNow({ messageId, force: true, silent: true, skipRefresh: false, recordUndo: true })
+      const varRes = config.sanitizeVariables && !isStaleChat()
+        ? await sanitizeVariablesNow({ messageId, swipeId: currentSwipeId, force: true, silent: true, skipRefresh: false, recordUndo: true })
         : { changed: false, hitCount: 0, hits: [], details: [], backups: [] };
+
+      if (isStaleChat()) return { changed: false, reason: 'chat-changed' };
 
       if (!res.changed && !varRes.changed) {
         return { changed: false, hitCount: 0, hits: [], details: [], varChanged: false };
@@ -1008,6 +1466,10 @@ export function initTavernHelper(customEnv = null) {
   }
 
   async function findLatestAssistantMessage() {
+    ensureCurrentChatContext();
+    const startEpoch = chatSessionEpoch;
+    const startChatKey = getCurrentChatKey();
+    const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
     let lastId = -1;
     if (typeof env.getLastMessageId === 'function') {
       lastId = await Promise.resolve(env.getLastMessageId());
@@ -1017,9 +1479,11 @@ export function initTavernHelper(customEnv = null) {
         lastId = tail[0].message_id;
       }
     }
+    if (isStaleChat()) return null;
     if (typeof lastId !== 'number' || lastId < 0) return null;
     for (let id = lastId; id >= Math.max(0, lastId - 8); id--) {
       const list = await Promise.resolve(env.getChatMessages(id));
+      if (isStaleChat()) return null;
       if (Array.isArray(list) && list[0] && list[0].role === 'assistant') {
         return { messageId: id, message: list[0].message || '' };
       }
@@ -1028,41 +1492,135 @@ export function initTavernHelper(customEnv = null) {
   }
 
   async function processLatestAssistant() {
-    const latest = await findLatestAssistantMessage();
-    if (!latest) {
-      notify('warning', '最近楼层中未找到 AI 回复');
-      return { changed: false, reason: 'no-assistant' };
+    if (destroyed) return { changed: false, reason: 'destroyed' };
+    if (processingLatest) return { changed: false, reason: 'reentrant' };
+    processingLatest = true;
+    try {
+      ensureCurrentChatContext();
+      const startEpoch = chatSessionEpoch;
+      const startChatKey = getCurrentChatKey();
+      const latest = await findLatestAssistantMessage();
+      if (isChatContextStale(startEpoch, startChatKey)) {
+        return { changed: false, reason: 'chat-changed' };
+      }
+      if (!latest) {
+        notify('warning', '最近楼层中未找到 AI 回复');
+        return { changed: false, reason: 'no-assistant' };
+      }
+      const res = await processMessage(latest.messageId, { force: true, reprocessFromRaw: true });
+      if (res.reason === 'chat-changed') {
+        return res;
+      }
+      if (!res.changed) {
+        notify('info', res.fromRaw ? `第 ${latest.messageId} 楼按最新配置重配后结果无变化` : `第 ${latest.messageId} 楼未命中任何古风词`);
+      }
+      return res;
+    } finally {
+      processingLatest = false;
     }
-    const res = await processMessage(latest.messageId, { force: true, reprocessFromRaw: true });
-    if (!res.changed) {
-      notify('info', res.fromRaw ? `第 ${latest.messageId} 楼按最新配置重配后结果无变化` : `第 ${latest.messageId} 楼未命中任何古风词`);
-    }
-    return res;
   }
 
   async function revertLast() {
-    if (historyList.length === 0) {
-      notify('warning', '当前会话暂无可撤回的替换记录');
-      return { reverted: false };
-    }
-    const last = historyList[0];
-    const hasRawText = typeof last.rawText === 'string';
-    const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
-    const lockId = typeof last.messageId === 'number' && last.messageId >= 0 ? last.messageId : null;
+    if (destroyed) return { reverted: false, reason: 'destroyed' };
+    if (revertingLast) return { reverted: false, reason: 'reentrant' };
+    revertingLast = true;
     const affectedIds = new Set();
-    if (lockId !== null) affectedIds.add(lockId);
-    if (hasVarBackups) {
-      for (const b of last.varBackups) {
-        if (b && typeof b.messageId === 'number' && b.messageId >= 0) {
-          affectedIds.add(b.messageId);
+    const acquiredMsgLocks = [];
+    const acquiredVarLocks = [];
+    let incrementedVarsDepth = false;
+    try {
+      ensureCurrentChatContext();
+      if (historyList.length === 0) {
+        notify('warning', '当前会话暂无可撤回的替换记录');
+        return { reverted: false };
+      }
+      const startEpoch = chatSessionEpoch;
+      const startChatKey = getCurrentChatKey();
+      const isStaleChat = () => isChatContextStale(startEpoch, startChatKey);
+      const last = historyList[0];
+      if (!isSameChatKey(last.chatKey || null, startChatKey)) {
+        historyList.length = 0;
+        persistSessionState();
+        notifyPanelHistorySync();
+        notify('warning', '已切换聊天存档，无法撤回上一对话的替换记录');
+        return { reverted: false, reason: 'chat-changed' };
+      }
+      const hasRawText = typeof last.rawText === 'string';
+      const hasVarBackups = Array.isArray(last.varBackups) && last.varBackups.length > 0;
+      const lockId = typeof last.messageId === 'number' && last.messageId >= 0 ? last.messageId : null;
+
+      // 先抢占目标楼层与变量互斥锁，再做异步一致性校验，彻底杜绝校验与写入间的 TOCTOU 竞态与并发误删历史
+      if (lockId !== null) affectedIds.add(lockId);
+      const neededVarLocks = new Set();
+      if (hasVarBackups) {
+        for (const b of last.varBackups) {
+          if (!b) continue;
+          if (typeof b.messageId === 'number' && b.messageId >= 0) {
+            affectedIds.add(b.messageId);
+            neededVarLocks.add(`vars:${b.messageId}`);
+          } else if (b.kind === 'vars-chat') {
+            neededVarLocks.add('vars:chat');
+          }
         }
       }
-    }
-    for (const id of affectedIds) processingIds.add(id);
-    if (hasVarBackups) revertingVarsDepth++;
-    try {
+      if ([...affectedIds].some(id => processingIds.has(id)) || [...neededVarLocks].some(k => sanitizingKeys.has(k))) {
+        return { reverted: false, reason: 'reentrant' };
+      }
+      for (const id of affectedIds) {
+        processingIds.add(id);
+        acquiredMsgLocks.push(id);
+      }
+      for (const k of neededVarLocks) {
+        sanitizingKeys.add(k);
+        acquiredVarLocks.push(k);
+      }
+
+      // 持锁后重读当前楼层校验一致性，绝不覆写已改动/已切分支/跨档楼层
+      if (hasRawText && lockId !== null) {
+        const checkList = await Promise.resolve(env.getChatMessages(lockId));
+        if (isStaleChat()) {
+          return { reverted: false, reason: 'chat-changed' };
+        }
+        const curMsg = Array.isArray(checkList) ? checkList[0] : null;
+        const curSwipeId = extractSwipeId(curMsg);
+        const mismatch =
+          !curMsg ||
+          curMsg.role !== 'assistant' ||
+          typeof curMsg.message !== 'string' ||
+          (typeof last.newText === 'string' && curMsg.message !== last.newText) ||
+          !isSameSwipeId(last.swipeId ?? null, curSwipeId);
+        if (mismatch) {
+          const idx = historyList.indexOf(last);
+          if (idx >= 0) historyList.splice(idx, 1);
+          persistSessionState();
+          notifyPanelHistorySync();
+          notify('warning', `第 ${lockId} 楼正文已变动或已切换分支/存档，为防覆盖当前内容已取消撤回`);
+          return { reverted: false, reason: 'content-mismatch', messageId: lockId };
+        }
+      } else if (hasVarBackups && lockId !== null && typeof last.swipeId === 'number' && !Number.isNaN(last.swipeId)) {
+        const curSwipeId = await readFloorSwipeId(lockId);
+        if (isStaleChat()) {
+          return { reverted: false, reason: 'chat-changed' };
+        }
+        if (!isSameSwipeId(last.swipeId, curSwipeId)) {
+          const idx = historyList.indexOf(last);
+          if (idx >= 0) historyList.splice(idx, 1);
+          persistSessionState();
+          notifyPanelHistorySync();
+          notify('warning', `第 ${lockId} 楼已切换分支/存档，为防覆盖当前分支变量已取消撤回`);
+          return { reverted: false, reason: 'content-mismatch', messageId: lockId };
+        }
+      }
+
+      if (hasVarBackups) {
+        revertingVarsDepth++;
+        incrementedVarsDepth = true;
+      }
+
+      if (isStaleChat()) return { reverted: false, reason: 'chat-changed' };
       if (hasVarBackups) {
         for (let i = last.varBackups.length - 1; i >= 0; i--) {
+          if (isStaleChat()) return { reverted: false, reason: 'chat-changed' };
           const b = last.varBackups[i];
           if (!b) continue;
           if (b.kind === 'mvu-message' && mvuApi && typeof mvuApi.replaceMvuData === 'function') {
@@ -1076,14 +1634,15 @@ export function initTavernHelper(customEnv = null) {
           }
         }
       }
+      if (isStaleChat()) return { reverted: false, reason: 'chat-changed' };
       if (hasRawText && lockId !== null) {
         trackRevertedSignature(lockId, last.rawText);
-        trackRawOrigin(lockId, last.rawText, last.rawText);
+        trackRawOrigin(lockId, last.rawText, last.rawText, { chatKey: startChatKey, swipeId: last.swipeId ?? null });
         await Promise.resolve(
           env.setChatMessages([{ message_id: lockId, message: last.rawText }], { refresh: 'affected' })
         );
         const extraRefreshIds = [...affectedIds].filter(id => id !== lockId);
-        if (extraRefreshIds.length > 0 && typeof env.setChatMessages === 'function') {
+        if (!isStaleChat() && extraRefreshIds.length > 0 && typeof env.setChatMessages === 'function') {
           try {
             await Promise.resolve(
               env.setChatMessages(extraRefreshIds.map(id => ({ message_id: id })), { refresh: 'affected' })
@@ -1096,13 +1655,16 @@ export function initTavernHelper(customEnv = null) {
         const refreshIds = [...affectedIds];
         if (refreshIds.length === 0) {
           const fallbackTarget = await resolveTargetMessageId();
-          if (fallbackTarget >= 0) {
+          if (!isStaleChat() && fallbackTarget >= 0) {
             affectedIds.add(fallbackTarget);
-            processingIds.add(fallbackTarget);
+            if (!processingIds.has(fallbackTarget)) {
+              processingIds.add(fallbackTarget);
+              acquiredMsgLocks.push(fallbackTarget);
+            }
             refreshIds.push(fallbackTarget);
           }
         }
-        if (refreshIds.length > 0) {
+        if (!isStaleChat() && refreshIds.length > 0) {
           try {
             await Promise.resolve(
               env.setChatMessages(refreshIds.map(id => ({ message_id: id })), { refresh: 'affected' })
@@ -1112,9 +1674,11 @@ export function initTavernHelper(customEnv = null) {
           }
         }
       }
-      const idx = historyList.indexOf(last);
-      if (idx >= 0) historyList.splice(idx, 1);
-      persistSessionState();
+      if (!isStaleChat()) {
+        const idx = historyList.indexOf(last);
+        if (idx >= 0) historyList.splice(idx, 1);
+        persistSessionState();
+      }
       const label = lockId !== null ? `第 ${lockId} 楼` : '当前聊天';
       if (hasRawText && hasVarBackups) {
         notify('success', `已撤回${label}的杀古风替换与变量修改`);
@@ -1125,8 +1689,10 @@ export function initTavernHelper(customEnv = null) {
       }
       return { reverted: true, messageId: last.messageId, varsReverted: hasVarBackups };
     } finally {
-      if (hasVarBackups) revertingVarsDepth = Math.max(0, revertingVarsDepth - 1);
-      for (const id of affectedIds) processingIds.delete(id);
+      if (incrementedVarsDepth) revertingVarsDepth = Math.max(0, revertingVarsDepth - 1);
+      for (const k of acquiredVarLocks) sanitizingKeys.delete(k);
+      for (const id of acquiredMsgLocks) processingIds.delete(id);
+      revertingLast = false;
     }
   }
 
@@ -1149,6 +1715,9 @@ export function initTavernHelper(customEnv = null) {
       mvuHooked = true;
       registerListener(mvu.events.VARIABLE_UPDATE_ENDED, async variables => {
         if (destroyed || revertingVarsDepth > 0) return;
+        ensureCurrentChatContext();
+        const startEpoch = chatSessionEpoch;
+        const startChatKey = getCurrentChatKey();
         syncConfigFromStorage();
         if (!config.enabled || !config.sanitizeVariables) return;
         if (!variables || typeof variables !== 'object') return;
@@ -1156,11 +1725,17 @@ export function initTavernHelper(customEnv = null) {
         const res = sanitizeVariableTreeInPlace(variables, { ...config, enabled: true }, { pathPrefix: 'mvu' });
         if (!res.changed) return;
         const targetId = await resolveTargetMessageId();
-        if (destroyed) return;
-        mergeVariableHistory(targetId, {
-          ...res,
-          backups: targetId >= 0 ? [{ kind: 'mvu-message', messageId: targetId, snapshot: prevSnapshot }] : []
-        });
+        if (isChatContextStale(startEpoch, startChatKey)) return;
+        const floorSwipeId = targetId >= 0 ? await readFloorSwipeId(targetId) : null;
+        if (isChatContextStale(startEpoch, startChatKey)) return;
+        mergeVariableHistory(
+          targetId,
+          {
+            ...res,
+            backups: targetId >= 0 ? [{ kind: 'mvu-message', messageId: targetId, snapshot: prevSnapshot }] : []
+          },
+          { chatKey: startChatKey, swipeId: floorSwipeId }
+        );
         notify('info', `已同步净化 MVU 变量 ${res.hitCount} 处：${formatPairsPreview(res.details)}`);
       });
     }
@@ -1196,11 +1771,21 @@ export function initTavernHelper(customEnv = null) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     bgPatrolState.abortCtrl = ctrl;
     bgPatrolState.inFlight = true;
+    bgPatrolState.capsuleActive = false;
     let timeoutHandle = null;
+    let patrolOutcome = 'silent-end';
+    let patrolFoundCount = 0;
+
+    const isPatrolStale = () =>
+      destroyed ||
+      expectedEpoch !== bgPatrolState.chatEpoch ||
+      bgPatrolState.abortCtrl !== ctrl ||
+      !bgPatrolState.inFlight ||
+      Boolean(ctrl && ctrl.signal && ctrl.signal.aborted);
 
     try {
       const msgs = await Promise.resolve(env.getChatMessages(messageId));
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
+      if (isPatrolStale()) return;
       const msg = Array.isArray(msgs) ? msgs[0] : msgs;
       if (!msg || msg.role !== 'assistant' || typeof msg.message !== 'string') return;
       const rawText = msg.message;
@@ -1214,6 +1799,10 @@ export function initTavernHelper(customEnv = null) {
       const promptItems = loadScannerPromptItems(configStore);
       const compiled = compileAiScanMessages(promptItems, { text: prepared.text, extraNote: s.extraNote });
       if (!compiled.ok || compiled.messages.length === 0) return;
+      if (isPatrolStale()) return;
+
+      bgPatrolState.capsuleActive = true;
+      if (floatingCapsule) floatingCapsule.sync();
 
       const scanPromise = requestAiArchaicScan({
         env,
@@ -1238,24 +1827,24 @@ export function initTavernHelper(customEnv = null) {
       });
       scanPromise.catch(() => {});
       const res = await Promise.race([scanPromise, timeoutPromise]);
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) return;
+      if (isPatrolStale()) return;
 
       // 再次确认该楼未被切分支替换
       const recheckMsgs = await Promise.resolve(env.getChatMessages(messageId));
-      if (destroyed || expectedEpoch !== bgPatrolState.chatEpoch) return;
-      if (ctrl && ctrl.signal && ctrl.signal.aborted) return;
+      if (isPatrolStale()) return;
       const recheck = Array.isArray(recheckMsgs) ? recheckMsgs[0] : recheckMsgs;
       if (!recheck || recheck.message !== rawText) return;
 
       const parsed = parseAndValidateAiScanCandidates(res.text, prepared.text, config);
       if (!parsed.ok) return;
       const validChecked = parsed.candidates.filter(c => c && c.checked);
+      patrolFoundCount = validChecked.length;
       if (validChecked.length > 0) {
         const currentPool = loadPatrolPool(configStore);
         const merged = mergeCandidatesIntoPatrolPool(currentPool, validChecked, prepared.text, { onlyChecked: true });
         savePatrolPool(merged.items, configStore);
       }
+      patrolOutcome = 'done';
       if (typeof activePanelSyncPatrol === 'function') {
         try {
           activePanelSyncPatrol();
@@ -1264,12 +1853,24 @@ export function initTavernHelper(customEnv = null) {
         }
       }
     } catch {
-      // 后台巡检静默失败，绝不弹打扰 Toast
+      // 后台巡检静默失败，绝不弹打扰 Toast，胶囊亦静默收起
+      patrolOutcome = 'silent-end';
     } finally {
       if (timeoutHandle !== null) clearTimeout(timeoutHandle);
       if (bgPatrolState.abortCtrl === ctrl) {
+        const wasCapsuleActive = Boolean(bgPatrolState.capsuleActive);
         bgPatrolState.abortCtrl = null;
         bgPatrolState.inFlight = false;
+        bgPatrolState.capsuleActive = false;
+        if (wasCapsuleActive && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'bg-patrol',
+            outcome: patrolOutcome,
+            label: patrolFoundCount > 0 ? `巡检发现 ${patrolFoundCount} 条` : 'AI 巡检完成',
+            tab: 'custom',
+            sticky: patrolOutcome === 'done' && patrolFoundCount > 0
+          });
+        }
       }
     }
   };
@@ -1294,29 +1895,33 @@ export function initTavernHelper(customEnv = null) {
   };
 
   registerListener(env.tavern_events.MESSAGE_RECEIVED, async messageId => {
-    if (typeof messageId === 'number') {
-      await processMessage(messageId);
-      scheduleBgPatrol(messageId);
-    }
+    if (destroyed || typeof messageId !== 'number') return;
+    ensureCurrentChatContext();
+    const startEpoch = chatSessionEpoch;
+    const startKey = getCurrentChatKey();
+    await processMessage(messageId);
+    if (isChatContextStale(startEpoch, startKey)) return;
+    scheduleBgPatrol(messageId);
   });
   if (env.tavern_events.MESSAGE_SWIPED) {
     registerListener(env.tavern_events.MESSAGE_SWIPED, async messageId => {
-      if (typeof activeScanInvalidateOnSwipe === 'function') {
-        activeScanInvalidateOnSwipe(messageId);
-      }
+      if (destroyed) return;
+      ensureCurrentChatContext();
+      const startEpoch = chatSessionEpoch;
+      const startKey = getCurrentChatKey();
+      detachManualScanTargetOnFloorChange(messageId);
       clearBgPatrol({ abortOnly: true });
       syncConfigFromStorage();
       if (config.handleSwipe && typeof messageId === 'number') await processMessage(messageId);
+      if (isChatContextStale(startEpoch, startKey)) return;
       if (typeof messageId === 'number') scheduleBgPatrol(messageId);
     });
   }
   if (env.tavern_events.CHAT_CHANGED) {
     registerListener(env.tavern_events.CHAT_CHANGED, () => {
-      bgPatrolState.chatEpoch++;
+      resetChatSessionState(getCurrentChatKey());
       clearBgPatrol();
-      if (typeof activeScanInvalidateOnSwipe === 'function') {
-        activeScanInvalidateOnSwipe(null);
-      }
+      detachManualScanTargetOnFloorChange(null);
     });
   }
 
@@ -1509,7 +2114,7 @@ export function initTavernHelper(customEnv = null) {
 
   let panelCleanup = null;
 
-  function closePanel() {
+  function closePanel({ reopening = false } = {}) {
     if (panelCleanup) {
       try {
         panelCleanup();
@@ -1519,14 +2124,301 @@ export function initTavernHelper(customEnv = null) {
       panelCleanup = null;
     }
     const doc = getUiDocument();
-    if (!doc) return;
-    const old = doc.getElementById(PANEL_ID);
-    if (old) old.remove();
+    if (doc) {
+      const old = doc.getElementById(PANEL_ID);
+      if (old) old.remove();
+    }
+    if (!reopening && floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(false);
+    }
   }
+
+  const startManualScan = async ({
+    fromLatest = false,
+    sourceText = '',
+    targetMessageId = null,
+    settingsOverride = null,
+    promptItemsOverride = null
+  } = {}) => {
+    if (destroyed) return { ok: false, reason: 'destroyed' };
+    if (manualScanState.running) return { ok: false, reason: 'already-running' };
+    if (quarantineReviewState.running) {
+      const msg = '待审隔离区「AI 挑选」正在后台进行中，请稍候或先到「自定义」页取消挑选后再扫描。';
+      setManualScanStatus(msg, 'warn');
+      notifyPanelManualScanSync();
+      return { ok: false, reason: 'review-running', error: msg };
+    }
+
+    syncConfigFromStorage();
+    const settings = settingsOverride || loadScannerSettings(configStore);
+    const promptItems = Array.isArray(promptItemsOverride) && promptItemsOverride.length > 0
+      ? promptItemsOverride
+      : loadScannerPromptItems(configStore);
+
+    const myGen = ++manualScanState.gen;
+    if (manualScanState.abortCtrl) {
+      try {
+        manualScanState.abortCtrl.abort();
+      } catch {
+        // ignore
+      }
+    }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    manualScanState.abortCtrl = controller;
+    manualScanState.running = true;
+    manualScanState.capsuleActive = false;
+    manualScanState.targetInvalidatedNote = '';
+
+    setManualScanStatus(
+      fromLatest ? '正在读取最新 1 楼 AI 正文并准备扫描…' : '正在准备正文并请求 AI 扫描…',
+      'info'
+    );
+    notifyPanelManualScanSync();
+
+    let timedOut = false;
+    let timeoutHandle = null;
+    let capsuleStarted = false;
+
+    try {
+      const prevBoundChatKey = manualScanState.targetChatKey;
+      const curChatKey = ensureCurrentChatContext() || getCurrentChatKey() || null;
+      let rawSource = String(sourceText || '');
+      let boundMessageId =
+        !fromLatest &&
+        typeof targetMessageId === 'number' &&
+        targetMessageId >= 0 &&
+        isSameChatKey(prevBoundChatKey, curChatKey)
+          ? targetMessageId
+          : null;
+
+      if (fromLatest) {
+        const latest = await findLatestAssistantMessage();
+        if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: 'stale' };
+        if (!latest || !String(latest.message || '').trim()) {
+          manualScanState.running = false;
+          manualScanState.capsuleActive = false;
+          manualScanState.abortCtrl = null;
+          setManualScanStatus('最近楼层中未找到非空 AI 正文，可在下方直接粘贴正文扫描。', 'warn');
+          notifyPanelManualScanSync();
+          return { ok: false, reason: 'no-latest' };
+        }
+        rawSource = latest.message;
+        boundMessageId = latest.messageId;
+      }
+
+      manualScanState.sourceText = rawSource;
+      manualScanState.targetMessageId = boundMessageId;
+      manualScanState.targetChatKey = boundMessageId !== null ? (ensureCurrentChatContext() || getCurrentChatKey() || null) : null;
+
+      if (!rawSource.trim()) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus('请先点「一键扫描最新 1 楼 AI 正文」，或在下方粘贴一段正文。', 'warn');
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: 'empty' };
+      }
+
+      const prepared = prepareCleanedTextForAiScan(rawSource, config);
+      if (!prepared.text) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus('剥离代码块、思维链与排除块后无可供扫描的正文内容。', 'warn');
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: 'cleaned-empty' };
+      }
+
+      const compiled = compileAiScanMessages(promptItems, {
+        text: prepared.text,
+        extraNote: settings.extraNote
+      });
+      if (!compiled.ok) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        manualScanState.abortCtrl = null;
+        setManualScanStatus(`${compiled.error}（请点右上角 🔧 调整提示词条目）`, 'warn');
+        notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+        return { ok: false, reason: 'prompt-invalid', error: compiled.error };
+      }
+
+      const effortHint =
+        settings.reasoningEffort === 'low'
+          ? ' · 低思考'
+          : settings.reasoningEffort === 'medium'
+            ? ' · 中思考'
+            : settings.reasoningEffort === 'high'
+              ? ' · 高思考'
+              : '';
+      const viaHint =
+        settings.mode === 'tavern'
+          ? '酒馆当前 API'
+          : `外部接口（${settings.model || '未填模型'}${effortHint}）`;
+      const preCleanNote = prepared.preCleanedCount > 0 ? `（已预清洗已有规则命中 ${prepared.preCleanedCount} 处）` : '';
+      setManualScanStatus(
+        `正在调用 ${viaHint} 扫描 ${prepared.cleanedLength} 字正文${preCleanNote}${prepared.truncated ? '（超长已自动截断）' : ''}（可关闭窗口，后台自动完成）…`,
+        'info'
+      );
+      capsuleStarted = true;
+      manualScanState.capsuleActive = true;
+      notifyPanelManualScanSync({ syncSource: fromLatest, syncReprocess: true });
+      if (floatingCapsule) floatingCapsule.sync();
+
+      const scanPromise = requestAiArchaicScan({
+        env,
+        settings,
+        messages: compiled.messages,
+        fetchImpl: customEnv && typeof customEnv.fetch === 'function' ? customEnv.fetch : null,
+        signal: controller ? controller.signal : null
+      });
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          timedOut = true;
+          if (controller) {
+            try {
+              controller.abort();
+            } catch {
+              // ignore
+            }
+          }
+          const err = new Error(`请求超时（超过 ${Math.round(AI_SCAN_TIMEOUT_MS / 1000)} 秒），已自动中止等待。`);
+          err.name = 'TimeoutError';
+          reject(err);
+        }, AI_SCAN_TIMEOUT_MS);
+      });
+      scanPromise.catch(() => {});
+      const res = await Promise.race([scanPromise, timeoutPromise]);
+      if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: 'stale' };
+
+      manualScanState.running = false;
+      manualScanState.capsuleActive = false;
+      manualScanState.abortCtrl = null;
+      syncConfigFromStorage();
+
+      const truncHint = prepared.truncated ? '（仅扫前段）' : '';
+      const sourceHint = `[${viaHint}${truncHint}] `;
+      const parsed = parseAndValidateAiScanCandidates(res.text, prepared.text, config);
+      manualScanState.sourceHint = sourceHint;
+      manualScanState.debugInfo = {
+        cleanedLength: prepared.cleanedLength,
+        truncated: Boolean(prepared.truncated),
+        preCleanedCount: prepared.preCleanedCount || 0,
+        rawReply: res.text,
+        skipped: parsed.skipped || []
+      };
+
+      const invalidNote = manualScanState.targetInvalidatedNote || '';
+      manualScanState.targetInvalidatedNote = '';
+
+      if (!parsed.ok) {
+        manualScanState.candidates = [];
+        const errMsg = `解析 AI 扫描结果失败：${parsed.error}`;
+        setManualScanStatus(errMsg, 'err');
+        notifyPanelManualScanSync({ syncResults: true });
+        if (floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'manual-scan',
+            outcome: 'error',
+            label: 'AI 扫描解析失败',
+            tab: 'ai'
+          });
+        }
+        return { ok: false, reason: 'parse-error', error: errMsg };
+      }
+
+      manualScanState.candidates = parsed.candidates.map(c => ({
+        ...c,
+        uid: `sc_${++manualScanState.candidateSeq}`
+      }));
+      const skipNote = parsed.skipped.length > 0 ? `，已自动过滤 ${parsed.skipped.length} 条幻觉/短词/白名单/重复项` : '';
+      let summaryMsg = '';
+      if (manualScanState.candidates.length === 0) {
+        summaryMsg = `${sourceHint}扫描完成：未发现需要新增的漏网古风短语${skipNote}${invalidNote}（可展开下方「查看本次扫描详情」核对 AI 原始返回）。`;
+      } else {
+        const defaultChecked = manualScanState.candidates.filter(c => c.checked).length;
+        summaryMsg = `${sourceHint}扫描完成：筛选出 ${manualScanState.candidates.length} 条候选（默认勾选 ${defaultChecked} 条高置信短语${skipNote}）${invalidNote}。`;
+      }
+      setManualScanStatus(summaryMsg, 'ok');
+      notifyPanelManualScanSync({ syncResults: true });
+      if (floatingCapsule && !destroyed) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: 'manual-scan',
+          outcome: 'done',
+          label: manualScanState.candidates.length > 0
+            ? `扫出 ${manualScanState.candidates.length} 条候选`
+            : 'AI 扫描完成',
+          tab: 'ai',
+          sticky: manualScanState.candidates.length > 0
+        });
+      }
+      return { ok: true, candidatesCount: manualScanState.candidates.length, summaryMsg };
+    } catch (e) {
+      if (myGen !== manualScanState.gen || destroyed) return { ok: false, reason: 'stale' };
+      manualScanState.running = false;
+      manualScanState.capsuleActive = false;
+      manualScanState.abortCtrl = null;
+      manualScanState.targetInvalidatedNote = '';
+      if (timedOut || (e && e.name === 'TimeoutError')) {
+        const msg = e && e.message ? e.message : '扫描请求超时，请检查接口状态后重试。';
+        setManualScanStatus(msg, 'err');
+        notifyPanelManualScanSync();
+        if (capsuleStarted && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'manual-scan',
+            outcome: 'error',
+            label: 'AI 扫描超时',
+            tab: 'ai'
+          });
+        }
+        return { ok: false, reason: 'timeout', error: msg };
+      }
+      if (e && e.name === 'AbortError') {
+        setManualScanStatus('已取消本次 AI 扫描。', 'muted');
+        notifyPanelManualScanSync();
+        if (capsuleStarted && floatingCapsule && !destroyed) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'manual-scan',
+            outcome: 'cancelled',
+            tab: 'ai'
+          });
+        }
+        return { ok: false, reason: 'aborted' };
+      }
+      const errMsg = `扫描失败：${e && e.message ? e.message : String(e)}`;
+      setManualScanStatus(errMsg, 'err');
+      notifyPanelManualScanSync();
+      if (capsuleStarted && floatingCapsule && !destroyed) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: 'manual-scan',
+          outcome: 'error',
+          label: 'AI 扫描失败',
+          tab: 'ai'
+        });
+      }
+      return { ok: false, reason: 'error', error: errMsg };
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (myGen === manualScanState.gen) {
+        manualScanState.running = false;
+        manualScanState.capsuleActive = false;
+        if (manualScanState.abortCtrl === controller) {
+          manualScanState.abortCtrl = null;
+        }
+      }
+    }
+  };
 
   const startQuarantineReview = async ({ settingsOverride = null } = {}) => {
     if (destroyed) return { ok: false, reason: 'destroyed' };
     if (quarantineReviewState.running) return { ok: false, reason: 'already-running' };
+    if (manualScanState.running) {
+      setQuarantineStatus('「AI 调教」手动扫描正在后台进行中，请稍候或先取消扫描后再使用 AI 挑选', 'warn');
+      notifyPanelQuarantineSync();
+      return { ok: false, reason: 'scan-running' };
+    }
 
     const initialPool = loadPatrolPool(configStore);
     const targetItems = initialPool.filter(it => !it.unchecked);
@@ -1573,6 +2465,7 @@ export function initTavernHelper(customEnv = null) {
       'info'
     );
     notifyPanelQuarantineSync();
+    if (floatingCapsule) floatingCapsule.sync();
 
     const reviewTimeoutMs = AI_SCAN_TIMEOUT_MS;
     let timedOut = false;
@@ -1614,6 +2507,14 @@ export function initTavernHelper(customEnv = null) {
         setQuarantineStatus(failMsg, 'err');
         notifyPanelQuarantineSync();
         notify('warning', failMsg);
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'quarantine-review',
+            outcome: 'error',
+            label: 'AI 挑选失败',
+            tab: 'custom'
+          });
+        }
         return { ok: false, reason: 'parse-error', error: failMsg };
       }
 
@@ -1633,6 +2534,14 @@ export function initTavernHelper(customEnv = null) {
           setQuarantineStatus(errMsg, 'err');
           notifyPanelQuarantineSync();
           notify('error', errMsg);
+          if (floatingCapsule) {
+            floatingCapsule.notifyTaskFinished({
+              taskType: 'quarantine-review',
+              outcome: 'error',
+              label: 'AI 挑选写入失败',
+              tab: 'custom'
+            });
+          }
           return { ok: false, reason: 'save-error', error: errMsg };
         }
       }
@@ -1657,6 +2566,15 @@ export function initTavernHelper(customEnv = null) {
       setQuarantineStatus(summaryMsg, onlySkippedOrEmpty ? 'warn' : 'ok');
       notifyPanelQuarantineSync({ flash: applied.poolChanged || st.droppedCount > 0 });
       notify(onlySkippedOrEmpty ? 'warning' : 'success', summaryMsg);
+      if (floatingCapsule) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: 'quarantine-review',
+          outcome: 'done',
+          label: 'AI 挑选完成',
+          tab: 'custom',
+          sticky: true
+        });
+      }
       return { ok: true, summaryMsg, stats: st };
     } catch (e) {
       if (myGen !== quarantineReviewState.gen || destroyed) return { ok: false, reason: 'stale' };
@@ -1668,17 +2586,40 @@ export function initTavernHelper(customEnv = null) {
         setQuarantineStatus(timeoutMsg, 'err');
         notifyPanelQuarantineSync();
         notify('warning', timeoutMsg);
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'quarantine-review',
+            outcome: 'error',
+            label: 'AI 挑选超时',
+            tab: 'custom'
+          });
+        }
         return { ok: false, reason: 'timeout', error: timeoutMsg };
       }
       if (e && e.name === 'AbortError') {
         setQuarantineStatus('已取消 AI 挑选，隔离区词条保持原状', 'warn');
         notifyPanelQuarantineSync();
+        if (floatingCapsule) {
+          floatingCapsule.notifyTaskFinished({
+            taskType: 'quarantine-review',
+            outcome: 'cancelled',
+            tab: 'custom'
+          });
+        }
         return { ok: false, reason: 'aborted' };
       }
       const errMsg = `AI 挑选失败：${e && e.message ? e.message : String(e)}`;
       setQuarantineStatus(errMsg, 'err');
       notifyPanelQuarantineSync();
       notify('error', errMsg);
+      if (floatingCapsule) {
+        floatingCapsule.notifyTaskFinished({
+          taskType: 'quarantine-review',
+          outcome: 'error',
+          label: 'AI 挑选失败',
+          tab: 'custom'
+        });
+      }
       return { ok: false, reason: 'error', error: errMsg };
     } finally {
       if (timeoutHandle) {
@@ -1699,6 +2640,7 @@ export function initTavernHelper(customEnv = null) {
     configStore,
     bgPatrolState,
     quarantineReviewState,
+    manualScanState,
     historyList,
     get api() { return apiRef; },
     get config() { return config; },
@@ -1708,12 +2650,14 @@ export function initTavernHelper(customEnv = null) {
     set lastUpdateInfo(v) { lastUpdateInfo = v; },
     get activePanelSyncUi() { return activePanelSyncUi; },
     set activePanelSyncUi(v) { activePanelSyncUi = v; },
+    get activePanelSyncHistory() { return activePanelSyncHistory; },
+    set activePanelSyncHistory(v) { activePanelSyncHistory = v; },
     get activePanelSyncScanner() { return activePanelSyncScanner; },
     set activePanelSyncScanner(v) { activePanelSyncScanner = v; },
     get activePanelSyncPatrol() { return activePanelSyncPatrol; },
     set activePanelSyncPatrol(v) { activePanelSyncPatrol = v; },
-    get activeScanInvalidateOnSwipe() { return activeScanInvalidateOnSwipe; },
-    set activeScanInvalidateOnSwipe(v) { activeScanInvalidateOnSwipe = v; },
+    get activePanelSyncManualScan() { return activePanelSyncManualScan; },
+    set activePanelSyncManualScan(v) { activePanelSyncManualScan = v; },
     get dismissedScannerPromptRev() { return dismissedScannerPromptRev; },
     set dismissedScannerPromptRev(v) { dismissedScannerPromptRev = v; },
     get panelCleanup() { return panelCleanup; },
@@ -1722,6 +2666,9 @@ export function initTavernHelper(customEnv = null) {
     setQuarantineStatus,
     startQuarantineReview,
     cancelQuarantineReview,
+    setManualScanStatus,
+    startManualScan,
+    cancelManualScan,
     persistSessionState,
     notify,
     syncConfigFromStorage,
@@ -1731,6 +2678,9 @@ export function initTavernHelper(customEnv = null) {
     findLatestAssistantMessage,
     processLatestAssistant,
     revertLast,
+    getCurrentChatKey,
+    ensureCurrentChatContext,
+    isSameChatKey,
     fetchTextWithTimeout,
     scanHostScopes,
     persistScriptUpdate,
@@ -1740,7 +2690,15 @@ export function initTavernHelper(customEnv = null) {
   };
 
   function openPanel(initialTab = 'general') {
-    return openTavernPanel(panelRuntimeBridge, initialTab);
+    ensureCurrentChatContext();
+    if (floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(true);
+    }
+    const opened = openTavernPanel(panelRuntimeBridge, initialTab);
+    if (!opened && floatingCapsule && !destroyed) {
+      floatingCapsule.setPanelOpen(false);
+    }
+    return opened;
   }
 
   try {
@@ -1823,14 +2781,26 @@ export function initTavernHelper(customEnv = null) {
       statusMsg: quarantineReviewState.statusMsg,
       statusTone: quarantineReviewState.statusTone
     }),
+    getManualScanState: () => ({
+      running: manualScanState.running,
+      sourceText: manualScanState.sourceText,
+      targetMessageId: manualScanState.targetMessageId,
+      candidatesCount: manualScanState.candidates.length,
+      statusMsg: manualScanState.statusMsg,
+      statusTone: manualScanState.statusTone
+    }),
+    getCapsuleState: () => (floatingCapsule ? floatingCapsule.getState() : null),
     destroy() {
       if (destroyed) return;
       persistSessionState();
       destroyed = true;
+      chatSessionEpoch++;
+      if (floatingCapsule) floatingCapsule.destroy();
       bgPatrolState.chatEpoch++;
       clearBgPatrol({ abortOnly: true });
       cancelQuarantineReview({ silent: true });
-      closePanel();
+      cancelManualScan({ silent: true, clearResults: true });
+      closePanel({ reopening: true });
       while (cleanups.length > 0) {
         const fn = cleanups.pop();
         try {
